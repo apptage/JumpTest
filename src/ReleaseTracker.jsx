@@ -115,6 +115,7 @@ import { WbsPage } from '@features/wbs';
 import { HistoryModal } from '@features/analytics';
 import { Analytics } from '@features/analytics/Analytics.jsx';
 import { ProjectsTab, UsersTab, TeamsTab } from '@features/admin';
+import { TimerProvider } from '@features/timer';
 import { BrandsTab } from '@features/brands';
 import { SubmitModal, EditReleaseModal, DetailModal } from '@features/releases';
 import { AuthScreen, SetPasswordScreen, ConfirmResetScreen } from '@features/auth';
@@ -388,6 +389,13 @@ export default function ReleaseTracker() {
     if (myProjectIds.size === 0) return projects.filter((p) => p.teamId === myTeamId);
     return projects.filter((p) => myProjectIds.has(p.id));
   }, [projects, adminScope, myProjectIds, myTeamId]);
+  // the header timer's project list: the person's assigned projects first
+  const timerProjects = useMemo(() => {
+    const byName = (a, b) => a.name.localeCompare(b.name);
+    const mine = scopedProjects.filter((p) => myProjectIds.has(p.id)).sort(byName);
+    const rest = scopedProjects.filter((p) => !myProjectIds.has(p.id)).sort(byName);
+    return [...mine, ...rest];
+  }, [scopedProjects, myProjectIds]);
   // CMS projects have no WBS (they use CMS tasks + journey in Project Hub)
   const wbsProjects = useMemo(() => scopedProjects.filter((p) => p.type !== 'cms'), [scopedProjects]);
   const scopedProjectIds = useMemo(
@@ -1428,7 +1436,7 @@ export default function ReleaseTracker() {
   const visibleProfiles = isAdmin || isPmUser ? profiles : myPeople;
 
   return (
-    <>
+    <TimerProvider user={user} projects={timerProjects} showToast={showToast}>
         {/* The dark rail is the only chrome — brand, New menu, nav, notifications
             and the profile menu all live in NavRail; there is no top header bar. */}
         <div className="nav-layout">
@@ -1767,7 +1775,7 @@ export default function ReleaseTracker() {
         <TooltipLayer />
           </div>
         </div>
-    </>
+    </TimerProvider>
   );
 }
 

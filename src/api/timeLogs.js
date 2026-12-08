@@ -181,6 +181,28 @@ export function makeTimeLogApi(supabase) {
       const r = await rpc('time_log_stop', { p_id: id, p_note: note || null });
       return { discarded: !!r?.discarded, log: r?.log ? mapTimeLog(r.log) : null };
     },
+    // Stop at the moment the person pressed Stop (endedAtIso, server clock),
+    // so a slow or dropped connection never adds time. Safe to retry: a timer
+    // that is already stopped comes back as it is. Falls back to the plain stop
+    // until 202612040001_time_tracking.sql is applied.
+    async stopTimeLogAt(id, endedAtIso, note) {
+      const { data, error } = await supabase.rpc('time_log_stop_at', { p_id: id, p_ended_at: endedAtIso || null, p_note: note || null });
+      if (error) {
+        if (error.code === 'PGRST202' || /time_log_stop_at/.test(error.message || '')) {
+          const r = await rpc('time_log_stop', { p_id: id, p_note: note || null });
+          return { discarded: !!r?.discarded, log: r?.log ? mapTimeLog(r.log) : null };
+        }
+        throw error;
+      }
+      return { discarded: !!data?.discarded, log: data?.log ? mapTimeLog(data.log) : null };
+    },
+    // the database clock in ms, or null until the migration is applied
+    async fetchServerNow() {
+      const { data, error } = await supabase.rpc('time_log_server_now');
+      if (error || !data) return null;
+      const t = new Date(data).getTime();
+      return Number.isNaN(t) ? null : t;
+    },
     async discardTimeLog(id) {
       await rpc('time_log_discard', { p_id: id });
       return true;

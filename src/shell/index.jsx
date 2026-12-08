@@ -13,6 +13,7 @@ import * as api from '@/api.js';
 import { card, inputStyle, ghostButton, primaryButton, Logo, Wordmark, Avatar, CountBadge } from '@/ui.jsx';
 import { PageHeader, sideHead, useDebounced } from '@shared/ui-kit.jsx';
 import { BrandLogo, BrandMark } from '@/brand.jsx';
+import { HeaderTimer } from '@features/timer';
 import { Pill, KpiTile, Skeleton, SkeletonList } from '@shared/dashboard-kit.jsx';
 import { requestPushPermission, pushConfigured } from '@/push/pushClient.js';
 import { EDIT_WINDOW_HOURS, SLA_HOURS, BUG_SLA_DAYS } from '@/constants.js';
@@ -238,6 +239,9 @@ export function AppHeader({
       <div className="hdr-search" style={{ flex: 1, display: 'flex', justifyContent: 'center', minWidth: 120, padding: '0 12px' }}>
         <GlobalSearch projects={projects} releases={releases} bugs={bugs} scopeIds={searchScopeIds} projectsById={projectsById} onNavigate={onNavigate} onOpenProject={onOpenProject} onOpenRelease={onOpenRelease} />
       </div>
+
+      {/* work timer: start / pause / stop, follows you across pages */}
+      <HeaderTimer />
 
       {/* QuickActionMenu — dark fill */}
       {(canSubmit || canManage) && (

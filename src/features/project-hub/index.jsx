@@ -24,6 +24,7 @@ import { WbsPage } from '@features/wbs';
 import { ReleaseHistory } from '@features/analytics/ReleaseHistory.jsx';
 import { ProjectMembersSection, ProjectsTab, PROJECTS_FILTERS } from '@features/admin';
 import { managesProject } from '@shared/permissions.js';
+import { ProjectTimerStrip } from '@features/timer';
 
 function HealthDot({ tone = 'neutral', size = 10 }) {
   const t = TONES[tone] || TONES.neutral;
@@ -289,9 +290,10 @@ function TimeTab({ projectId, user, wbsItems, logs, totals, pager, loading, prof
   return (
     <div className="dash-mid">
       <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+        <ProjectTimerStrip projectId={projectId} />
         <div style={{ ...card, padding: 16 }}>
           <div style={panelHead}>Log time</div>
-          <div style={panelSub}>Record hours against this project{taskItems.length > 0 ? ' — optionally against a WBS task' : ''}</div>
+          <div style={panelSub}>Forgot to run the timer? Add the hours by hand{taskItems.length > 0 ? ', optionally against a WBS task' : ''}.</div>
           <div style={{ marginTop: 16, display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0,1fr))', gap: 12 }}>
             <div>
               <label style={fieldLabel}>Hours</label>
@@ -350,7 +352,7 @@ function TimeTab({ projectId, user, wbsItems, logs, totals, pager, loading, prof
                         {timer && <> · {fmtTime(l.startedAt)}–{fmtTime(l.endedAt)}</>}
                       </div>
                     </div>
-                    {/* an open timer is discarded from the extension, never removed here */}
+                    {/* an open timer is stopped or discarded from the header timer, never removed here */}
                     {!open && (mine || canManage) && (
                       <button onClick={() => remove(l.id)} style={{ ...ghostButton, padding: '4px 8px', fontSize: 12, color: 'var(--danger)', borderColor: 'transparent' }}>Remove</button>
                     )}

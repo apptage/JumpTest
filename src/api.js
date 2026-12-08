@@ -588,7 +588,7 @@ const timeLogApi = makeTimeLogApi(supabase);
 export const {
   fetchTimeLogsForProject, fetchTimeLogsForUsers, fetchMyTimeLogsForProject, fetchMyOpenTimeLog,
   createTimeLog, deleteTimeLog,
-  startTimeLog, pauseTimeLog, resumeTimeLog, stopTimeLog, discardTimeLog,
+  startTimeLog, pauseTimeLog, resumeTimeLog, stopTimeLog, stopTimeLogAt, fetchServerNow, discardTimeLog,
 } = timeLogApi;
 export { mapTimeLog, elapsedMs } from './api/timeLogs.js';
 // upsert one platform's milestones (keyed on project_id + platform_type)
