@@ -13,6 +13,7 @@ import { useQuery } from '@tanstack/react-query';
 import * as api from '@/api.js';
 import { inputStyle } from '@/ui.jsx';
 import { IconSearch } from '@/icons.jsx';
+import { managesProject } from '@shared/permissions.js';
 import { isActiveBug, formatVersion, wbsTrackLabel, hasCms, hasWbs, SEVERITIES, BUG_STATUSES } from '@/constants.js';
 
 export const OTHER_WORK = [
@@ -75,6 +76,18 @@ const KIND_OF = { wbs: 'tasks', cms: 'tasks', bug: 'bugs', qa: 'builds', other: 
 const SEV_RANK = { critical: 0, major: 1, minor: 2 };
 const relName = (r) => `${r.component ? `${r.component} ` : ''}${formatVersion(r.version) || r.version || ''}`.trim();
 
+/* the same rules for a ▶ button on a bug or build row (the database checks them too) */
+export function canTimeBug(user, rel, project) {
+  if (!user || !rel) return false;
+  if (project && managesProject(user, project)) return true;
+  return isQaRole(user) ? rel.assignedQa === user.id || !rel.assignedQa : rel.submittedById === user.id;
+}
+export function canTimeBuild(user, rel, project) {
+  if (!user || !rel) return false;
+  if (project && managesProject(user, project)) return true;
+  return rel.assignedQa === user.id || (!rel.assignedQa && isQaRole(user));
+}
+
 /* everything someone could log time on in one project, sorted mine-first */
 export function useProjectWork(project, user) {
   const pid = project?.id;
@@ -90,16 +103,35 @@ export function useProjectWork(project, user) {
   return useMemo(() => {
     const me = user?.id;
     const relById = Object.fromEntries((relQ.data || []).map((r) => [r.id, r]));
+    /* Only your own work (the database checks the same rules, 202612110001):
+       developers — tasks assigned to them, or unassigned ones on a platform they
+       build for (or with no platform); bugs on builds they submitted.
+       QA — bugs and builds assigned to them, or not yet assigned.
+       The project's managers see everything. */
+    const manager = !!project && managesProject(user, project);
+    const isDev = user?.role === 'Developer';
+    const norm = (x) => String(x || '').trim().toLowerCase();
+    const myPlatforms = new Set([
+      ...(relQ.data || []).filter((r) => r.submittedById === me && norm(r.wbsPlatformType)).map((r) => norm(r.wbsPlatformType)),
+      ...(wbsQ.data || []).filter((i) => i.assignedTo === me && norm(i.platformType)).map((i) => norm(i.platformType)),
+    ]);
+    const myPlatformNames = [...new Set([
+      ...(relQ.data || []).filter((r) => r.submittedById === me && norm(r.wbsPlatformType)).map((r) => r.wbsPlatformType.trim()),
+    ])];
+    const taskOk = (i) => manager || !isDev || i.assignedTo === me
+      || (!i.assignedTo && (!norm(i.platformType) || !myPlatforms.size || myPlatforms.has(norm(i.platformType))));
+    const bugOk = (r) => manager || (isQaRole(user) ? !r || r.assignedQa === me || !r.assignedQa : r?.submittedById === me);
+    const buildOk = (r) => manager || r.assignedQa === me || (!r.assignedQa && isQaRole(user));
     const tasks = !withWbs ? [] : (wbsQ.data || [])
-      .filter((i) => i.type !== 'milestone' && i.status !== 'completed')
+      .filter((i) => i.type !== 'milestone' && i.status !== 'completed' && taskOk(i))
       .map((i) => ({
         type: 'wbs', itemId: i.id, title: i.title || 'Task', module: i.module || '', mine: i.assignedTo === me,
-        group: [i.track && i.track !== 'scope' ? wbsTrackLabel(i.track) : '', i.module || 'No module'].filter(Boolean).join(' · '),
+        group: [i.track && i.track !== 'scope' ? wbsTrackLabel(i.track) : '', i.platformType, i.module || 'No module'].filter(Boolean).join(' · '),
       }));
     const cms = !withCms ? [] : (cmsQ.data || [])
       .filter((t) => t.status !== 'done')
       .map((t) => ({ type: 'cms', itemId: t.id, title: t.title, mine: t.assignedTo === me, group: 'CMS tasks' }));
-    const bugs = (bugQ.data || []).filter(isActiveBug).map((b) => {
+    const bugs = (bugQ.data || []).filter((b) => isActiveBug(b) && bugOk(relById[b.releaseId])).map((b) => {
       const r = relById[b.releaseId];
       const mine = isQaRole(user)
         ? b.status === 'fixed' && r?.assignedQa === me
@@ -107,10 +139,10 @@ export function useProjectWork(project, user) {
       return {
         type: 'bug', itemId: b.id, title: b.title, mine, severity: b.severity,
         meta: [r ? relName(r) : '', BUG_STATUSES[b.status]?.label || ''].filter(Boolean).join(' · '),
-        group: mine ? (isQaRole(user) ? 'Waiting for my retest' : 'My bugs to fix') : 'Other open bugs',
+        group: mine ? (isQaRole(user) ? 'Waiting for my retest' : 'My bugs to fix') : manager ? 'Other open bugs' : isQaRole(user) ? 'On builds not yet picked up' : 'Fixed, waiting for QA',
       };
     }).sort((a, b) => Number(b.mine) - Number(a.mine) || (SEV_RANK[a.severity] ?? 3) - (SEV_RANK[b.severity] ?? 3));
-    const builds = !testsBuilds(user) ? [] : (relQ.data || []).filter((r) => QA_OPEN.includes(r.status)).map((r) => ({
+    const builds = !testsBuilds(user) ? [] : (relQ.data || []).filter((r) => QA_OPEN.includes(r.status) && buildOk(r)).map((r) => ({
       type: 'qa', itemId: r.id, title: `Testing ${relName(r)}`, mine: r.assignedQa === me,
       meta: r.platform || '', group: r.assignedQa === me ? 'Builds I’m testing' : 'Other builds in QA',
     })).sort((a, b) => Number(b.mine) - Number(a.mine));
@@ -121,8 +153,13 @@ export function useProjectWork(project, user) {
     const sortedTasks = [...taskGroups.entries()]
       .sort(([a, x], [b, y]) => Number(y.some((t) => t.mine)) - Number(x.some((t) => t.mine)) || a.localeCompare(b))
       .flatMap(([, items]) => items.sort((a, b) => Number(b.mine) - Number(a.mine)));
-    return { loading, tasks: [...sortedTasks, ...cms.sort((a, b) => Number(b.mine) - Number(a.mine))], bugs, builds, other, wbsTasks: wbsQ.data || [] };
-  }, [loading, withWbs, withCms, user, wbsQ.data, cmsQ.data, relQ.data, bugQ.data]);
+    // what the list is limited to, in words (shown under the kind tabs)
+    const scope = manager ? null
+      : isDev ? `Your work only: ${myPlatformNames.length ? `${myPlatformNames.join(', ')} tasks` : 'your tasks'} and bugs on builds you submitted.`
+      : isQaRole(user) ? 'Your work only: builds and bugs assigned to you, or not yet picked up.'
+      : null;
+    return { loading, scope, tasks: [...sortedTasks, ...cms.sort((a, b) => Number(b.mine) - Number(a.mine))], bugs, builds, other, wbsTasks: wbsQ.data || [] };
+  }, [loading, withWbs, withCms, user, project, wbsQ.data, cmsQ.data, relQ.data, bugQ.data]);
 }
 
 const keyOf = (o) => (o.type === 'other' ? `other:${o.label}` : `${o.type}:${o.itemId}`);
@@ -189,7 +226,7 @@ export function WorkPicker({ project, user, value, onChange, id = 'work-picker',
     color: on ? 'var(--color-background-primary)' : 'var(--color-text-secondary)',
     borderRadius: 999, padding: '4px 10px', fontSize: 12, fontWeight: 600, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 6,
   });
-  const EMPTY = { tasks: 'No open tasks on this project.', bugs: 'No open bugs on this project.', builds: 'No builds waiting for QA.' };
+  const EMPTY = { tasks: 'No open tasks for you on this project.', bugs: 'No open bugs on your builds.', builds: 'No builds waiting for you in QA.' };
   const nSel = selected.length;
   const selType = value?.type;
   const noun = { wbs: 'task', cms: 'CMS task', bug: 'bug', qa: 'build', other: '' }[selType] || '';
@@ -204,6 +241,7 @@ export function WorkPicker({ project, user, value, onChange, id = 'work-picker',
         ))}
       </div>
 
+      {work.scope && !work.loading && <div style={{ fontSize: 12, color: 'var(--color-text-tertiary)' }}>{work.scope}</div>}
       <div style={{ border: '1px solid var(--color-border-tertiary)', borderRadius: 10, overflow: 'hidden', background: 'var(--color-background-primary)' }}>
         <label style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '0 10px', borderBottom: '1px solid var(--color-border-tertiary)' }}>
           <IconSearch size={14} />

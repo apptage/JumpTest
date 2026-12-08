@@ -24,7 +24,7 @@ import { WbsPage } from '@features/wbs';
 import { ReleaseHistory } from '@features/analytics/ReleaseHistory.jsx';
 import { ProjectMembersSection, ProjectsTab, PROJECTS_FILTERS, EditProjectModal, ManageProjectModal } from '@features/admin';
 import { managesProject, canMoveProjectTeam } from '@shared/permissions.js';
-import { ProjectTimerStrip, StartWorkButton, WorkPicker, workText, WORK_TYPE_LABEL } from '@features/timer';
+import { ProjectTimerStrip, StartWorkButton, WorkPicker, workText, WORK_TYPE_LABEL, canTimeBug, canTimeBuild } from '@features/timer';
 
 function HealthDot({ tone = 'neutral', size = 10 }) {
   const t = TONES[tone] || TONES.neutral;
@@ -211,7 +211,7 @@ function TeamTab({ project, members, profiles, profilesById, wbsItems, rel, pbug
 
 /* ---- Bugs tab: project-scoped live bug list ---- */
 const BUG_TONE = { open: 'danger', in_progress: 'warning', disputed: 'warning', fixed: 'info', pending_tl: 'info', verified: 'success' };
-function BugsTab({ projectId, bugs, releaseById, projectsById, onOpenRelease }) {
+function BugsTab({ projectId, user, bugs, releaseById, projectsById, onOpenRelease }) {
   const rows = filterBugs(bugs, { project: projectId }, { releaseById, projectById: projectsById });
   const columns = [
     { label: 'Bug', render: (b) => <span style={{ fontWeight: 500 }}>{b.title}</span> },
@@ -221,7 +221,7 @@ function BugsTab({ projectId, bugs, releaseById, projectsById, onOpenRelease }) 
     { label: 'Reported', render: (b) => b.createdBy || '—', thStyle: { whiteSpace: 'nowrap' } },
     { label: 'Age', render: (b) => <span style={{ color: 'var(--color-text-tertiary)' }}>{relativeTime(new Date(b.createdAt).getTime())}</span> },
     // working on the fix: ▶ starts (or switches) the timer on this bug
-    { label: 'Time', render: (b) => (isActiveBug(b) ? <StartWorkButton projectId={projectId} work={{ type: 'bug', itemId: b.id, title: b.title }} label="Start fix" /> : null) },
+    { label: 'Time', render: (b) => (isActiveBug(b) && canTimeBug(user, releaseById[b.releaseId], projectsById[projectId]) ? <StartWorkButton projectId={projectId} work={{ type: 'bug', itemId: b.id, title: b.title }} label="Start fix" /> : null) },
   ];
   return (
     <DataTable
@@ -787,7 +787,7 @@ export function ProjectHub({
           <ReleaseHistory
             releases={rel} projectsById={projectsById} profilesById={profilesById} onRowClick={(r) => onOpenRelease(r.id)}
             // a build in QA: ▶ times the testing
-            renderAction={(r) => (['qa_pending', 'qa_in_progress'].includes(r.status) && user?.role !== 'Developer'
+            renderAction={(r) => (['qa_pending', 'qa_in_progress'].includes(r.status) && canTimeBuild(user, r, project)
               ? <StartWorkButton projectId={selId} work={{ type: 'qa', itemId: r.id, title: `Testing ${r.component ? `${r.component} ` : ''}${formatVersion(r.version) || r.version || ''}`.trim() }} label="Start testing" />
               : null)}
           />
@@ -811,7 +811,7 @@ export function ProjectHub({
       {activeTab === 'bugs' && (
         relLoading ? <SkeletonList rows={4} height={64} card label="Loading bugs" />
           : relFailed ? null
-          : <BugsTab projectId={selId} bugs={pbugs} releaseById={projReleaseById} projectsById={projectsById} onOpenRelease={onOpenRelease} />
+          : <BugsTab projectId={selId} user={user} bugs={pbugs} releaseById={projReleaseById} projectsById={projectsById} onOpenRelease={onOpenRelease} />
       )}
       {activeTab === 'settings' && managesThis && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 16, maxWidth: 760 }}>

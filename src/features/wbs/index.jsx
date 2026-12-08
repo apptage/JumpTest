@@ -667,7 +667,7 @@ function moveTargets(current, ongoingSupport) {
   return WBS_TRACK_ORDER.filter((t) => t !== 'support' || ongoingSupport || current === 'support');
 }
 
-function WbsItemRow({ item, qa, role, canManage, canEdit, profiles, bugs = [], modules = [], ongoingSupport, hours = 0, onSave, onDelete, onReorder, onApproveQa }) {
+function WbsItemRow({ item, qa, role, canManage, canEdit, profiles, bugs = [], modules = [], ongoingSupport, hours = 0, canTime = true, onSave, onDelete, onReorder, onApproveQa }) {
   const [editing, setEditing] = useState(false);
   const [f, setF] = useState(item);
   const set = (k, v) => setF((s) => ({ ...s, [k]: v }));
@@ -753,7 +753,7 @@ function WbsItemRow({ item, qa, role, canManage, canEdit, profiles, bugs = [], m
         {hours > 0 && (
           <span className="tnum" title={`${formatDuration(hours)} logged on this task`} style={{ flex: '0 0 auto', fontSize: 12, color: 'var(--color-text-secondary)' }}>{formatDuration(hours)}</span>
         )}
-        {item.type !== 'milestone' && item.status !== 'completed' && (
+        {item.type !== 'milestone' && item.status !== 'completed' && canTime && (
           <span style={{ flex: '0 0 auto' }}>
             <StartWorkButton compact projectId={item.projectId} work={{ type: 'wbs', itemId: item.id, title: item.title || 'Task' }} />
           </span>
@@ -881,7 +881,7 @@ function PlatformHeader({ platform, track, items, target, canManage, open, onTog
 /* One module = one (platform, module) group. Holds the shared metadata (target
    date, assignee) once in its header; tasks below only carry title/status/priority.
    A fast inline adder appends tasks that inherit the module's metadata. */
-function ModuleCard({ group, timerTasks = [], qaByItem, role, canManage, canEdit, canCompleteAll, profiles, bugsByItem, hoursByItem = {}, modules = [], ongoingSupport, collapsed, onToggle, onAddTask, onSaveItem, onDeleteItem, onReorderItem, onSaveMeta, onCompleteAll, onApproveQa }) {
+function ModuleCard({ group, timerTasks = [], canTime = null, qaByItem, role, canManage, canEdit, canCompleteAll, profiles, bugsByItem, hoursByItem = {}, modules = [], ongoingSupport, collapsed, onToggle, onAddTask, onSaveItem, onDeleteItem, onReorderItem, onSaveMeta, onCompleteAll, onApproveQa }) {
   const { platform, module, items } = group;
   // SQA's button approves what's only waiting on sign-off, not everything
   const sqaSignsOff = role === 'QA';
@@ -1029,6 +1029,7 @@ function ModuleCard({ group, timerTasks = [], qaByItem, role, canManage, canEdit
                 <WbsItemRow
                   key={it.id}
                   item={it}
+                  canTime={!canTime || canTime(it)}
                   qa={qaByItem[it.id]}
                   onApproveQa={onApproveQa}
                   role={role}
@@ -1112,6 +1113,21 @@ export function WbsPage({ user, projects, profiles = [], showToast, releases: re
   const project = projects.find((p) => p.id === projectId) || null;
   const canManage = managesProject(user, project);
   const canEdit = user.role === 'Developer' || canManage;
+  // ▶ timer only on your own work (same rule as the timer picker and the database):
+  // a developer's tasks, or unassigned ones on a platform they build for
+  const myPlatforms = useMemo(() => {
+    const n = (x) => String(x || '').trim().toLowerCase();
+    return new Set([
+      ...releases.filter((r) => r.submittedById === user.id && n(r.wbsPlatformType)).map((r) => n(r.wbsPlatformType)),
+      ...items.filter((i) => i.assignedTo === user.id && n(i.platformType)).map((i) => n(i.platformType)),
+    ]);
+  }, [releases, items, user.id]);
+  const canTimeTask = (i) => {
+    if (canManage || user.role !== 'Developer' || i.assignedTo === user.id) return true;
+    if (i.assignedTo) return false;
+    const pt = String(i.platformType || '').trim().toLowerCase();
+    return !pt || !myPlatforms.size || myPlatforms.has(pt);
+  };
   // Mark-all-complete follows the same sign-off rule as a single item's status
   const canCompleteAll = user.role === 'QA' || canManage;
   const supportOff = track === 'support' && !project?.ongoingSupport;
@@ -1569,7 +1585,8 @@ export function WbsPage({ user, projects, profiles = [], showToast, releases: re
                       >
                         <ModuleCard
                           group={g}
-                          timerTasks={wholeModule(g).filter((i) => i.type !== 'milestone' && i.status !== 'completed')}
+                          timerTasks={wholeModule(g).filter((i) => i.type !== 'milestone' && i.status !== 'completed' && canTimeTask(i))}
+                          canTime={canTimeTask}
                           role={user.role}
                           canManage={canManage}
                           canEdit={canEdit}

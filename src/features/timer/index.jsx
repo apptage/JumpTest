@@ -29,7 +29,7 @@ import { IconClock } from '@/icons.jsx';
 import { WorkPicker, workText, WORK_TYPE_LABEL } from './WorkPicker.jsx';
 import { formatDuration } from '@/constants.js';
 
-export { WorkPicker, workText, encodeWork, multiWork, WORK_TYPE_LABEL, OTHER_WORK } from './WorkPicker.jsx';
+export { WorkPicker, workText, encodeWork, multiWork, WORK_TYPE_LABEL, OTHER_WORK, canTimeBug, canTimeBuild } from './WorkPicker.jsx';
 
 export const TIMER_EVENT = 'worktimer:changed';
 export const LEAVE_WARNING = 'Your time tracker is still running. Are you sure you want to leave?';
