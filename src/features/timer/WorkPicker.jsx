@@ -59,6 +59,7 @@ export function workText(log) {
 const isQaRole = (u) => u?.role === 'QA';
 const testsBuilds = (u) => u && u.role !== 'Developer';
 const QA_OPEN = ['qa_pending', 'qa_in_progress'];
+const KIND_OF = { wbs: 'tasks', cms: 'tasks', bug: 'bugs', qa: 'builds', other: 'other' };
 const relName = (r) => `${r.component ? `${r.component} ` : ''}${formatVersion(r.version) || r.version || ''}`.trim();
 
 /* everything someone could log time on in one project, grouped and ordered */
@@ -114,15 +115,15 @@ export function useProjectWork(project, user) {
     }
 
     return [
-      { label: 'My WBS tasks', items: g.myTasks },
-      { label: 'My CMS tasks', items: g.myCms },
-      { label: isQaRole(user) ? 'Bugs waiting for my retest' : 'My bugs to fix', items: g.myBugs },
-      { label: 'Builds I’m testing', items: g.myBuilds },
-      { label: 'Other WBS tasks', items: g.tasks },
-      { label: 'Other CMS tasks', items: g.cms },
-      { label: 'Other open bugs', items: g.bugs },
-      { label: 'Other builds in QA', items: g.builds },
-      { label: 'Other work', items: OTHER_WORK.map(([k, v]) => ({ type: 'other', label: k, title: v, text: v })) },
+      { kind: 'tasks', label: 'My WBS tasks', items: g.myTasks },
+      { kind: 'tasks', label: 'My CMS tasks', items: g.myCms },
+      { kind: 'bugs', label: isQaRole(user) ? 'Bugs waiting for my retest' : 'My bugs to fix', items: g.myBugs },
+      { kind: 'builds', label: 'Builds I’m testing', items: g.myBuilds },
+      { kind: 'tasks', label: 'Other WBS tasks', items: g.tasks },
+      { kind: 'tasks', label: 'Other CMS tasks', items: g.cms },
+      { kind: 'bugs', label: isQaRole(user) ? 'Other open bugs' : 'Other open bugs on this project', items: g.bugs },
+      { kind: 'builds', label: 'Other builds in QA', items: g.builds },
+      { kind: 'other', label: 'Other work', items: OTHER_WORK.map(([k, v]) => ({ type: 'other', label: k, title: v, text: v })) },
     ].filter((x) => x.items.length);
   }, [pid, withWbs, withCms, user, wbsQ.data, cmsQ.data, relQ.data, bugQ.data]);
 
@@ -197,6 +198,8 @@ function TaskChecklist({ tasks, user, selected, onChange }) {
 export function WorkPicker({ project, user, value, onChange, id = 'work-picker', autoFocus = false, allowMulti = true }) {
   const { groups, loading, wbsTasks } = useProjectWork(project, user);
   const [q, setQ] = useState('');
+  // Tasks / Bugs / Builds / Other: narrows the list so a bug fix is one click away
+  const [kind, setKind] = useState(() => KIND_OF[value?.type] || 'all');
   const [multi, setMulti] = useState(() => (value?.itemIds?.length || 0) > 1);
   const canMulti = allowMulti && wbsTasks.length > 1;
   const selectedIds = value?.type === 'wbs' ? (value.itemIds?.length ? value.itemIds : value.itemId ? [value.itemId] : []) : [];
@@ -229,21 +232,57 @@ export function WorkPicker({ project, user, value, onChange, id = 'work-picker',
       </div>
     );
   }
-  const total = groups.reduce((n, g) => n + g.items.length, 0);
+  const count = (k) => groups.filter((g) => g.kind === k).reduce((n, g) => n + g.items.length, 0);
+  const kinds = [
+    ['all', 'All'],
+    ['tasks', 'Tasks', count('tasks')],
+    ['bugs', 'Bugs', count('bugs')],
+    ...(testsBuilds(user) ? [['builds', 'Builds', count('builds')]] : []),
+    ['other', 'Other'],
+  ];
+  const inKind = kind === 'all' ? groups : groups.filter((g) => g.kind === kind);
+  const total = inKind.reduce((n, g) => n + g.items.length, 0);
   const term = q.trim().toLowerCase();
   const shown = term
-    ? groups.map((g) => ({ ...g, items: g.items.filter((o) => o.text.toLowerCase().includes(term)) })).filter((g) => g.items.length)
-    : groups;
+    ? inKind.map((g) => ({ ...g, items: g.items.filter((o) => o.text.toLowerCase().includes(term)) })).filter((g) => g.items.length)
+    : inKind;
   const all = groups.flatMap((g) => g.items);
   const cur = encodeWork(value);
   // keep the current choice selectable even when the filter hides it
   const curMissing = cur && !shown.some((g) => g.items.some((o) => encodeWork(o) === cur));
+  const EMPTY = { tasks: 'No open tasks on this project', bugs: 'No open bugs on this project', builds: 'No builds waiting for QA' };
+  const placeholder = loading ? 'Loading…'
+    : !total && EMPTY[kind] ? EMPTY[kind]
+    : { tasks: 'Choose a task…', bugs: 'Choose the bug you are fixing…', builds: 'Choose the build you are testing…', other: 'Choose the kind of work…' }[kind] || 'Choose what you’re working on…';
+  const chip = (on) => ({
+    border: `1px solid ${on ? 'var(--color-text-primary)' : 'var(--color-border-tertiary)'}`,
+    background: on ? 'var(--color-text-primary)' : 'transparent',
+    color: on ? 'var(--color-background-primary)' : 'var(--color-text-secondary)',
+    borderRadius: 999, padding: '4px 10px', fontSize: 12, fontWeight: 600, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 6,
+  });
 
   if (!project) return <select id={id} style={inputStyle} disabled><option>Choose a project first</option></select>;
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+      {project && !loading && (
+        <div role="tablist" aria-label="Kind of work" style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+          {kinds.map(([k, label, n]) => (
+            <button
+              key={k}
+              type="button"
+              role="tab"
+              aria-selected={kind === k}
+              onClick={() => { setKind(k); setQ(''); }}
+              style={chip(kind === k)}
+            >
+              {label}
+              {n != null && <span className="tnum" style={{ opacity: kind === k ? 0.8 : 0.7, fontWeight: 500 }}>{n}</span>}
+            </button>
+          ))}
+        </div>
+      )}
       {total > 15 && (
-        <input aria-label="Filter work" style={{ ...inputStyle, fontSize: 12, padding: '6px 10px' }} value={q} placeholder="Filter tasks, bugs, builds…" onChange={(e) => setQ(e.target.value)} />
+        <input aria-label="Filter work" style={{ ...inputStyle, fontSize: 12, padding: '6px 10px' }} value={q} placeholder={kind === 'bugs' ? 'Filter bugs…' : kind === 'tasks' ? 'Filter tasks…' : 'Filter tasks, bugs, builds…'} onChange={(e) => setQ(e.target.value)} />
       )}
       <select
         id={id}
@@ -253,7 +292,7 @@ export function WorkPicker({ project, user, value, onChange, id = 'work-picker',
         disabled={loading}
         onChange={(e) => onChange(all.find((o) => encodeWork(o) === e.target.value) || null)}
       >
-        <option value="">{loading ? 'Loading tasks…' : 'Choose what you’re working on…'}</option>
+        <option value="">{placeholder}</option>
         {curMissing && value && <option value={cur}>{value.title || value.text}</option>}
         {shown.map((g) => (
           <optgroup key={g.label} label={g.label}>
@@ -261,7 +300,7 @@ export function WorkPicker({ project, user, value, onChange, id = 'work-picker',
           </optgroup>
         ))}
       </select>
-      {multiLink}
+      {(kind === 'all' || kind === 'tasks') && multiLink}
     </div>
   );
 }
