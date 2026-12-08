@@ -16,6 +16,9 @@ import { IconSearch } from '@/icons.jsx';
 import { isActiveBug, formatVersion, wbsTrackLabel, hasCms, hasWbs, SEVERITIES, BUG_STATUSES } from '@/constants.js';
 
 export const OTHER_WORK = [
+  ['alpha_development', 'Alpha development'],
+  ['backend_development', 'Backend development'],
+  ['beta_integration', 'Beta integration'],
   ['meeting', 'Meeting'],
   ['code_review', 'Code review'],
   ['research', 'Research / R&D'],
