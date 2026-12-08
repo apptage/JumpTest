@@ -10,7 +10,7 @@
 import { useState, useEffect, useMemo } from 'react';
 import { useQuery, useQueryClient, keepPreviousData } from '@tanstack/react-query';
 import * as api from '@/api.js';
-import { card, ghostButton, primaryButton, Avatar, StatusBadge, SeverityBadge, CountBadge, inputStyle, confirmAction } from '@/ui.jsx';
+import { card, ghostButton, primaryButton, Avatar, StatusBadge, SeverityBadge, CountBadge, inputStyle, confirmAction, ModalShell } from '@/ui.jsx';
 import { SubTabs, DataTable, Pill, StatCard, TONES, SkeletonList, Skeleton } from '@shared/dashboard-kit.jsx';
 import { relativeTime, StatusAge, PageHeader, Pager } from '@shared/ui-kit.jsx';
 import { ProjectInfoTab } from '@features/project-info';
@@ -247,19 +247,15 @@ function TimeEntry({ log: l, open, onToggle, title, person, wbsItems, canRemove,
   const running = l.status === 'running' || l.status === 'paused';
   const ms = running ? api.elapsedMs(l) : logDurationMs(l);
   const fromTimer = l.source === 'timer' && l.startedAt;
-  const tasks = l.workType === 'wbs' && l.itemIds.length > 1
-    ? l.itemIds.map((id) => wbsItems.find((i) => i.id === id)).filter(Boolean)
-    : [];
-  const row = { display: 'flex', gap: 12, fontSize: 13, padding: '4px 0' };
-  const key = { width: 110, flexShrink: 0, color: 'var(--color-text-tertiary)' };
   return (
     <div style={{ borderTop: '1px solid var(--color-border-tertiary)' }}>
       <button
         type="button"
         onClick={onToggle}
-        aria-expanded={open}
+        aria-haspopup="dialog"
         className="mgr-row"
-        style={{ all: 'unset', boxSizing: 'border-box', width: '100%', cursor: 'pointer', display: 'grid', gridTemplateColumns: '76px minmax(0,1fr) auto 14px', alignItems: 'center', gap: 12, padding: '8px 6px', borderRadius: 6 }}
+        title="See details"
+        style={{ all: 'unset', boxSizing: 'border-box', width: '100%', cursor: 'pointer', display: 'grid', gridTemplateColumns: '76px minmax(0,1fr) auto 12px', alignItems: 'center', gap: 12, padding: '8px 6px', borderRadius: 6 }}
       >
         {running ? (
           <span className="tnum" style={{ fontSize: 13, fontWeight: 700, color: l.status === 'running' ? 'var(--success)' : 'var(--warning)' }} title={l.status === 'running' ? 'Timer running' : 'Timer paused'}>
@@ -275,40 +271,87 @@ function TimeEntry({ log: l, open, onToggle, title, person, wbsItems, canRemove,
         <span className="tnum" style={{ fontSize: 12, color: 'var(--color-text-tertiary)', whiteSpace: 'nowrap' }}>
           {running ? (l.status === 'running' ? 'Running now' : 'Paused') : <>{dayLabel(l.logDate)}{fromTimer && l.endedAt ? ` · ${hhmm(l.startedAt)}–${hhmm(l.endedAt)}` : ''}</>}
         </span>
-        <span aria-hidden="true" style={{ fontSize: 10, color: 'var(--color-text-tertiary)', transform: open ? 'rotate(90deg)' : 'none', transition: 'transform 120ms' }}>▶</span>
+        <span aria-hidden="true" style={{ fontSize: 16, lineHeight: 1, color: 'var(--color-text-tertiary)' }}>›</span>
       </button>
       {open && (
-        <div style={{ margin: '0 6px 10px', padding: '10px 14px', borderRadius: 8, background: 'var(--color-background-secondary)' }}>
-          <div style={row}><span style={key}>Time spent</span><span className="tnum" style={{ fontWeight: 700 }}>{running ? `${fmtClockMs(ms)} so far` : formatDuration(null, { ms })}{!running && ms >= 60000 && <span style={{ fontWeight: 400, color: 'var(--color-text-tertiary)' }}> · {(ms / 3600000).toFixed(2)} h</span>}</span></div>
-          <div style={row}><span style={key}>Worked on</span><span>{title} <span style={{ color: 'var(--color-text-tertiary)' }}>· {WORK_TYPE_LABEL[l.workType] || 'Work'}</span></span></div>
-          {tasks.length > 0 && (
-            <div style={row}>
-              <span style={key}>Tasks ({tasks.length})</span>
-              <span style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-                {tasks.map((t) => (
-                  <span key={t.id}>{t.title || 'Task'} <span className="tnum" style={{ color: 'var(--color-text-tertiary)' }}>· {formatDuration(null, { ms: ms / tasks.length })}</span></span>
-                ))}
-                <span style={{ fontSize: 12, color: 'var(--color-text-tertiary)' }}>The time is split evenly across these tasks.</span>
-              </span>
-            </div>
-          )}
-          <div style={row}><span style={key}>By</span><span>{person}</span></div>
-          <div style={row}><span style={key}>Date</span><span>{dayLabel(l.logDate)}</span></div>
-          {fromTimer && (
-            <div style={row}><span style={key}>From – to</span><span className="tnum">{hhmm(l.startedAt, true)} – {l.endedAt ? hhmm(l.endedAt, true) : 'now'}</span></div>
-          )}
-          {l.pausedMs > 0 && <div style={row}><span style={key}>Paused</span><span className="tnum">{formatDuration(null, { ms: l.pausedMs })} (not counted)</span></div>}
-          <div style={row}><span style={key}>Logged with</span><span>{l.source === 'timer' ? 'Timer' : 'Added by hand'}</span></div>
-          <div style={row}><span style={key}>Note</span><span style={{ color: l.note ? 'inherit' : 'var(--color-text-tertiary)', whiteSpace: 'pre-wrap' }}>{l.note || 'No note'}</span></div>
-          {!running && canRemove && (
-            <div style={{ marginTop: 8 }}>
-              <button onClick={onRemove} style={{ ...ghostButton, padding: '4px 10px', minHeight: 0, fontSize: 12, color: 'var(--danger)' }}>Remove entry</button>
-            </div>
-          )}
-          {running && <div style={{ marginTop: 6, fontSize: 12, color: 'var(--color-text-tertiary)' }}>Stop it with the timer above or in the header to save it.</div>}
-        </div>
+        <TimeEntryDetails log={l} ms={ms} running={running} title={title} person={person} wbsItems={wbsItems} canRemove={canRemove} onRemove={onRemove} onClose={onToggle} />
       )}
     </div>
+  );
+}
+
+/* the details of one entry, in a side panel */
+function TimeEntryDetails({ log: l, ms, running, title, person, wbsItems, canRemove, onRemove, onClose }) {
+  const [allTasks, setAllTasks] = useState(false);
+  const fromTimer = l.source === 'timer' && l.startedAt;
+  const tasks = l.workType === 'wbs' && l.itemIds.length > 1
+    ? l.itemIds.map((id) => wbsItems.find((i) => i.id === id)).filter(Boolean)
+    : [];
+  const SHOW = 8;
+  const shown = allTasks ? tasks : tasks.slice(0, SHOW);
+  const fact = (label, value) => (
+    <div style={{ padding: '10px 12px', borderRadius: 10, background: 'var(--color-background-secondary)', minWidth: 0 }}>
+      <div style={{ fontSize: 11, fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.04em', color: 'var(--color-text-tertiary)' }}>{label}</div>
+      <div className="tnum" style={{ fontSize: 13, fontWeight: 600, marginTop: 2, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{value}</div>
+    </div>
+  );
+  const section = { fontSize: 12, fontWeight: 600, color: 'var(--color-text-secondary)', marginBottom: 6 };
+  return (
+    <ModalShell
+      variant="drawer"
+      maxWidth={440}
+      onClose={onClose}
+      title={title}
+      subtitle={`${WORK_TYPE_LABEL[l.workType] || 'Work'} · ${person}`}
+      footer={!running && canRemove ? (
+        <button onClick={onRemove} style={{ ...ghostButton, color: 'var(--danger)' }}>Remove entry</button>
+      ) : null}
+    >
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
+        <div>
+          <div className="tnum" style={{ fontFamily: 'var(--font-display)', fontSize: 32, fontWeight: 700, lineHeight: 1.1 }}>
+            {running ? fmtClockMs(ms) : formatDuration(null, { ms })}
+          </div>
+          <div style={{ fontSize: 12, color: 'var(--color-text-tertiary)', marginTop: 4 }}>
+            {running ? (l.status === 'running' ? 'Running now — stop the timer to save it' : 'Paused — stop the timer to save it')
+              : ms >= 60000 ? `${(ms / 3600000).toFixed(2)} hours` : 'Time spent'}
+          </div>
+        </div>
+
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0,1fr))', gap: 8 }}>
+          {fact('Date', dayLabel(l.logDate))}
+          {fact('From – to', fromTimer ? `${hhmm(l.startedAt)} – ${l.endedAt ? hhmm(l.endedAt) : 'now'}` : '—')}
+          {fact('Logged with', l.source === 'timer' ? 'Timer' : 'Added by hand')}
+          {fact('Paused', l.pausedMs > 0 ? `${formatDuration(null, { ms: l.pausedMs })} (not counted)` : 'No pauses')}
+        </div>
+
+        {tasks.length > 0 && (
+          <div>
+            <div style={section}>
+              {tasks.length} tasks · {formatDuration(null, { ms: ms / tasks.length })} each
+              <span style={{ fontWeight: 400, color: 'var(--color-text-tertiary)' }}> (split evenly)</span>
+            </div>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+              {shown.map((t) => (
+                <span key={t.id} style={{ fontSize: 12, padding: '3px 10px', borderRadius: 999, border: '1px solid var(--color-border-tertiary)', background: 'var(--color-background-primary)' }}>
+                  {t.title || 'Task'}
+                </span>
+              ))}
+              {tasks.length > SHOW && (
+                <button onClick={() => setAllTasks((v) => !v)} style={{ ...ghostButton, border: 'none', padding: '3px 6px', minHeight: 0, fontSize: 12, color: 'var(--brand)' }}>
+                  {allTasks ? 'Show less' : `+${tasks.length - SHOW} more`}
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+
+        <div>
+          <div style={section}>Note</div>
+          <div style={{ fontSize: 13, whiteSpace: 'pre-wrap', color: l.note ? 'inherit' : 'var(--color-text-tertiary)' }}>{l.note || 'No note added.'}</div>
+        </div>
+      </div>
+    </ModalShell>
   );
 }
 
