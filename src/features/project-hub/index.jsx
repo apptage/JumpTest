@@ -24,7 +24,7 @@ import { WbsPage } from '@features/wbs';
 import { ReleaseHistory } from '@features/analytics/ReleaseHistory.jsx';
 import { ProjectMembersSection, ProjectsTab, PROJECTS_FILTERS } from '@features/admin';
 import { managesProject } from '@shared/permissions.js';
-import { ProjectTimerStrip } from '@features/timer';
+import { ProjectTimerStrip, WorkPicker, workText, WORK_TYPE_LABEL } from '@features/timer';
 
 function HealthDot({ tone = 'neutral', size = 10 }) {
   const t = TONES[tone] || TONES.neutral;
@@ -236,18 +236,20 @@ function BugsTab({ projectId, bugs, releaseById, projectsById, onOpenRelease }) 
 /* ---- Time tab: log hours + per-member rollup (requires fixes21.sql) ---- */
 /* logs: the entries on this page. totals: { total, byUser } for the whole project
    (completed time only). pager: { page, pageSize, total, onPage, busy }. */
-function TimeTab({ projectId, user, wbsItems, logs, totals, pager, loading, profilesById, canManage, onReload, showToast }) {
+function TimeTab({ project, projectId, user, wbsItems, logs, totals, pager, loading, profilesById, canManage, onReload, showToast }) {
   const today = new Date().toISOString().slice(0, 10);
   const [hours, setHours] = useState('');
   const [date, setDate] = useState(today);
-  const [wbsItemId, setWbsItemId] = useState('');
+  const [work, setWork] = useState(null);
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
 
-  const taskItems = wbsItems.filter((i) => i.type !== 'milestone');
-  const itemLabel = (id) => {
-    const it = wbsItems.find((i) => i.id === id);
-    return it ? (it.title || it.module || 'Task') : null;
+  // what an entry was spent on: the snapshot title, or the live WBS title for
+  // entries logged before work types existed
+  const itemLabel = (l) => {
+    if (l.workTitle || l.workType !== 'wbs') return workText(l);
+    const it = wbsItems.find((i) => i.id === l.wbsItemId);
+    return it ? (it.title || it.module || 'Task') : workText(l);
   };
 
   // Totals count COMPLETED rows only — a running/paused timer has hours = null
@@ -268,10 +270,12 @@ function TimeTab({ projectId, user, wbsItems, logs, totals, pager, loading, prof
     const h = Number(hours);
     if (!h || h <= 0) { showToast?.('Enter hours greater than 0.', 'error'); return; }
     if (h > 24) { showToast?.('A single entry can’t exceed 24 hours.', 'error'); return; }
+    if (!work) { showToast?.('Choose what you worked on.', 'error'); return; }
+    if (work.type === 'other' && !note.trim()) { showToast?.('Add a short note on what you worked on.', 'error'); return; }
     setBusy(true);
     try {
-      await api.createTimeLog({ projectId, wbsItemId: wbsItemId || null, hours: h, logDate: date, note, userId: user.id });
-      setHours(''); setNote(''); setWbsItemId('');
+      await api.createTimeLog({ projectId, work, hours: h, logDate: date, note: note.trim(), userId: user.id });
+      setHours(''); setNote(''); setWork(null);
       showToast?.('Time logged');
       await onReload();
     } catch (e) {
@@ -293,7 +297,7 @@ function TimeTab({ projectId, user, wbsItems, logs, totals, pager, loading, prof
         <ProjectTimerStrip projectId={projectId} />
         <div style={{ ...card, padding: 16 }}>
           <div style={panelHead}>Log time</div>
-          <div style={panelSub}>Forgot to run the timer? Add the hours by hand{taskItems.length > 0 ? ', optionally against a WBS task' : ''}.</div>
+          <div style={panelSub}>Forgot to run the timer? Add the hours by hand against the task, bug or build you worked on.</div>
           <div style={{ marginTop: 16, display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0,1fr))', gap: 12 }}>
             <div>
               <label style={fieldLabel}>Hours</label>
@@ -303,15 +307,12 @@ function TimeTab({ projectId, user, wbsItems, logs, totals, pager, loading, prof
               <label style={fieldLabel}>Date</label>
               <input style={inputStyle} type="date" max={today} value={date} onChange={(e) => setDate(e.target.value)} />
             </div>
-            {taskItems.length > 0 && <div style={{ gridColumn: '1 / -1' }}>
-              <label style={fieldLabel}>WBS task (optional)</label>
-              <select style={inputStyle} value={wbsItemId} onChange={(e) => setWbsItemId(e.target.value)}>
-                <option value="">— No specific task —</option>
-                {taskItems.map((i) => <option key={i.id} value={i.id}>{(i.module ? i.module + ' · ' : '') + (i.title || 'Task')}</option>)}
-              </select>
-            </div>}
             <div style={{ gridColumn: '1 / -1' }}>
-              <label style={fieldLabel}>Note (optional)</label>
+              <label style={fieldLabel} htmlFor="log-time-work">What did you work on?</label>
+              <WorkPicker id="log-time-work" project={project} user={user} value={work} onChange={setWork} />
+            </div>
+            <div style={{ gridColumn: '1 / -1' }}>
+              <label style={fieldLabel}>{work?.type === 'other' ? 'Note (required)' : 'Note (optional)'}</label>
               <input style={inputStyle} value={note} placeholder="What did you work on?" onChange={(e) => setNote(e.target.value)} />
             </div>
           </div>
@@ -344,7 +345,8 @@ function TimeTab({ projectId, user, wbsItems, logs, totals, pager, loading, prof
                     )}
                     <div style={{ flex: 1, minWidth: 0 }}>
                       <div style={{ fontSize: 13, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                        {itemLabel(l.wbsItemId) ? <span style={{ fontWeight: 500 }}>{itemLabel(l.wbsItemId)}</span> : <span style={{ color: 'var(--color-text-tertiary)' }}>General</span>}
+                        <span style={{ fontWeight: 500 }}>{itemLabel(l)}</span>
+                        <span style={{ color: 'var(--color-text-tertiary)' }}> · {WORK_TYPE_LABEL[l.workType] || 'Work'}</span>
                         {l.note ? <span style={{ color: 'var(--color-text-secondary)' }}> — {l.note}</span> : ''}
                       </div>
                       <div style={{ fontSize: 12, color: 'var(--color-text-tertiary)' }}>
@@ -664,6 +666,7 @@ export function ProjectHub({
       )}
       {tab === 'time' && (
         <TimeTab
+          project={project}
           projectId={selId} user={user} wbsItems={wbs.items} logs={timeRows} totals={timeTotals} loading={timeLoading}
           pager={{ page: timePage, pageSize: TIME_PAGE, total: timeCount, onPage: setTimePage, busy: timePageQ.isFetching }}
           profilesById={profilesById} canManage={managesThis} onReload={reloadTime} showToast={showToast}

@@ -5,6 +5,7 @@
      Journey  the development journey of a new build, template selection → handover.
    Shown inside Project Hub in place of Plan (WBS). */
 import { useState, useEffect, useCallback } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import * as api from '@/api.js';
 import { card, inputStyle, labelStyle, ghostButton, primaryButton, ModalShell, Avatar, confirmAction } from '@/ui.jsx';
 import { Pill, StatCard, DataTable, Segmented } from '@shared/dashboard-kit.jsx';
@@ -14,6 +15,7 @@ import {
   cmsCategoriesForKind, cmsCategoryLabel, cmsKindLabel,
 } from '@/constants.js';
 import { filterSelect } from '@shared/ui-kit.jsx';
+import { StartWorkButton, TIMER_EVENT } from '@features/timer';
 
 const panelHead = { fontFamily: 'var(--font-display)', fontSize: 16, fontWeight: 700, letterSpacing: 'var(--tracking-tight)' };
 const panelSub = { fontSize: 12, color: 'var(--color-text-tertiary)', marginTop: 2 };
@@ -73,6 +75,12 @@ export function useCmsData(projectId) {
     setState((s) => ({ ...s, loading: true }));
     reload();
   }, [projectId, reload]);
+  // a timer started on a task can move it to In progress
+  useEffect(() => {
+    const on = () => reload();
+    window.addEventListener(TIMER_EVENT, on);
+    return () => window.removeEventListener(TIMER_EVENT, on);
+  }, [reload]);
   return { ...state, reload };
 }
 
@@ -346,6 +354,9 @@ export function CmsTasksTab({ project, user, tasks, missing, assignees, profiles
   const [catF, setCatF] = useState('all');
   const [byF, setByF] = useState('all');
   const [modal, setModal] = useState(null); // null | 'new' | task
+  // hours logged per task (time_log_item_hours) — refreshed when a timer stops
+  const hoursQ = useQuery({ queryKey: ['itemHours', project?.id], queryFn: () => api.fetchItemHours(project.id), enabled: !!project?.id, staleTime: 60000 });
+  const hoursOf = (t) => Number(hoursQ.data?.[t.id] || 0);
   if (missing) return <MissingNotice />;
 
   const count = (fn) => tasks.filter(fn).length;
@@ -414,6 +425,15 @@ export function CmsTasksTab({ project, user, tasks, missing, assignees, profiles
           {CMS_TASK_STATUS_ORDER.map((s) => <option key={s} value={s}>{CMS_TASK_STATUSES[s].label}</option>)}
         </select>
       ) : <Pill label={CMS_TASK_STATUSES[t.status].label} tone={CMS_TASK_STATUSES[t.status].tone} />,
+    },
+    {
+      label: 'Time',
+      render: (t) => (
+        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8, whiteSpace: 'nowrap' }}>
+          <span className="tnum" style={{ fontSize: 12, color: hoursOf(t) ? 'var(--color-text-secondary)' : 'var(--color-text-tertiary)' }} title="Hours logged on this task">{hoursOf(t) ? `${hoursOf(t)}h` : '—'}</span>
+          {t.status !== 'done' && <StartWorkButton compact projectId={project.id} work={{ type: 'cms', itemId: t.id, title: t.title }} />}
+        </span>
+      ),
     },
   ];
 

@@ -6,6 +6,7 @@
    exactly like the pages (Admin: whole org + team filter; Team Lead: their team). */
 import { useState, useMemo } from 'react';
 import * as api from '@/api.js';
+import { WORK_TYPE_LABEL, workText } from '@features/timer/WorkPicker.jsx';
 import { card, primaryButton, ghostButton, inputStyle } from '@/ui.jsx';
 import { Pill } from '@shared/dashboard-kit.jsx';
 import { avgDaysBetween, statusSince, filterSelect } from '@shared/ui-kit.jsx';
@@ -639,23 +640,30 @@ export const REPORTS = [
   },
   {
     key: 'time-logs', file: 'Time_Log_Report', title: 'Time Logs',
-    desc: 'Hours logged per person, project and task, with every entry.',
-    sheets: ['By Person', 'By Project', 'Entries'],
+    desc: 'Hours logged per person, project and work type (task, bug, QA testing), with every entry.',
+    sheets: ['By Person', 'By Work Type', 'By Project', 'Entries'],
     build: async (ctx) => {
       const [logs, { items }] = await Promise.all([loadTimeLogs(ctx), loadWbs(ctx)]);
       const itemTitle = (id) => items.find((i) => i.id === id)?.title || '';
       const done = logs.filter((l) => l.status === 'completed' && l.hours != null);
       const sum = (arr) => Math.round(arr.reduce((s, l) => s + l.hours, 0) * 100) / 100;
       const byPerson = ctx.people.map((p) => { const mine = done.filter((l) => l.userId === p.id); return { name: p.name, role: p.role, team: ctx.teamName(p.teamId), hours: sum(mine), entries: mine.length, projects: new Set(mine.map((l) => l.projectId)).size, timer: sum(mine.filter((l) => l.source === 'timer')), manual: sum(mine.filter((l) => l.source === 'manual')) }; }).filter((r) => r.entries).sort((a, b) => b.hours - a.hours);
+      // where each person's hours went: WBS tasks, CMS tasks, bugs, QA testing, other
+      const WORK_TYPES = Object.entries(WORK_TYPE_LABEL);
+      const byType = byPerson.map((r) => {
+        const mine = done.filter((l) => ctx.name(l.userId) === r.name);
+        return { name: r.name, role: r.role, hours: r.hours, ...Object.fromEntries(WORK_TYPES.map(([k]) => [k, sum(mine.filter((l) => (l.workType || 'other') === k))])) };
+      });
       const byProject = ctx.projs.map((p) => { const mine = done.filter((l) => l.projectId === p.id); return { project: p.name, team: ctx.teamName(p.teamId), hours: sum(mine), entries: mine.length, people: new Set(mine.map((l) => l.userId)).size }; }).filter((r) => r.entries).sort((a, b) => b.hours - a.hours);
-      const entries = [...done].sort((a, b) => (b.logDate || '').localeCompare(a.logDate || '')).map((l) => ({ date: l.logDate, name: ctx.name(l.userId), project: ctx.projName(l.projectId), task: itemTitle(l.wbsItemId), hours: l.hours, source: l.source, from: l.startedAt ? new Date(l.startedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '', to: l.endedAt ? new Date(l.endedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '', note: l.note || '' }));
+      const entries = [...done].sort((a, b) => (b.logDate || '').localeCompare(a.logDate || '')).map((l) => ({ date: l.logDate, name: ctx.name(l.userId), project: ctx.projName(l.projectId), kind: WORK_TYPE_LABEL[l.workType] || 'Work', task: l.workTitle || (l.wbsItemId ? itemTitle(l.wbsItemId) : '') || workText(l), hours: l.hours, source: l.source, from: l.startedAt ? new Date(l.startedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '', to: l.endedAt ? new Date(l.endedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '', note: l.note || '' }));
       return {
-        title: 'Time log report', source: 'time_logs + wbs_items', scope: 'Completed entries only (a running or paused timer has no hours yet).',
+        title: 'Time log report', source: 'time_logs (work type + the task, bug or build worked on)', scope: 'Completed entries only (a running or paused timer has no hours yet).',
         notes: logs.length ? [] : ['No time logs found. If time logging has not been enabled yet, run the time_logs migration (fixes23).'],
         sheets: [
           { name: 'By Person', rows: byPerson, columns: [col('Name', 'name', 22), col('Role', 'role', 12), col('Team', 'team', 16), col('Hours', 'hours'), col('Entries', 'entries'), col('Projects', 'projects'), col('Timer hours', 'timer'), col('Manual hours', 'manual')] },
+          { name: 'By Work Type', rows: byType, columns: [col('Name', 'name', 22), col('Role', 'role', 12), col('Hours', 'hours'), ...WORK_TYPES.map(([k, v]) => col(v, k, 12))] },
           { name: 'By Project', rows: byProject, columns: [col('Project', 'project', 22), col('Team', 'team', 16), col('Hours', 'hours'), col('Entries', 'entries'), col('People', 'people')] },
-          { name: 'Entries', rows: entries, columns: [col('Date', 'date', 12), col('Name', 'name', 22), col('Project', 'project', 22), col('WBS task', 'task', 30), col('Hours', 'hours'), col('Source', 'source', 10), col('From', 'from', 8), col('To', 'to', 8), col('Note', 'note', 40)] },
+          { name: 'Entries', rows: entries, columns: [col('Date', 'date', 12), col('Name', 'name', 22), col('Project', 'project', 22), col('Work type', 'kind', 12), col('Worked on', 'task', 34), col('Hours', 'hours'), col('Source', 'source', 10), col('From', 'from', 8), col('To', 'to', 8), col('Note', 'note', 40)] },
         ],
       };
     },

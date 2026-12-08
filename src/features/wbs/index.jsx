@@ -6,6 +6,7 @@ import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import * as api from '@/api.js';
 import { parseWbsFile, parseWbsBulk } from '@/wbs.js';
+import { StartWorkButton, TIMER_EVENT, multiWork } from '@features/timer';
 import { card, inputStyle, ghostButton, primaryButton, ModalShell, confirmAction } from '@/ui.jsx';
 import { PageHeader, Empty, sideHead, filterSelect, filterInput, ActionMenu, pressable } from '@shared/ui-kit.jsx';
 import { StatSmall, SubTabs, Pill, SkeletonList } from '@shared/dashboard-kit.jsx';
@@ -652,7 +653,7 @@ function moveTargets(current, ongoingSupport) {
   return WBS_TRACK_ORDER.filter((t) => t !== 'support' || ongoingSupport || current === 'support');
 }
 
-function WbsItemRow({ item, qa, role, canManage, canEdit, profiles, bugs = [], modules = [], ongoingSupport, onSave, onDelete, onReorder, onApproveQa }) {
+function WbsItemRow({ item, qa, role, canManage, canEdit, profiles, bugs = [], modules = [], ongoingSupport, hours = 0, onSave, onDelete, onReorder, onApproveQa }) {
   const [editing, setEditing] = useState(false);
   const [f, setF] = useState(item);
   const set = (k, v) => setF((s) => ({ ...s, [k]: v }));
@@ -735,6 +736,14 @@ function WbsItemRow({ item, qa, role, canManage, canEdit, profiles, bugs = [], m
             </span>
           )}
         </span>
+        {hours > 0 && (
+          <span className="tnum" title={`${hours} hours logged on this task`} style={{ flex: '0 0 auto', fontSize: 12, color: 'var(--color-text-secondary)' }}>{hours}h</span>
+        )}
+        {item.type !== 'milestone' && item.status !== 'completed' && (
+          <span style={{ flex: '0 0 auto' }}>
+            <StartWorkButton compact projectId={item.projectId} work={{ type: 'wbs', itemId: item.id, title: item.title || 'Task' }} />
+          </span>
+        )}
         <span style={{ flex: '0 0 auto' }}><PriorityTag value={item.priority} /></span>
         <div style={{ flex: '0 0 auto', width: 124 }}>
           {statusOptions.length === 0 ? (
@@ -858,7 +867,7 @@ function PlatformHeader({ platform, track, items, target, canManage, open, onTog
 /* One module = one (platform, module) group. Holds the shared metadata (target
    date, assignee) once in its header; tasks below only carry title/status/priority.
    A fast inline adder appends tasks that inherit the module's metadata. */
-function ModuleCard({ group, qaByItem, role, canManage, canEdit, canCompleteAll, profiles, bugsByItem, modules = [], ongoingSupport, collapsed, onToggle, onAddTask, onSaveItem, onDeleteItem, onReorderItem, onSaveMeta, onCompleteAll, onApproveQa }) {
+function ModuleCard({ group, timerTasks = [], qaByItem, role, canManage, canEdit, canCompleteAll, profiles, bugsByItem, hoursByItem = {}, modules = [], ongoingSupport, collapsed, onToggle, onAddTask, onSaveItem, onDeleteItem, onReorderItem, onSaveMeta, onCompleteAll, onApproveQa }) {
   const { platform, module, items } = group;
   // SQA's button approves what's only waiting on sign-off, not everything
   const sqaSignsOff = role === 'QA';
@@ -944,8 +953,17 @@ function ModuleCard({ group, qaByItem, role, canManage, canEdit, canCompleteAll,
               {(platform || items[0]?.track === 'scope') && <span style={chip}>{platformLabel}</span>}
               <span style={metaItem}>Target: <strong style={{ color: 'var(--color-text-primary)', fontWeight: 600 }}>{est || '—'}</strong></span>
               <span style={metaItem}>Lead: <strong style={{ color: 'var(--color-text-primary)', fontWeight: 600 }}>{assigneeLabel}</strong></span>
+              {timerTasks.length > 1 && (
+                <span style={{ marginLeft: 'auto' }}>
+                  <StartWorkButton
+                    label="Start module"
+                    projectId={timerTasks[0].projectId}
+                    work={multiWork(timerTasks)}
+                  />
+                </span>
+              )}
               {(canManage || canCompleteAll) && (
-                <span style={{ display: 'inline-flex', gap: 16, marginLeft: 'auto' }}>
+                <span style={{ display: 'inline-flex', gap: 16, marginLeft: timerTasks.length > 1 ? 0 : 'auto' }}>
                   {canCompleteAll && !allDone && (
                     <button onClick={() => onCompleteAll(group)} style={{ background: 'none', border: 'none', color: 'var(--tone-success-fg)', cursor: 'pointer', fontSize: 12, fontWeight: 600, fontFamily: 'inherit', padding: 0 }}>
                       {sqaSignsOff ? '✓ Approve all' : '✓ Mark all complete'}
@@ -1004,6 +1022,7 @@ function ModuleCard({ group, qaByItem, role, canManage, canEdit, canCompleteAll,
                   canEdit={canEdit}
                   profiles={profiles}
                   bugs={bugsByItem[it.id] || []}
+                  hours={Number(hoursByItem[it.id] || 0)}
                   modules={modules}
                   ongoingSupport={ongoingSupport}
                   onSave={onSaveItem}
@@ -1027,6 +1046,8 @@ export function WbsPage({ user, projects, profiles = [], showToast, releases: re
   const [projectId, setProjectId] = useState(projects[0]?.id || '');
   const own = !releasesProp || !bugsProp;
   const relQ = useQuery({ queryKey: ['releases', 'project', projectId], queryFn: () => api.fetchProjectReleases(projectId), enabled: own && !!projectId });
+  // hours logged per task (time_log_item_hours) — refreshed when a timer stops
+  const hoursQ = useQuery({ queryKey: ['itemHours', projectId], queryFn: () => api.fetchItemHours(projectId), enabled: !!projectId, staleTime: 60000 });
   const bugQ = useQuery({ queryKey: ['bugs', 'project', projectId], queryFn: () => api.fetchProjectBugs(projectId), enabled: own && !!projectId });
   const releases = (own ? relQ.data : releasesProp) || NO_ROWS;
   const bugs = (own ? bugQ.data : bugsProp) || NO_ROWS;
@@ -1120,6 +1141,12 @@ export function WbsPage({ user, projects, profiles = [], showToast, releases: re
 
   // initial load / project switch shows the spinner; later refreshes are silent
   useEffect(() => { refresh({ spinner: true }); }, [refresh]);
+  // a timer started on a task can move it to In progress
+  useEffect(() => {
+    const on = () => refresh();
+    window.addEventListener(TIMER_EVENT, on);
+    return () => window.removeEventListener(TIMER_EVENT, on);
+  }, [refresh]);
 
   const run = async (fn, msg) => {
     try {
@@ -1502,12 +1529,14 @@ export function WbsPage({ user, projects, profiles = [], showToast, releases: re
                       >
                         <ModuleCard
                           group={g}
+                          timerTasks={wholeModule(g).filter((i) => i.type !== 'milestone' && i.status !== 'completed')}
                           role={user.role}
                           canManage={canManage}
                           canEdit={canEdit}
                           canCompleteAll={canCompleteAll}
                           profiles={profiles}
                           bugsByItem={bugsByItem}
+                          hoursByItem={hoursQ.data || {}}
                           modules={trackModules}
                           ongoingSupport={!!project?.ongoingSupport}
                           collapsed={isCol(g.key)}

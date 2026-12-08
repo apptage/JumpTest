@@ -13,6 +13,19 @@ export function mapTimeLog(t) {
     userId: t.user_id,
     projectId: t.project_id,
     wbsItemId: t.wbs_item_id,
+    // what the time was spent on (202612080001_time_log_work.sql)
+    workType: t.work_type || (t.wbs_item_id ? 'wbs' : 'other'), // wbs | cms | bug | qa | other
+    workLabel: t.work_label || null,       // 'other' kind: meeting, code_review, …
+    workTitle: t.work_title || '',         // snapshot of the item's name
+    cmsTaskId: t.cms_task_id || null,
+    bugId: t.bug_id || null,
+    releaseId: t.release_id || null,
+    // every WBS task the log covers (one timer on a whole module / several tasks)
+    itemIds: Array.isArray(t.item_ids) && t.item_ids.length
+      ? t.item_ids
+      : Array.isArray(t.time_log_items) && t.time_log_items.length
+      ? t.time_log_items.map((x) => x.wbs_item_id)
+      : t.wbs_item_id ? [t.wbs_item_id] : [],
     source: t.source || 'manual',          // 'timer' | 'manual'
     status: t.status || 'completed',       // 'running' | 'paused' | 'completed'
     hours: t.hours == null ? null : Number(t.hours), // null while running/paused
@@ -48,6 +61,19 @@ export function isMissingTimeLogs(e) {
   );
 }
 const MIGRATION_MSG = 'Time logs aren’t enabled yet — run the time_logs migration (fixes23) on the database.';
+
+// the insert columns for a work choice { type, itemId, label }
+function workColumns(w) {
+  if (!w) return { work_type: 'other', work_label: 'general' };
+  return {
+    work_type: w.type,
+    work_label: w.type === 'other' ? w.label || 'general' : null,
+    wbs_item_id: w.type === 'wbs' ? w.itemId || w.itemIds?.[0] || null : null,
+    cms_task_id: w.type === 'cms' ? w.itemId : null,
+    bug_id: w.type === 'bug' ? w.itemId : null,
+    release_id: w.type === 'qa' ? w.itemId : null,
+  };
+}
 
 export function makeTimeLogApi(supabase) {
   async function rpc(name, args) {
@@ -123,12 +149,15 @@ export function makeTimeLogApi(supabase) {
 
     // the caller's single open (running/paused) timer, or null
     async fetchMyOpenTimeLog(userId) {
-      const { data, error } = await supabase
+      const q = (cols) => supabase
         .from('time_logs')
-        .select('*')
+        .select(cols)
         .eq('user_id', userId)
         .in('status', ['running', 'paused'])
         .maybeSingle();
+      let { data, error } = await q('*, time_log_items(wbs_item_id)');
+      // before 202612080002_time_log_multi.sql there is no task list to embed
+      if (error && (error.code === 'PGRST200' || /time_log_items/.test(error.message || ''))) ({ data, error } = await q('*'));
       if (error) {
         if (isMissingTimeLogs(error)) return null;
         throw error;
@@ -137,13 +166,15 @@ export function makeTimeLogApi(supabase) {
     },
 
     // ---- manual entry (Hub form + extension "+") ----
-    async createTimeLog({ projectId, wbsItemId, hours, logDate, note, userId }) {
+    // work: { type, itemId, label } — the same choice the timer makes
+    async createTimeLog({ projectId, wbsItemId, work, hours, logDate, note, userId }) {
+      const w = work || (wbsItemId ? { type: 'wbs', itemId: wbsItemId } : null);
       const { data, error } = await supabase
         .from('time_logs')
         .insert({
           user_id: userId,
           project_id: projectId,
-          wbs_item_id: wbsItemId || null,
+          ...workColumns(w),
           source: 'manual',
           status: 'completed',
           hours,
@@ -156,7 +187,16 @@ export function makeTimeLogApi(supabase) {
         if (isMissingTimeLogs(error)) throw new Error(MIGRATION_MSG);
         throw error;
       }
-      return mapTimeLog(data);
+      // several tasks: list them all (the title then reads "Module · 5 tasks")
+      const ids = w?.type === 'wbs' ? [...new Set(w.itemIds || [])] : [];
+      if (ids.length > 1) {
+        const { error: e2 } = await supabase.from('time_log_items').upsert(
+          ids.map((wbs_item_id) => ({ time_log_id: data.id, wbs_item_id })),
+          { onConflict: 'time_log_id,wbs_item_id', ignoreDuplicates: true },
+        );
+        if (e2) throw e2;
+      }
+      return mapTimeLog({ ...data, item_ids: ids.length ? ids : data.wbs_item_id ? [data.wbs_item_id] : [] });
     },
 
     async deleteTimeLog(id) {
@@ -202,6 +242,43 @@ export function makeTimeLogApi(supabase) {
       if (error || !data) return null;
       const t = new Date(data).getTime();
       return Number.isNaN(t) ? null : t;
+    },
+    // start a timer on a piece of work (falls back to the plain start, WBS only,
+    // until 202612080001_time_log_work.sql is applied)
+    async startWork({ projectId, work, logDate, note }) {
+      const { data, error } = await supabase.rpc('time_log_start_work', {
+        p_project: projectId, p_work_type: work.type, p_item: work.itemId || null, p_label: work.label || null,
+        p_log_date: logDate, p_note: note || null, ...(work.itemIds?.length > 1 ? { p_items: work.itemIds } : {}),
+      });
+      if (error) {
+        if (error.code === 'PGRST202') {
+          return mapTimeLog(await rpc('time_log_start', {
+            p_project: projectId, p_wbs: work.type === 'wbs' ? work.itemId || work.itemIds?.[0] || null : null, p_log_date: logDate,
+            p_note: [work.type !== 'wbs' && work.title, note].filter(Boolean).join(' — ') || null,
+          }));
+        }
+        throw error;
+      }
+      return mapTimeLog(data);
+    },
+    // stop the open timer at endedAtIso and start on other work at that instant
+    async switchWork(id, endedAtIso, stopNote, { projectId, work, logDate, note }) {
+      const data = await rpc('time_log_switch', {
+        p_id: id, p_ended_at: endedAtIso || null, p_stop_note: stopNote || null,
+        p_project: projectId, p_work_type: work.type, p_item: work.itemId || null, p_label: work.label || null,
+        p_log_date: logDate, p_note: note || null, ...(work.itemIds?.length > 1 ? { p_items: work.itemIds } : {}),
+      });
+      const st = data?.stopped || {};
+      return {
+        stopped: { discarded: !!st.discarded, log: st.log ? mapTimeLog(st.log) : null },
+        log: mapTimeLog(data?.log),
+      };
+    },
+    // { [itemId]: hours } — completed time per WBS task / CMS task / bug / build
+    async fetchItemHours(projectId) {
+      const { data, error } = await supabase.rpc('time_log_item_hours', { p_project: projectId });
+      if (error) return {};
+      return data || {};
     },
     async discardTimeLog(id) {
       await rpc('time_log_discard', { p_id: id });

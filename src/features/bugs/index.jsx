@@ -25,8 +25,10 @@ import {
   isReadOnly,
   RELEASE_PLATFORMS,
   SLA_COLORS,
+  isActiveBug,
 } from '@/constants.js';
 import { managesProject } from '@shared/permissions.js';
+import { StartWorkButton } from '@features/timer';
 
 /* Clickable status chip — same look as the Releases page so the platform reads
    the same everywhere: dot · label · count; accent fill when active. */
@@ -443,6 +445,7 @@ function BugCard({
           <span className="clamp-1" title={bug.title} style={{ fontSize: 14, fontWeight: 600, flex: 1, minWidth: 160 }}>{bug.title}</span>
           <SeverityBadge severity={bug.severity} />
           <BugStatusBadge status={bug.status} />
+          {proj && isActiveBug(bug) && <StartWorkButton projectId={proj.id} work={{ type: 'bug', itemId: bug.id, title: bug.title }} />}
         </div>
 
         {/* meta: project · platform · version · reporter/time */}
