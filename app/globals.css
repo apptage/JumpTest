@@ -491,6 +491,15 @@ a:hover { text-decoration: underline; }
   /* search results use the full screen width under the header */
   .hdr-search-results { position: fixed !important; top: calc(var(--header-h) + 4px) !important; left: 12px !important; right: 12px !important; }
 }
+/* header work timer */
+@keyframes timerPulse { 0%,100% { opacity: 1; } 50% { opacity: 0.35; } }
+.timer-dot-pulse { animation: timerPulse 1.6s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) { .timer-dot-pulse { animation: none; } }
+@media (max-width: 767px) {
+  .hdr-timer { min-height: 36px !important; padding: 0 10px !important; }
+  .hdr-timer-project { display: none; }   /* clock (or icon) only; the button keeps its aria-label */
+  .hdr-timer-panel { position: fixed !important; top: calc(var(--header-h) + 4px) !important; left: 12px !important; right: 12px !important; width: auto !important; }
+}
 @media (max-width: 479px) {
   .hdr-new-label { display: none; }       /* icon only; the button keeps aria-label "New" */
   .hdr-new { padding: 0 !important; width: 36px; justify-content: center; }

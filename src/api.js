@@ -41,7 +41,10 @@ export function mapProject(p) {
     wbsEnabled: !!p.wbs_enabled,
     brandId: p.brand_id ?? null,
     ongoingSupport: !!p.ongoing_support,
-    cmsKind: p.type === 'cms' ? p.cms_kind || 'website' : null,
+    // parts: any of web / mobile / cms (202612090001); older rows fall back to `type`
+    components: Array.isArray(p.components) && p.components.length ? p.components : null,
+    cmsTeamId: p.cms_team_id ?? null,
+    cmsKind: p.type === 'cms' || (p.components || []).includes('cms') ? p.cms_kind || 'website' : null,
     createdAt: p.created_at,
     // 'YYYY-MM-DD' or null (202611120001_project_dates.sql)
     startDate: p.start_date ?? null,
@@ -588,7 +591,8 @@ const timeLogApi = makeTimeLogApi(supabase);
 export const {
   fetchTimeLogsForProject, fetchTimeLogsForUsers, fetchMyTimeLogsForProject, fetchMyOpenTimeLog,
   createTimeLog, deleteTimeLog,
-  startTimeLog, pauseTimeLog, resumeTimeLog, stopTimeLog, discardTimeLog,
+  startTimeLog, pauseTimeLog, resumeTimeLog, stopTimeLog, stopTimeLogAt, fetchServerNow, discardTimeLog,
+  startWork, switchWork, fetchItemHours,
 } = timeLogApi;
 export { mapTimeLog, elapsedMs } from './api/timeLogs.js';
 // upsert one platform's milestones (keyed on project_id + platform_type)
@@ -869,7 +873,9 @@ export async function createProject(p) {
       platform: p.platform,
       team_id: p.team_id ?? null,
       ...(p.brand_id ? { brand_id: p.brand_id } : {}),
-      ...(p.type === 'cms' ? { cms_kind: p.cms_kind || 'website' } : {}),
+      ...(p.components ? { components: p.components } : {}),
+      ...(p.cms_team_id ? { cms_team_id: p.cms_team_id } : {}),
+      ...(p.type === 'cms' || (p.components || []).includes('cms') ? { cms_kind: p.cms_kind || 'website' } : {}),
     })
     .select('id')
     .single();
@@ -894,6 +900,18 @@ export async function setWbsEnabled(projectId) {
     }
     throw error;
   }
+}
+
+/* ---- merging a duplicate CMS project into the app project (admins) ---- */
+export async function previewProjectMerge(fromId, intoId) {
+  const { data, error } = await supabase.rpc('project_merge_preview', { p_from: fromId, p_into: intoId });
+  if (error) throw error;
+  return data;
+}
+export async function mergeProjects(fromId, intoId) {
+  const { data, error } = await supabase.rpc('merge_projects', { p_from: fromId, p_into: intoId });
+  if (error) throw error;
+  return data;
 }
 
 export async function deleteProject(id) {

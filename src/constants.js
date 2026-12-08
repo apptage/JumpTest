@@ -91,8 +91,57 @@ export function projectTypeLabel(type) {
   if (type === 'cms') return 'CMS';
   return 'Mobile';
 }
+/* A project only CMS work (no app): no WBS, no builds of its own. */
 export function isCmsProject(project) {
   return project?.type === 'cms';
+}
+
+/* ---- Project parts (202612090001_project_parts.sql) ----
+   One project can have any of Web, Mobile and CMS. Web and Mobile are done by
+   the project's team and planned in the WBS; CMS is done by its CMS team
+   (cmsTeamId) and tracked as CMS tasks. `type` is kept in step by the database:
+   web+mobile → 'both', cms only → 'cms'. */
+export const PROJECT_PARTS = ['web', 'mobile', 'cms'];
+export const PROJECT_PART_LABELS = { web: 'Web', mobile: 'Mobile', cms: 'CMS' };
+export function partsFromType(type) {
+  if (type === 'both') return ['web', 'mobile'];
+  if (type === 'web') return ['web'];
+  if (type === 'cms') return ['cms'];
+  return ['mobile'];
+}
+export function typeFromParts(parts = []) {
+  const web = parts.includes('web');
+  const mobile = parts.includes('mobile');
+  if (web && mobile) return 'both';
+  if (web) return 'web';
+  if (mobile) return 'mobile';
+  return 'cms';
+}
+/* the project's parts, in display order */
+export function projectParts(project) {
+  const raw = Array.isArray(project?.components) && project.components.length ? project.components : partsFromType(project?.type);
+  return PROJECT_PARTS.filter((k) => raw.includes(k));
+}
+export function partsLabel(parts) {
+  const list = PROJECT_PARTS.filter((k) => (parts || []).includes(k));
+  return list.length ? list.map((k) => PROJECT_PART_LABELS[k]).join(' & ') : 'Mobile';
+}
+export function projectPartsLabel(project) {
+  return partsLabel(projectParts(project));
+}
+/* has CMS work (CMS tasks, CMS journey) — alone or next to an app */
+export function hasCms(project) {
+  return projectParts(project).includes('cms');
+}
+/* has Web or Mobile work, so a WBS and builds */
+export function hasWbs(project) {
+  const parts = projectParts(project);
+  return parts.includes('web') || parts.includes('mobile');
+}
+/* a project counts for a team when the team owns it or does its CMS part */
+export function projectInTeam(project, teamId) {
+  if (!project || !teamId) return false;
+  return project.teamId === teamId || (!!project.cmsTeamId && project.cmsTeamId === teamId && hasCms(project));
 }
 
 /* The two platform contexts data is segregated by. */

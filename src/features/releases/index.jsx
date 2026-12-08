@@ -39,6 +39,7 @@ import {
   platformsForProjectType,
   platformForReleaseType,
   projectTypeLabel,
+  projectPartsLabel,
   EDIT_WINDOW_HOURS,
   withinEditWindow,
   linkIssue,
@@ -336,7 +337,7 @@ export function SubmitModal({ projects, sentBackReleases = [], bugs = [], isSubm
         >
           {projects.map((p) => (
             <option key={p.id} value={p.id}>
-              {p.name} ({projectTypeLabel(p.type)})
+              {p.name} ({projectPartsLabel(p)})
             </option>
           ))}
         </select>

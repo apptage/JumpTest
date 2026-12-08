@@ -17,13 +17,14 @@ import { ProjectInfoTab } from '@features/project-info';
 import { computeProjectWbsHealth, computeCompositeHealth, milestoneLabel, liveBugs } from '@shared/wbsMetrics.js';
 import { computeReleaseMetrics } from '@shared/releaseMetrics.js';
 import { filterBugs } from '@shared/filters.js';
-import { isActiveBug, isActiveStatus, isClosedStatus, formatVersion, isCmsProject, cmsKindLabel, PROJECT_TYPES, projectTypeLabel } from '@/constants.js';
+import { isActiveBug, isActiveStatus, isClosedStatus, formatVersion, isCmsProject, hasCms, cmsKindLabel, PROJECT_TYPES, projectTypeLabel } from '@/constants.js';
 import { CmsOverview, CmsTasksTab, CmsJourneyTab, useCmsData } from '@features/cms';
 import { IconPackage, IconBug, IconTree, IconFolder, IconGlobe, IconSmartphone, IconLayers, IconSearch } from '@/icons.jsx';
 import { WbsPage } from '@features/wbs';
 import { ReleaseHistory } from '@features/analytics/ReleaseHistory.jsx';
 import { ProjectMembersSection, ProjectsTab, PROJECTS_FILTERS } from '@features/admin';
 import { managesProject } from '@shared/permissions.js';
+import { ProjectTimerStrip, WorkPicker, workText, WORK_TYPE_LABEL } from '@features/timer';
 
 function HealthDot({ tone = 'neutral', size = 10 }) {
   const t = TONES[tone] || TONES.neutral;
@@ -235,18 +236,20 @@ function BugsTab({ projectId, bugs, releaseById, projectsById, onOpenRelease }) 
 /* ---- Time tab: log hours + per-member rollup (requires fixes21.sql) ---- */
 /* logs: the entries on this page. totals: { total, byUser } for the whole project
    (completed time only). pager: { page, pageSize, total, onPage, busy }. */
-function TimeTab({ projectId, user, wbsItems, logs, totals, pager, loading, profilesById, canManage, onReload, showToast }) {
+function TimeTab({ project, projectId, user, wbsItems, logs, totals, pager, loading, profilesById, canManage, onReload, showToast }) {
   const today = new Date().toISOString().slice(0, 10);
   const [hours, setHours] = useState('');
   const [date, setDate] = useState(today);
-  const [wbsItemId, setWbsItemId] = useState('');
+  const [work, setWork] = useState(null);
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
 
-  const taskItems = wbsItems.filter((i) => i.type !== 'milestone');
-  const itemLabel = (id) => {
-    const it = wbsItems.find((i) => i.id === id);
-    return it ? (it.title || it.module || 'Task') : null;
+  // what an entry was spent on: the snapshot title, or the live WBS title for
+  // entries logged before work types existed
+  const itemLabel = (l) => {
+    if (l.workTitle || l.workType !== 'wbs') return workText(l);
+    const it = wbsItems.find((i) => i.id === l.wbsItemId);
+    return it ? (it.title || it.module || 'Task') : workText(l);
   };
 
   // Totals count COMPLETED rows only — a running/paused timer has hours = null
@@ -267,10 +270,12 @@ function TimeTab({ projectId, user, wbsItems, logs, totals, pager, loading, prof
     const h = Number(hours);
     if (!h || h <= 0) { showToast?.('Enter hours greater than 0.', 'error'); return; }
     if (h > 24) { showToast?.('A single entry can’t exceed 24 hours.', 'error'); return; }
+    if (!work) { showToast?.('Choose what you worked on.', 'error'); return; }
+    if (work.type === 'other' && !note.trim()) { showToast?.('Add a short note on what you worked on.', 'error'); return; }
     setBusy(true);
     try {
-      await api.createTimeLog({ projectId, wbsItemId: wbsItemId || null, hours: h, logDate: date, note, userId: user.id });
-      setHours(''); setNote(''); setWbsItemId('');
+      await api.createTimeLog({ projectId, work, hours: h, logDate: date, note: note.trim(), userId: user.id });
+      setHours(''); setNote(''); setWork(null);
       showToast?.('Time logged');
       await onReload();
     } catch (e) {
@@ -289,9 +294,10 @@ function TimeTab({ projectId, user, wbsItems, logs, totals, pager, loading, prof
   return (
     <div className="dash-mid">
       <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+        <ProjectTimerStrip projectId={projectId} />
         <div style={{ ...card, padding: 16 }}>
           <div style={panelHead}>Log time</div>
-          <div style={panelSub}>Record hours against this project{taskItems.length > 0 ? ' — optionally against a WBS task' : ''}</div>
+          <div style={panelSub}>Forgot to run the timer? Add the hours by hand against the task, bug or build you worked on.</div>
           <div style={{ marginTop: 16, display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0,1fr))', gap: 12 }}>
             <div>
               <label style={fieldLabel}>Hours</label>
@@ -301,15 +307,12 @@ function TimeTab({ projectId, user, wbsItems, logs, totals, pager, loading, prof
               <label style={fieldLabel}>Date</label>
               <input style={inputStyle} type="date" max={today} value={date} onChange={(e) => setDate(e.target.value)} />
             </div>
-            {taskItems.length > 0 && <div style={{ gridColumn: '1 / -1' }}>
-              <label style={fieldLabel}>WBS task (optional)</label>
-              <select style={inputStyle} value={wbsItemId} onChange={(e) => setWbsItemId(e.target.value)}>
-                <option value="">— No specific task —</option>
-                {taskItems.map((i) => <option key={i.id} value={i.id}>{(i.module ? i.module + ' · ' : '') + (i.title || 'Task')}</option>)}
-              </select>
-            </div>}
             <div style={{ gridColumn: '1 / -1' }}>
-              <label style={fieldLabel}>Note (optional)</label>
+              <label style={fieldLabel} htmlFor="log-time-work">What did you work on?</label>
+              <WorkPicker id="log-time-work" project={project} user={user} value={work} onChange={setWork} />
+            </div>
+            <div style={{ gridColumn: '1 / -1' }}>
+              <label style={fieldLabel}>{work?.type === 'other' ? 'Note (required)' : 'Note (optional)'}</label>
               <input style={inputStyle} value={note} placeholder="What did you work on?" onChange={(e) => setNote(e.target.value)} />
             </div>
           </div>
@@ -342,7 +345,8 @@ function TimeTab({ projectId, user, wbsItems, logs, totals, pager, loading, prof
                     )}
                     <div style={{ flex: 1, minWidth: 0 }}>
                       <div style={{ fontSize: 13, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                        {itemLabel(l.wbsItemId) ? <span style={{ fontWeight: 500 }}>{itemLabel(l.wbsItemId)}</span> : <span style={{ color: 'var(--color-text-tertiary)' }}>General</span>}
+                        <span style={{ fontWeight: 500 }}>{itemLabel(l)}</span>
+                        <span style={{ color: 'var(--color-text-tertiary)' }}> · {WORK_TYPE_LABEL[l.workType] || 'Work'}</span>
                         {l.note ? <span style={{ color: 'var(--color-text-secondary)' }}> — {l.note}</span> : ''}
                       </div>
                       <div style={{ fontSize: 12, color: 'var(--color-text-tertiary)' }}>
@@ -350,7 +354,7 @@ function TimeTab({ projectId, user, wbsItems, logs, totals, pager, loading, prof
                         {timer && <> · {fmtTime(l.startedAt)}–{fmtTime(l.endedAt)}</>}
                       </div>
                     </div>
-                    {/* an open timer is discarded from the extension, never removed here */}
+                    {/* an open timer is stopped or discarded from the header timer, never removed here */}
                     {!open && (mine || canManage) && (
                       <button onClick={() => remove(l.id)} style={{ ...ghostButton, padding: '4px 8px', fontSize: 12, color: 'var(--danger)', borderColor: 'transparent' }}>Remove</button>
                     )}
@@ -430,8 +434,10 @@ export function ProjectHub({
   const project = selId ? projectsById[selId] : null;
   // manager rights on the open project: Admin, the team's Team Lead, or its Project Manager
   const managesThis = !!project && canManage && managesProject(user, project);
+  // isCms: CMS only (no WBS, no builds). withCms: has a CMS part, alone or next to Web / Mobile
   const isCms = isCmsProject(project);
-  const cms = useCmsData(isCms ? selId : null);
+  const withCms = !!project && hasCms(project);
+  const cms = useCmsData(withCms ? selId : null);
 
   useEffect(() => {
     if (!selId || isCms) { setWbs({ items: [], targets: [], loading: false, error: null }); return; }
@@ -570,8 +576,12 @@ export function ProjectHub({
   const openCmsTasks = cms.tasks.filter((t) => t.status !== 'done').length;
   // CMS work is assigned to the project's members, or its team when it has none
   const memberIds = new Set(members.map((mm) => mm.userId));
+  // on a shared project the CMS team works on the CMS part alongside the members
+  const cmsTeamId = withCms && !isCms ? project.cmsTeamId : null;
   const assignees = profiles
-    .filter((p) => (memberIds.size ? memberIds.has(p.id) : p.teamId && p.teamId === project.teamId))
+    .filter((p) => (memberIds.size
+      ? memberIds.has(p.id) || (!!cmsTeamId && p.teamId === cmsTeamId)
+      : !!p.teamId && (p.teamId === project.teamId || p.teamId === cmsTeamId)))
     .sort((a, b) => (a.name || '').localeCompare(b.name || ''));
   const canEditCms = user.role !== 'Manager';
 
@@ -584,6 +594,10 @@ export function ProjectHub({
     ['overview', 'Overview'],
     ['info', 'Project info'],
     ['plan', 'Plan (WBS)'],
+    ...(withCms ? [
+      ['tasks', `CMS tasks${openCmsTasks ? ` (${openCmsTasks})` : ''}`],
+      ['journey', 'CMS journey'],
+    ] : []),
     ['builds', 'Builds'],
     ['time', 'Time'],
     ['team', `Team${members.length ? ` (${members.length})` : ''}`],
@@ -598,7 +612,10 @@ export function ProjectHub({
         icon={<IconPackage size={18} />}
         title={<span style={{ display: 'inline-flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
           {project.name}
-          {isCms ? <Pill label={`CMS · ${cmsKindLabel(project.cmsKind)}`} tone="info" /> : project.type && <ProjectTypeTag type={project.type} />}
+          {isCms ? <Pill label={`CMS · ${cmsKindLabel(project.cmsKind)}`} tone="info" /> : <>
+            {project.type && <ProjectTypeTag type={project.type} />}
+            {withCms && <Pill label={`CMS · ${cmsKindLabel(project.cmsKind)}`} tone="info" />}
+          </>}
         </span>}
         subtitle={isCms ? 'Website work, tracked as tasks and a development journey (no WBS)' : <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
           {relLoading ? <Skeleton width={96} height={12} /> : relFailed ? <span style={{ color: 'var(--color-text-tertiary)' }}>Health unavailable</span> : <><HealthDot tone={health.tone} />{health.label}</>}
@@ -620,13 +637,13 @@ export function ProjectHub({
       {isCms && tab === 'overview' && (
         <CmsOverview project={project} tasks={cms.tasks} stages={cms.stages} loading={cms.loading} missing={cms.missing} profilesById={profilesById} onTab={setTab} />
       )}
-      {isCms && tab === 'tasks' && (
+      {withCms && tab === 'tasks' && (
         <CmsTasksTab
           project={project} user={user} tasks={cms.tasks} missing={cms.missing} assignees={assignees} profilesById={profilesById}
           canEdit={canEditCms} canManage={managesThis} onReload={cms.reload} showToast={showToast}
         />
       )}
-      {isCms && tab === 'journey' && (
+      {withCms && tab === 'journey' && (
         <CmsJourneyTab
           project={project} stages={cms.stages} missing={cms.missing} assignees={assignees} profilesById={profilesById}
           canEdit={canEditCms} onReload={cms.reload} showToast={showToast}
@@ -662,6 +679,7 @@ export function ProjectHub({
       )}
       {tab === 'time' && (
         <TimeTab
+          project={project}
           projectId={selId} user={user} wbsItems={wbs.items} logs={timeRows} totals={timeTotals} loading={timeLoading}
           pager={{ page: timePage, pageSize: TIME_PAGE, total: timeCount, onPage: setTimePage, busy: timePageQ.isFetching }}
           profilesById={profilesById} canManage={managesThis} onReload={reloadTime} showToast={showToast}

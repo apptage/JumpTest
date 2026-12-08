@@ -11,7 +11,7 @@ import { useQuery } from '@tanstack/react-query';
 import * as api from '@/api.js';
 import { ghostButton, primaryButton, Avatar } from '@/ui.jsx';
 import { greeting, statusSince } from '@shared/ui-kit.jsx';
-import { SEVERITIES, BUG_STATUSES, slaLevel, isBlockingSeverity } from '@/constants.js';
+import { SEVERITIES, BUG_STATUSES, slaLevel, isBlockingSeverity, hasCms } from '@/constants.js';
 import { IconPackage, IconUpload } from '@/icons.jsx';
 import {
   buildContext, normaliseTasks, sortTasks, isOverdue, dueSoon, releaseFlow, bugFlow, weeklyTrend,
@@ -267,7 +267,7 @@ export function DashboardHome({
   const wantsTasks = role !== 'QA' && projectIds.length > 0;
   const idsKey = projectIds.join(',');
   const wbsQ = useQuery({ queryKey: ['dashboardWbs', 'open', user?.id, idsKey], queryFn: () => api.fetchOpenWbsItemsForProjects(projectIds.filter((id) => projects.find((p) => p.id === id)?.type !== 'cms')), enabled: wantsTasks, staleTime: 60_000 });
-  const cmsQ = useQuery({ queryKey: ['dashboardCms', 'open', user?.id, idsKey], queryFn: () => api.fetchOpenCmsTasksForProjects(projectIds.filter((id) => projects.find((p) => p.id === id)?.type === 'cms')), enabled: wantsTasks, staleTime: 60_000 });
+  const cmsQ = useQuery({ queryKey: ['dashboardCms', 'open', user?.id, idsKey], queryFn: () => api.fetchOpenCmsTasksForProjects(projectIds.filter((id) => hasCms(projects.find((p) => p.id === id)))), enabled: wantsTasks, staleTime: 60_000 });
   const tasks = useMemo(() => normaliseTasks(wbsQ.data || [], cmsQ.data || []), [wbsQ.data, cmsQ.data]);
   const ctx = useMemo(() => buildContext({ releases: data.releases, bugs: data.bugs, projects, profiles, tasks }), [data.releases, data.bugs, projects, profiles, tasks]);
 
