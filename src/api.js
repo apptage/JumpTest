@@ -1847,6 +1847,16 @@ export async function fetchReleaseDetail(id) {
   };
 }
 
+// one bug with its release (the bug page, /bugs/<id>); null if gone or not visible
+export async function fetchBugDetail(id) {
+  const { data: b, error } = await supabase.from('bugs').select('*').eq('id', id).maybeSingle();
+  if (error) throw error;
+  if (!b) return null;
+  const { data: r, error: e2 } = await supabase.from('releases').select('*').eq('id', b.release_id).maybeSingle();
+  if (e2) throw e2;
+  return { bug: mapBug(b), release: r ? mapRelease(r) : null };
+}
+
 // my builds that QA sent back, and the bugs on them (the Submit window shows these)
 export async function fetchMySentBack(userId) {
   const releases = await selectEvery(() => supabase

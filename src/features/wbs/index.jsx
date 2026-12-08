@@ -173,7 +173,7 @@ const FIELDS = [
 
 /* Import wizard: upload → detect columns → map fields → preview → confirm.
    Does not depend on fixed column positions. */
-function WbsImportModal({ headers, rows, trackLabel, onCancel, onConfirm }) {
+function WbsImportModal({ headers, rows, trackLabel, onCancel, onConfirm, variant = 'modal' }) {
   // auto-guess a mapping from header names
   const guess = () => {
     const m = {};
@@ -269,6 +269,8 @@ function WbsImportModal({ headers, rows, trackLabel, onCancel, onConfirm }) {
 
   return (
     <ModalShell
+      variant={variant}
+      backLabel="Back to plan"
       onClose={onCancel}
       title="Import WBS from spreadsheet"
       subtitle={`Adds to the ${trackLabel} tab. Map each field to a column — only Title is required. This adds new items, never overwrites.`}
@@ -325,7 +327,7 @@ function WbsImportModal({ headers, rows, trackLabel, onCancel, onConfirm }) {
 
 /* Bulk Add: paste a list / outline (or drop in a preset pack) → many items at once.
    Reuses parseWbsBulk; the live preview shows exactly what will be created. */
-function WbsBulkModal({ trackLabel, onCancel, onConfirm }) {
+function WbsBulkModal({ trackLabel, onCancel, onConfirm, variant = 'modal' }) {
   const [platform, setPlatform] = useState('');
   const [module, setModule] = useState('');
   const [text, setText] = useState('');
@@ -364,6 +366,8 @@ function WbsBulkModal({ trackLabel, onCancel, onConfirm }) {
 
   return (
     <ModalShell
+      variant={variant}
+      backLabel="Back to plan"
       onClose={onCancel}
       title="Bulk add items"
       subtitle={`Adds to the ${trackLabel} tab. Paste raw feature lists or load a preset pack to create WBS items fast.`}
@@ -1042,7 +1046,9 @@ function ModuleCard({ group, timerTasks = [], qaByItem, role, canManage, canEdit
 /* releases / bugs: given by Project Hub (that project's) or, in legacy mode, the
    loaded lists. When they're not given, the selected project's are loaded here. */
 const NO_ROWS = [];
-export function WbsPage({ user, projects, profiles = [], showToast, releases: releasesProp, bugs: bugsProp, onProjectsChanged }) {
+/* sub / onSub: inside a project, Bulk add and Import are pages of the plan
+   (/projecthub/<id>/plan/bulk, /plan/import); without them they are popups */
+export function WbsPage({ user, projects, profiles = [], showToast, releases: releasesProp, bugs: bugsProp, onProjectsChanged, sub = null, onSub = null }) {
   const [projectId, setProjectId] = useState(projects[0]?.id || '');
   const own = !releasesProp || !bugsProp;
   const relQ = useQuery({ queryKey: ['releases', 'project', projectId], queryFn: () => api.fetchProjectReleases(projectId), enabled: own && !!projectId });
@@ -1060,8 +1066,21 @@ export function WbsPage({ user, projects, profiles = [], showToast, releases: re
   const [statusF, setStatusF] = useState('all');
   const [track, setTrack] = useState('scope');
   const [q, setQ] = useState('');
-  const [importData, setImportData] = useState(null); // {headers, rows}
-  const [bulkOpen, setBulkOpen] = useState(false);
+  const [importData, setImportDataState] = useState(null); // {headers, rows}
+  const [localBulk, setLocalBulk] = useState(false);
+  const routed = !!onSub;
+  const bulkOpen = routed ? sub === 'bulk' : localBulk;
+  const setBulkOpen = (v) => (routed ? onSub(v ? 'bulk' : null) : setLocalBulk(v));
+  // the parsed file lives here; its page is /plan/import
+  const setImportData = (d) => {
+    setImportDataState(d);
+    if (routed) onSub(d ? 'import' : null);
+  };
+  const importOpen = !!importData && (!routed || sub === 'import');
+  // a refreshed /plan/import has no file any more: back to the plan
+  useEffect(() => {
+    if (routed && sub === 'import' && !importData) onSub(null);
+  }, [routed, sub, importData]); // eslint-disable-line react-hooks/exhaustive-deps
   const [shareOpen, setShareOpen] = useState(false);
   const [adding, setAdding] = useState(false);
   const [form, setForm] = useState({ title: '', platformType: '', module: '', est: '', priority: '' });
@@ -1359,6 +1378,14 @@ export function WbsPage({ user, projects, profiles = [], showToast, releases: re
   const allGroupKeys = platformOrder.map((p) => `plat:${p}`);
   const allCollapsed = allGroupKeys.length > 0 && allGroupKeys.every((k) => collapsed.has(k));
 
+  // as pages of the project's plan
+  if (routed && importOpen) {
+    return <WbsImportModal variant="page" headers={importData.headers} rows={importData.rows} trackLabel={wbsTrackLabel(track)} onCancel={() => setImportData(null)} onConfirm={confirmImport} />;
+  }
+  if (routed && bulkOpen) {
+    return <WbsBulkModal variant="page" trackLabel={wbsTrackLabel(track)} onCancel={() => setBulkOpen(false)} onConfirm={confirmBulk} />;
+  }
+
   return (
     <>
       <datalist id="wbs-platforms">{[...new Set([...trackPlatforms, ...WBS_PLATFORM_TYPES])].map((p) => <option key={p} value={p} />)}</datalist>
@@ -1560,7 +1587,7 @@ export function WbsPage({ user, projects, profiles = [], showToast, releases: re
         </div>
       )}
 
-      {importData && (
+      {importOpen && !routed && (
         <WbsImportModal
           headers={importData.headers}
           rows={importData.rows}
@@ -1570,7 +1597,7 @@ export function WbsPage({ user, projects, profiles = [], showToast, releases: re
         />
       )}
 
-      {bulkOpen && <WbsBulkModal trackLabel={wbsTrackLabel(track)} onCancel={() => setBulkOpen(false)} onConfirm={confirmBulk} />}
+      {bulkOpen && !routed && <WbsBulkModal trackLabel={wbsTrackLabel(track)} onCancel={() => setBulkOpen(false)} onConfirm={confirmBulk} />}
 
       {shareOpen && project && <WbsShareModal project={project} onClose={() => setShareOpen(false)} showToast={showToast} />}
     </>

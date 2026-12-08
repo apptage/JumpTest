@@ -22,8 +22,8 @@ import { CmsOverview, CmsTasksTab, CmsJourneyTab, useCmsData } from '@features/c
 import { IconPackage, IconBug, IconTree, IconFolder, IconGlobe, IconSmartphone, IconLayers, IconSearch } from '@/icons.jsx';
 import { WbsPage } from '@features/wbs';
 import { ReleaseHistory } from '@features/analytics/ReleaseHistory.jsx';
-import { ProjectMembersSection, ProjectsTab, PROJECTS_FILTERS } from '@features/admin';
-import { managesProject } from '@shared/permissions.js';
+import { ProjectMembersSection, ProjectsTab, PROJECTS_FILTERS, EditProjectModal, ManageProjectModal } from '@features/admin';
+import { managesProject, canMoveProjectTeam } from '@shared/permissions.js';
 import { ProjectTimerStrip, StartWorkButton, WorkPicker, workText, WORK_TYPE_LABEL } from '@features/timer';
 
 function HealthDot({ tone = 'neutral', size = 10 }) {
@@ -493,6 +493,8 @@ export function ProjectHub({
   projectsById, profilesById, releaseById, canManage, canCreate = canManage, canDelete = false, isSubmitting,
   showToast, onOpenRelease, onSubmit, onAddMember, onUpdateMember, onRemoveMember,
   projectId = null, onSelectProject, onProjectsChanged, teams = [], legacyLists = false,
+  // the open tab lives in the address (/projecthub/<id>/<tab>) when these are given
+  tab: routeTab = null, sub = null, onTab = null, onOpenTab = null,
   // the project list (the former Manage Projects page)
   isAdmin = false, myTeamId = null, teamsById = {}, checklistItems = [], brands = [], createSignal = 0,
   onCreateProject, onUpdateProject, onDeleteProject, onAddChecklistItem, onDeleteChecklistItem,
@@ -524,7 +526,9 @@ export function ProjectHub({
     staleTime: 0,
   });
   const setSel = onSelectProject || setLocalSel;
-  const [tab, setTab] = useState('overview');
+  const [localTab, setLocalTab] = useState('overview');
+  const tab = onTab ? routeTab || 'overview' : localTab;
+  const setTab = onTab || setLocalTab;
   const [wbs, setWbs] = useState({ items: [], targets: [], loading: false, error: null });
   const [wbsReload, setWbsReload] = useState(0);
   const [timeLogs, setTimeLogs] = useState({ list: [], loading: false });
@@ -621,7 +625,8 @@ export function ProjectHub({
           filters={pickerFilters}
           onFilters={setPickerFilters}
           createSignal={createSignal}
-          onOpen={(id) => { setSel(id); setTab('overview'); }}
+          onOpen={(id) => (onOpenTab ? onOpenTab(id, 'overview') : (setSel(id), setTab('overview')))}
+          onSettings={onOpenTab ? (id) => onOpenTab(id, 'settings') : null}
           onCreateProject={onCreateProject}
           onUpdateProject={onUpdateProject}
           onDeleteProject={onDeleteProject}
@@ -701,6 +706,10 @@ export function ProjectHub({
     ['team', `Team${members.length ? ` (${members.length})` : ''}`],
     ['bugs', `Bugs${!relFailed && totals.openBugs ? ` (${totals.openBugs})` : ''}`],
   ];
+  // details, parts, checklist, members, client link and merge: one page for the project's managers
+  if (managesThis) tabs.push(['settings', 'Settings']);
+  // a tab this project doesn't have (e.g. an old link) shows the overview
+  const activeTab = tabs.some(([k]) => k === tab) ? tab : 'overview';
 
   return (
     <div className="anim-in" style={{ maxWidth: 1460, margin: '0 auto' }}>
@@ -721,7 +730,7 @@ export function ProjectHub({
         actions={<button style={{ ...primaryButton(false) }} onClick={onSubmit}>Submit release</button>}
       />
 
-      <SubTabs tabs={tabs} active={tab} onChange={setTab} />
+      <SubTabs tabs={tabs} active={activeTab} onChange={setTab} />
 
       {loadFailed.length > 0 && (
         <div role="alert" style={{ ...card, padding: '12px 16px', marginBottom: 16, display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap', borderColor: 'var(--danger)', color: 'var(--danger)' }}>
@@ -732,22 +741,22 @@ export function ProjectHub({
         </div>
       )}
 
-      {isCms && tab === 'overview' && (
+      {isCms && activeTab === 'overview' && (
         <CmsOverview project={project} tasks={cms.tasks} stages={cms.stages} loading={cms.loading} missing={cms.missing} profilesById={profilesById} onTab={setTab} />
       )}
-      {withCms && tab === 'tasks' && (
+      {withCms && activeTab === 'tasks' && (
         <CmsTasksTab
           project={project} user={user} tasks={cms.tasks} missing={cms.missing} assignees={assignees} profilesById={profilesById}
           canEdit={canEditCms} canManage={managesThis} onReload={cms.reload} showToast={showToast}
         />
       )}
-      {withCms && tab === 'journey' && (
+      {withCms && activeTab === 'journey' && (
         <CmsJourneyTab
           project={project} stages={cms.stages} missing={cms.missing} assignees={assignees} profilesById={profilesById}
           canEdit={canEditCms} onReload={cms.reload} showToast={showToast}
         />
       )}
-      {!isCms && tab === 'overview' && (
+      {!isCms && activeTab === 'overview' && (
         <OverviewTab
           project={project} rel={rel} pbugs={pbugs} wh={wh} wbsLoading={wbs.loading} relLoading={relLoading}
           relFailed={relFailed} wbsFailed={!!wbs.error} totals={totals}
@@ -755,7 +764,7 @@ export function ProjectHub({
           health={health} profilesById={profilesById} onOpenRelease={onOpenRelease} onTab={setTab}
         />
       )}
-      {tab === 'info' && (
+      {activeTab === 'info' && (
         <ProjectInfoTab
           project={project}
           user={user}
@@ -763,10 +772,13 @@ export function ProjectHub({
           showToast={showToast}
         />
       )}
-      {!isCms && tab === 'plan' && (
-        <WbsPage user={user} projects={[project]} releases={rel} bugs={pbugs} profiles={profiles} showToast={showToast} onProjectsChanged={onProjectsChanged} />
+      {!isCms && activeTab === 'plan' && (
+        <WbsPage
+          user={user} projects={[project]} releases={rel} bugs={pbugs} profiles={profiles} showToast={showToast} onProjectsChanged={onProjectsChanged}
+          sub={sub} onSub={onOpenTab ? (x) => (x ? onOpenTab(selId, 'plan', x) : onTab('plan')) : null}
+        />
       )}
-      {tab === 'builds' && (
+      {activeTab === 'builds' && (
         relLoading ? (
           <SkeletonList rows={4} height={64} card label="Loading builds" />
         ) : relFailed ? null : rel.length === 0 ? (
@@ -781,7 +793,7 @@ export function ProjectHub({
           />
         )
       )}
-      {tab === 'time' && (
+      {activeTab === 'time' && (
         <TimeTab
           project={project}
           projectId={selId} user={user} wbsItems={wbs.items} bugs={pbugs} logs={timeRows} totals={timeTotals} loading={timeLoading}
@@ -789,17 +801,50 @@ export function ProjectHub({
           profilesById={profilesById} canManage={managesThis} onReload={reloadTime} showToast={showToast}
         />
       )}
-      {tab === 'team' && (
+      {activeTab === 'team' && (
         <TeamTab
           project={project} members={members} profiles={profiles} profilesById={profilesById}
           wbsItems={isCms ? cms.tasks : wbs.items} rel={rel} pbugs={pbugs} hoursByUser={timeTotals?.byUser || {}} canManage={managesThis} currentUser={user}
           isSubmitting={isSubmitting} onAddMember={onAddMember} onUpdateMember={onUpdateMember} onRemoveMember={onRemoveMember}
         />
       )}
-      {tab === 'bugs' && (
+      {activeTab === 'bugs' && (
         relLoading ? <SkeletonList rows={4} height={64} card label="Loading bugs" />
           : relFailed ? null
           : <BugsTab projectId={selId} bugs={pbugs} releaseById={projReleaseById} projectsById={projectsById} onOpenRelease={onOpenRelease} />
+      )}
+      {activeTab === 'settings' && managesThis && (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 16, maxWidth: 760 }}>
+          <EditProjectModal
+            key={`edit-${project.id}`}
+            variant="section"
+            project={project}
+            isAdmin={isAdmin}
+            allProjects={projects}
+            canMoveTeam={isAdmin || canMoveProjectTeam(user)}
+            teams={teams}
+            brands={brands}
+            isSubmitting={isSubmitting}
+            onUpdate={onUpdateProject}
+            onClose={() => setTab('overview')}
+          />
+          <ManageProjectModal
+            variant="section"
+            project={project}
+            isAdmin={isAdmin}
+            user={user}
+            items={checklistItems.filter((c) => c.projectId === project.id)}
+            profiles={profiles}
+            members={projectMembers.filter((m) => m.projectId === project.id)}
+            isSubmitting={isSubmitting}
+            onAddItem={(label, pos) => onAddChecklistItem(project.id, label, pos)}
+            onDeleteItem={onDeleteChecklistItem}
+            onAddMember={onAddMember}
+            onUpdateMember={onUpdateMember}
+            onRemoveMember={onRemoveMember}
+            onClose={() => setTab('overview')}
+          />
+        </div>
       )}
     </div>
   );

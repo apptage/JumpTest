@@ -126,7 +126,7 @@ function NewTaskList({ title, items, modulesByTrack = {}, tracks = ['scope'], on
   );
 }
 
-export function SubmitModal({ projects, sentBackReleases = [], bugs = [], isSubmitting, onClose, onSubmit }) {
+export function SubmitModal({ projects, sentBackReleases = [], bugs = [], isSubmitting, onClose, onSubmit, variant = 'modal' }) {
   const projectById = (id) => projects.find((x) => x.id === id);
   const firstProject = projects[0];
   const initPlatform = firstProject
@@ -314,7 +314,7 @@ export function SubmitModal({ projects, sentBackReleases = [], bugs = [], isSubm
 
   if (projects.length === 0) {
     return (
-      <ModalShell onClose={onClose} title="Submit release">
+      <ModalShell onClose={onClose} variant={variant} pageWidth={760} backLabel="Releases" title="Submit release">
         <div style={{ fontSize: 13, color: 'var(--color-text-secondary)' }}>
           No projects exist yet. Ask an admin to create a project first.
         </div>
@@ -328,7 +328,7 @@ export function SubmitModal({ projects, sentBackReleases = [], bugs = [], isSubm
   }
 
   return (
-    <ModalShell onClose={onClose} title="Submit release">
+    <ModalShell onClose={onClose} variant={variant} pageWidth={760} backLabel="Releases" title="Submit release">
       <Field label="Project">
         <select
           style={inputStyle}
@@ -716,6 +716,9 @@ export function EditReleaseModal({ release, project, isSubmitting, onClose, onSa
 /* ================================================================== */
 
 export function DetailModal({
+  variant = 'drawer',
+  tab: routeTab = null,   // the tab in the address, when shown as a page
+  onTab = null,
   release,
   project,
   user,
@@ -743,7 +746,10 @@ export function DetailModal({
   onAddComment,
   onDeleteComment,
 }) {
-  const [tab, setTab] = useState('details');
+  const [localTab, setLocalTab] = useState('details');
+  // as a page the tab lives in the address (/releases/<id>/<tab>)
+  const tab = onTab ? routeTab || 'details' : localTab;
+  const setTab = onTab || setLocalTab;
   const [note, setNote] = useState(release.qaNote || '');
   const [checks, setChecks] = useState({}); // item_id -> checked
 
@@ -867,8 +873,10 @@ export function DetailModal({
        came from, and the header with Close stays in view while the body scrolls */
     <ModalShell
       onClose={onClose}
-      variant="drawer"
+      variant={variant}
       maxWidth={600}
+      pageWidth={960}
+      backLabel="Back"
       title={
         <span style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap', fontFamily: 'var(--font-body)', fontWeight: 400, letterSpacing: 0 }}>
           <TypeBadge type={release.releaseType} />
