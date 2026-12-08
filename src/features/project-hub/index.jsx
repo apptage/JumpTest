@@ -10,21 +10,21 @@
 import { useState, useEffect, useMemo } from 'react';
 import { useQuery, useQueryClient, keepPreviousData } from '@tanstack/react-query';
 import * as api from '@/api.js';
-import { card, ghostButton, primaryButton, Avatar, StatusBadge, SeverityBadge, CountBadge, inputStyle } from '@/ui.jsx';
+import { card, ghostButton, primaryButton, Avatar, StatusBadge, SeverityBadge, CountBadge, inputStyle, confirmAction, ModalShell } from '@/ui.jsx';
 import { SubTabs, DataTable, Pill, StatCard, TONES, SkeletonList, Skeleton } from '@shared/dashboard-kit.jsx';
 import { relativeTime, StatusAge, PageHeader, Pager } from '@shared/ui-kit.jsx';
 import { ProjectInfoTab } from '@features/project-info';
 import { computeProjectWbsHealth, computeCompositeHealth, milestoneLabel, liveBugs } from '@shared/wbsMetrics.js';
 import { computeReleaseMetrics } from '@shared/releaseMetrics.js';
 import { filterBugs } from '@shared/filters.js';
-import { isActiveBug, isActiveStatus, isClosedStatus, formatVersion, isCmsProject, hasCms, cmsKindLabel, PROJECT_TYPES, projectTypeLabel } from '@/constants.js';
+import { isActiveBug, isActiveStatus, isClosedStatus, formatVersion, isCmsProject, hasCms, cmsKindLabel, PROJECT_TYPES, projectTypeLabel, formatDuration, logDurationMs, SEVERITIES } from '@/constants.js';
 import { CmsOverview, CmsTasksTab, CmsJourneyTab, useCmsData } from '@features/cms';
 import { IconPackage, IconBug, IconTree, IconFolder, IconGlobe, IconSmartphone, IconLayers, IconSearch } from '@/icons.jsx';
 import { WbsPage } from '@features/wbs';
 import { ReleaseHistory } from '@features/analytics/ReleaseHistory.jsx';
-import { ProjectMembersSection, ProjectsTab, PROJECTS_FILTERS } from '@features/admin';
-import { managesProject } from '@shared/permissions.js';
-import { ProjectTimerStrip, WorkPicker, workText, WORK_TYPE_LABEL } from '@features/timer';
+import { ProjectMembersSection, ProjectsTab, PROJECTS_FILTERS, EditProjectModal, ManageProjectModal } from '@features/admin';
+import { managesProject, canMoveProjectTeam } from '@shared/permissions.js';
+import { ProjectTimerStrip, StartWorkButton, WorkPicker, workText, WORK_TYPE_LABEL } from '@features/timer';
 
 function HealthDot({ tone = 'neutral', size = 10 }) {
   const t = TONES[tone] || TONES.neutral;
@@ -166,7 +166,7 @@ function TeamTab({ project, members, profiles, profilesById, wbsItems, rel, pbug
     const activeBuilds = rel.filter((r) => r.submittedById === mem.userId && isActiveStatus(r.status)).length;
     const openBugs = pbugs.filter((b) => b.createdById === mem.userId && isActiveBug(b)).length;
     // completed time only — an open timer has no hours yet
-    const logged = Math.round((hoursByUser[mem.userId] || 0) * 100) / 100;
+    const logged = Number(hoursByUser[mem.userId] || 0);
     return { mem, prof, assigned, activeBuilds, openBugs, logged };
   });
   return (
@@ -188,7 +188,7 @@ function TeamTab({ project, members, profiles, profilesById, wbsItems, rel, pbug
                 <span style={{ fontSize: 12, color: 'var(--color-text-secondary)' }} title={isCmsProject(project) ? 'CMS tasks assigned' : 'WBS tasks assigned'}><IconTree size={13} /> {assigned}</span>
                 <span style={{ fontSize: 12, color: 'var(--color-text-secondary)' }} title="Active builds"><IconPackage size={13} /> {activeBuilds}</span>
                 <span style={{ fontSize: 12, color: openBugs ? 'var(--danger)' : 'var(--color-text-secondary)' }} title="Open bugs raised"><IconBug size={13} /> {openBugs}</span>
-                <span style={{ fontSize: 12, color: 'var(--color-text-secondary)', minWidth: 40, textAlign: 'right' }} title="Hours logged">{logged ? `${logged}h` : '—'}</span>
+                <span style={{ fontSize: 12, color: 'var(--color-text-secondary)', minWidth: 40, textAlign: 'right' }} title="Time logged">{logged ? formatDuration(logged) : '—'}</span>
               </div>
             ))}
           </div>
@@ -220,6 +220,8 @@ function BugsTab({ projectId, bugs, releaseById, projectsById, onOpenRelease }) 
     { label: 'Build', render: (b) => (releaseById[b.releaseId] ? `v${formatVersion(releaseById[b.releaseId].version)}` : '—') },
     { label: 'Reported', render: (b) => b.createdBy || '—', thStyle: { whiteSpace: 'nowrap' } },
     { label: 'Age', render: (b) => <span style={{ color: 'var(--color-text-tertiary)' }}>{relativeTime(new Date(b.createdAt).getTime())}</span> },
+    // working on the fix: ▶ starts (or switches) the timer on this bug
+    { label: 'Time', render: (b) => (isActiveBug(b) ? <StartWorkButton projectId={projectId} work={{ type: 'bug', itemId: b.id, title: b.title }} label="Start fix" /> : null) },
   ];
   return (
     <DataTable
@@ -233,16 +235,136 @@ function BugsTab({ projectId, bugs, releaseById, projectsById, onOpenRelease }) 
   );
 }
 
+/* one time entry: a compact line (time · what · who · when); click it for the details */
+const fmtClockMs = (ms) => {
+  const t = Math.max(0, Math.floor(ms / 1000));
+  return `${Math.floor(t / 3600)}:${String(Math.floor((t % 3600) / 60)).padStart(2, '0')}:${String(t % 60).padStart(2, '0')}`;
+};
+const hhmm = (iso, sec = false) => (iso ? new Date(iso).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit', ...(sec ? { second: '2-digit' } : {}) }) : '');
+const dayLabel = (d) => (d ? new Date(`${d}T00:00:00`).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' }) : '');
+
+function TimeEntry({ log: l, open, onToggle, title, person, wbsItems, bugs, canRemove, onRemove }) {
+  const running = l.status === 'running' || l.status === 'paused';
+  const ms = running ? api.elapsedMs(l) : logDurationMs(l);
+  const fromTimer = l.source === 'timer' && l.startedAt;
+  return (
+    <div style={{ borderTop: '1px solid var(--color-border-tertiary)' }}>
+      <button
+        type="button"
+        onClick={onToggle}
+        aria-haspopup="dialog"
+        className="mgr-row"
+        title="See details"
+        style={{ all: 'unset', boxSizing: 'border-box', width: '100%', cursor: 'pointer', display: 'grid', gridTemplateColumns: '76px minmax(0,1fr) auto 12px', alignItems: 'center', gap: 12, padding: '8px 6px', borderRadius: 6 }}
+      >
+        {running ? (
+          <span className="tnum" style={{ fontSize: 13, fontWeight: 700, color: l.status === 'running' ? 'var(--success)' : 'var(--warning)' }} title={l.status === 'running' ? 'Timer running' : 'Timer paused'}>
+            {fmtClockMs(ms)}
+          </span>
+        ) : (
+          <span className="tnum" style={{ fontSize: 14, fontWeight: 700 }}>{formatDuration(null, { ms })}</span>
+        )}
+        <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: 13 }}>
+          <span style={{ fontWeight: 600 }}>{title}</span>
+          <span style={{ color: 'var(--color-text-tertiary)' }}> · {person}</span>
+        </span>
+        <span className="tnum" style={{ fontSize: 12, color: 'var(--color-text-tertiary)', whiteSpace: 'nowrap' }}>
+          {running ? (l.status === 'running' ? 'Running now' : 'Paused') : <>{dayLabel(l.logDate)}{fromTimer && l.endedAt ? ` · ${hhmm(l.startedAt)}–${hhmm(l.endedAt)}` : ''}</>}
+        </span>
+        <span aria-hidden="true" style={{ fontSize: 16, lineHeight: 1, color: 'var(--color-text-tertiary)' }}>›</span>
+      </button>
+      {open && (
+        <TimeEntryDetails log={l} ms={ms} running={running} title={title} person={person} wbsItems={wbsItems} bugs={bugs} canRemove={canRemove} onRemove={onRemove} onClose={onToggle} />
+      )}
+    </div>
+  );
+}
+
+/* the details of one entry, in a side panel */
+function TimeEntryDetails({ log: l, ms, running, title, person, wbsItems, bugs = [], canRemove, onRemove, onClose }) {
+  const fromTimer = l.source === 'timer' && l.startedAt;
+  // the WBS tasks or bugs this one log covers
+  const covered = l.workType === 'bug'
+    ? (l.bugIds || []).map((id) => bugs.find((b) => b.id === id)).filter(Boolean).map((b) => ({ id: b.id, title: b.title, sub: SEVERITIES[b.severity]?.label }))
+    : l.workType === 'wbs'
+    ? l.itemIds.map((id) => wbsItems.find((i) => i.id === id)).filter(Boolean).map((t) => ({ id: t.id, title: t.title, sub: t.module }))
+    : [];
+  const fact = (label, value) => (
+    <div style={{ padding: '10px 12px', borderRadius: 10, background: 'var(--color-background-secondary)', minWidth: 0 }}>
+      <div style={{ fontSize: 11, fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.04em', color: 'var(--color-text-tertiary)' }}>{label}</div>
+      <div className="tnum" style={{ fontSize: 13, fontWeight: 600, marginTop: 2, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{value}</div>
+    </div>
+  );
+  const section = { fontSize: 12, fontWeight: 600, color: 'var(--color-text-secondary)', marginBottom: 6 };
+  return (
+    <ModalShell
+      variant="drawer"
+      maxWidth={440}
+      onClose={onClose}
+      title={title}
+      subtitle={`${WORK_TYPE_LABEL[l.workType] || 'Work'} · ${person}`}
+      footer={!running && canRemove ? (
+        <button onClick={onRemove} style={{ ...ghostButton, color: 'var(--danger)' }}>Remove entry</button>
+      ) : null}
+    >
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
+        <div>
+          <div className="tnum" style={{ fontFamily: 'var(--font-display)', fontSize: 32, fontWeight: 700, lineHeight: 1.1 }}>
+            {running ? fmtClockMs(ms) : formatDuration(null, { ms })}
+          </div>
+          <div style={{ fontSize: 12, color: 'var(--color-text-tertiary)', marginTop: 4 }}>
+            {running ? (l.status === 'running' ? 'Running now — stop the timer to save it' : 'Paused — stop the timer to save it')
+              : ms >= 60000 ? `${(ms / 3600000).toFixed(2)} hours` : 'Time spent'}
+          </div>
+        </div>
+
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0,1fr))', gap: 8 }}>
+          {fact('Date', dayLabel(l.logDate))}
+          {fact('From – to', fromTimer ? `${hhmm(l.startedAt)} – ${l.endedAt ? hhmm(l.endedAt) : 'now'}` : '—')}
+          {fact('Logged with', l.source === 'timer' ? 'Timer' : 'Added by hand')}
+          {fact('Paused', l.pausedMs > 0 ? `${formatDuration(null, { ms: l.pausedMs })} (not counted)` : 'No pauses')}
+        </div>
+
+        {covered.length > 1 && (
+          <div>
+            <div style={section}>
+              {covered.length} {l.workType === 'bug' ? 'bugs' : 'tasks'}
+              <span style={{ fontWeight: 400, color: 'var(--color-text-tertiary)' }}> · time split evenly</span>
+            </div>
+            <div style={{ border: '1px solid var(--color-border-tertiary)', borderRadius: 10, maxHeight: 260, overflowY: 'auto' }}>
+              {covered.map((t, i) => (
+                <div key={t.id} style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '8px 12px', fontSize: 13, borderTop: i ? '1px solid var(--color-border-tertiary)' : 'none' }}>
+                  <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    {t.title || 'Untitled'}
+                    {t.sub && <span style={{ color: 'var(--color-text-tertiary)' }}> · {t.sub}</span>}
+                  </span>
+                  <span className="tnum" style={{ fontSize: 12, color: 'var(--color-text-secondary)', flexShrink: 0 }}>{formatDuration(null, { ms: ms / covered.length })}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        <div>
+          <div style={section}>Note</div>
+          <div style={{ fontSize: 13, whiteSpace: 'pre-wrap', color: l.note ? 'inherit' : 'var(--color-text-tertiary)' }}>{l.note || 'No note added.'}</div>
+        </div>
+      </div>
+    </ModalShell>
+  );
+}
+
 /* ---- Time tab: log hours + per-member rollup (requires fixes21.sql) ---- */
 /* logs: the entries on this page. totals: { total, byUser } for the whole project
    (completed time only). pager: { page, pageSize, total, onPage, busy }. */
-function TimeTab({ project, projectId, user, wbsItems, logs, totals, pager, loading, profilesById, canManage, onReload, showToast }) {
+function TimeTab({ project, projectId, user, wbsItems, bugs = [], logs, totals, pager, loading, profilesById, canManage, onReload, showToast }) {
   const today = new Date().toISOString().slice(0, 10);
   const [hours, setHours] = useState('');
   const [date, setDate] = useState(today);
   const [work, setWork] = useState(null);
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
+  const [openId, setOpenId] = useState(null);
 
   // what an entry was spent on: the snapshot title, or the live WBS title for
   // entries logged before work types existed
@@ -254,13 +376,7 @@ function TimeTab({ project, projectId, user, wbsItems, logs, totals, pager, load
 
   // Totals count COMPLETED rows only — a running/paused timer has hours = null
   // (the DB writes hours on Stop), so it must not enter the sums.
-  const done = (l) => l.status === 'completed' && l.hours != null;
-  const fmtClock = (ms) => {
-    const s = Math.floor(ms / 1000);
-    return `${Math.floor(s / 3600)}:${String(Math.floor((s % 3600) / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
-  };
-  const fmtTime = (iso) => (iso ? new Date(iso).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' }) : '');
-  const total = Math.round(Number(totals?.total || 0) * 100) / 100;
+  const total = Number(totals?.total || 0);
   const byUser = totals?.byUser || {};
   const memberRollup = Object.entries(byUser)
     .map(([uid, h]) => ({ uid, h, name: profilesById[uid]?.name || 'Unknown' }))
@@ -285,7 +401,9 @@ function TimeTab({ project, projectId, user, wbsItems, logs, totals, pager, load
     }
   }
   async function remove(id) {
-    try { await api.deleteTimeLog(id); await onReload(); }
+    const ok = await confirmAction({ message: 'Remove this time entry? Its time comes off the totals.', confirmLabel: 'Remove', danger: true });
+    if (!ok) return;
+    try { await api.deleteTimeLog(id); setOpenId(null); await onReload(); }
     catch (e) { showToast?.(e.message, 'error'); }
   }
 
@@ -322,45 +440,25 @@ function TimeTab({ project, projectId, user, wbsItems, logs, totals, pager, load
         <div style={{ ...card, padding: 16 }}>
           <div style={panelHead}>Entries</div>
           {loading ? (
-            <div style={{ marginTop: 12 }}><SkeletonList rows={2} height={40} /></div>
+            <div style={{ marginTop: 12 }}><SkeletonList rows={2} height={36} /></div>
           ) : logs.length === 0 ? (
-            <div style={{ marginTop: 12, fontSize: 13, color: 'var(--color-text-tertiary)' }}>No time logged yet. Log your first entry above.</div>
+            <div style={{ marginTop: 12, fontSize: 13, color: 'var(--color-text-tertiary)' }}>No time logged yet. Start the timer or log your first entry above.</div>
           ) : (
-            <div style={{ marginTop: 12, display: 'flex', flexDirection: 'column', gap: 2 }}>
-              {logs.map((l) => {
-                const mine = l.userId === user.id;
-                const open = l.status === 'running' || l.status === 'paused';
-                const timer = l.source === 'timer' && l.startedAt && l.endedAt;
-                return (
-                  <div key={l.id} className="mgr-row" style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '8px 8px', borderRadius: 8 }}>
-                    {open ? (
-                      <span style={{ minWidth: 44, display: 'inline-flex', flexDirection: 'column', lineHeight: 1.15 }}>
-                        <span style={{ fontSize: 11, fontWeight: 700, color: l.status === 'running' ? 'var(--success)' : 'var(--warning)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
-                          {l.status === 'running' ? 'In progress' : 'Paused'}
-                        </span>
-                        <span className="tnum" style={{ fontSize: 12, color: 'var(--color-text-secondary)' }}>{fmtClock(api.elapsedMs(l))}</span>
-                      </span>
-                    ) : (
-                      <span className="tnum" style={{ fontSize: 13, fontWeight: 700, minWidth: 44 }}>{l.hours}h</span>
-                    )}
-                    <div style={{ flex: 1, minWidth: 0 }}>
-                      <div style={{ fontSize: 13, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                        <span style={{ fontWeight: 500 }}>{itemLabel(l)}</span>
-                        <span style={{ color: 'var(--color-text-tertiary)' }}> · {WORK_TYPE_LABEL[l.workType] || 'Work'}</span>
-                        {l.note ? <span style={{ color: 'var(--color-text-secondary)' }}> — {l.note}</span> : ''}
-                      </div>
-                      <div style={{ fontSize: 12, color: 'var(--color-text-tertiary)' }}>
-                        {profilesById[l.userId]?.name || 'Unknown'} · {l.logDate}
-                        {timer && <> · {fmtTime(l.startedAt)}–{fmtTime(l.endedAt)}</>}
-                      </div>
-                    </div>
-                    {/* an open timer is stopped or discarded from the header timer, never removed here */}
-                    {!open && (mine || canManage) && (
-                      <button onClick={() => remove(l.id)} style={{ ...ghostButton, padding: '4px 8px', fontSize: 12, color: 'var(--danger)', borderColor: 'transparent' }}>Remove</button>
-                    )}
-                  </div>
-                );
-              })}
+            <div style={{ marginTop: 8, display: 'flex', flexDirection: 'column' }}>
+              {logs.map((l) => (
+                <TimeEntry
+                  key={l.id}
+                  log={l}
+                  open={openId === l.id}
+                  onToggle={() => setOpenId((v) => (v === l.id ? null : l.id))}
+                  title={itemLabel(l)}
+                  person={profilesById[l.userId]?.name || 'Unknown'}
+                  wbsItems={wbsItems}
+                  bugs={bugs}
+                  canRemove={l.userId === user.id || canManage}
+                  onRemove={() => remove(l.id)}
+                />
+              ))}
             </div>
           )}
           {!loading && pager && <Pager {...pager} noun={pager.total === 1 ? 'entry' : 'entries'} />}
@@ -369,8 +467,8 @@ function TimeTab({ project, projectId, user, wbsItems, logs, totals, pager, load
 
       <div style={{ ...card, padding: 16 }}>
         <div style={panelHead}>Totals</div>
-        <div style={panelSub}>Hours logged on this project</div>
-        <div style={{ fontFamily: 'var(--font-display)', fontSize: 28, fontWeight: 700, marginTop: 12 }}>{total}h</div>
+        <div style={panelSub}>Time logged on this project</div>
+        <div className="tnum" style={{ fontFamily: 'var(--font-display)', fontSize: 28, fontWeight: 700, marginTop: 12 }}>{formatDuration(total)}</div>
         <div style={{ marginTop: 16, display: 'flex', flexDirection: 'column', gap: 12 }}>
           {memberRollup.length === 0 ? (
             <div style={{ fontSize: 13, color: 'var(--color-text-tertiary)' }}>No contributors yet.</div>
@@ -378,7 +476,7 @@ function TimeTab({ project, projectId, user, wbsItems, logs, totals, pager, load
             <div key={r.uid} style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
               <Avatar name={r.name} size={26} />
               <span style={{ flex: 1, fontSize: 13, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{r.name}</span>
-              <span className="tnum" style={{ fontSize: 13, fontWeight: 700 }}>{r.h}h</span>
+              <span className="tnum" style={{ fontSize: 13, fontWeight: 700 }}>{formatDuration(r.h)}</span>
             </div>
           ))}
         </div>
@@ -395,6 +493,8 @@ export function ProjectHub({
   projectsById, profilesById, releaseById, canManage, canCreate = canManage, canDelete = false, isSubmitting,
   showToast, onOpenRelease, onSubmit, onAddMember, onUpdateMember, onRemoveMember,
   projectId = null, onSelectProject, onProjectsChanged, teams = [], legacyLists = false,
+  // the open tab lives in the address (/projecthub/<id>/<tab>) when these are given
+  tab: routeTab = null, sub = null, onTab = null, onOpenTab = null,
   // the project list (the former Manage Projects page)
   isAdmin = false, myTeamId = null, teamsById = {}, checklistItems = [], brands = [], createSignal = 0,
   onCreateProject, onUpdateProject, onDeleteProject, onAddChecklistItem, onDeleteChecklistItem,
@@ -426,7 +526,9 @@ export function ProjectHub({
     staleTime: 0,
   });
   const setSel = onSelectProject || setLocalSel;
-  const [tab, setTab] = useState('overview');
+  const [localTab, setLocalTab] = useState('overview');
+  const tab = onTab ? routeTab || 'overview' : localTab;
+  const setTab = onTab || setLocalTab;
   const [wbs, setWbs] = useState({ items: [], targets: [], loading: false, error: null });
   const [wbsReload, setWbsReload] = useState(0);
   const [timeLogs, setTimeLogs] = useState({ list: [], loading: false });
@@ -523,7 +625,8 @@ export function ProjectHub({
           filters={pickerFilters}
           onFilters={setPickerFilters}
           createSignal={createSignal}
-          onOpen={(id) => { setSel(id); setTab('overview'); }}
+          onOpen={(id) => (onOpenTab ? onOpenTab(id, 'overview') : (setSel(id), setTab('overview')))}
+          onSettings={onOpenTab ? (id) => onOpenTab(id, 'settings') : null}
           onCreateProject={onCreateProject}
           onUpdateProject={onUpdateProject}
           onDeleteProject={onDeleteProject}
@@ -603,6 +706,10 @@ export function ProjectHub({
     ['team', `Team${members.length ? ` (${members.length})` : ''}`],
     ['bugs', `Bugs${!relFailed && totals.openBugs ? ` (${totals.openBugs})` : ''}`],
   ];
+  // details, parts, checklist, members, client link and merge: one page for the project's managers
+  if (managesThis) tabs.push(['settings', 'Settings']);
+  // a tab this project doesn't have (e.g. an old link) shows the overview
+  const activeTab = tabs.some(([k]) => k === tab) ? tab : 'overview';
 
   return (
     <div className="anim-in" style={{ maxWidth: 1460, margin: '0 auto' }}>
@@ -623,7 +730,7 @@ export function ProjectHub({
         actions={<button style={{ ...primaryButton(false) }} onClick={onSubmit}>Submit release</button>}
       />
 
-      <SubTabs tabs={tabs} active={tab} onChange={setTab} />
+      <SubTabs tabs={tabs} active={activeTab} onChange={setTab} />
 
       {loadFailed.length > 0 && (
         <div role="alert" style={{ ...card, padding: '12px 16px', marginBottom: 16, display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap', borderColor: 'var(--danger)', color: 'var(--danger)' }}>
@@ -634,22 +741,22 @@ export function ProjectHub({
         </div>
       )}
 
-      {isCms && tab === 'overview' && (
+      {isCms && activeTab === 'overview' && (
         <CmsOverview project={project} tasks={cms.tasks} stages={cms.stages} loading={cms.loading} missing={cms.missing} profilesById={profilesById} onTab={setTab} />
       )}
-      {withCms && tab === 'tasks' && (
+      {withCms && activeTab === 'tasks' && (
         <CmsTasksTab
           project={project} user={user} tasks={cms.tasks} missing={cms.missing} assignees={assignees} profilesById={profilesById}
           canEdit={canEditCms} canManage={managesThis} onReload={cms.reload} showToast={showToast}
         />
       )}
-      {withCms && tab === 'journey' && (
+      {withCms && activeTab === 'journey' && (
         <CmsJourneyTab
           project={project} stages={cms.stages} missing={cms.missing} assignees={assignees} profilesById={profilesById}
           canEdit={canEditCms} onReload={cms.reload} showToast={showToast}
         />
       )}
-      {!isCms && tab === 'overview' && (
+      {!isCms && activeTab === 'overview' && (
         <OverviewTab
           project={project} rel={rel} pbugs={pbugs} wh={wh} wbsLoading={wbs.loading} relLoading={relLoading}
           relFailed={relFailed} wbsFailed={!!wbs.error} totals={totals}
@@ -657,7 +764,7 @@ export function ProjectHub({
           health={health} profilesById={profilesById} onOpenRelease={onOpenRelease} onTab={setTab}
         />
       )}
-      {tab === 'info' && (
+      {activeTab === 'info' && (
         <ProjectInfoTab
           project={project}
           user={user}
@@ -665,37 +772,79 @@ export function ProjectHub({
           showToast={showToast}
         />
       )}
-      {!isCms && tab === 'plan' && (
-        <WbsPage user={user} projects={[project]} releases={rel} bugs={pbugs} profiles={profiles} showToast={showToast} onProjectsChanged={onProjectsChanged} />
+      {!isCms && activeTab === 'plan' && (
+        <WbsPage
+          user={user} projects={[project]} releases={rel} bugs={pbugs} profiles={profiles} showToast={showToast} onProjectsChanged={onProjectsChanged}
+          sub={sub} onSub={onOpenTab ? (x) => (x ? onOpenTab(selId, 'plan', x) : onTab('plan')) : null}
+        />
       )}
-      {tab === 'builds' && (
+      {activeTab === 'builds' && (
         relLoading ? (
           <SkeletonList rows={4} height={64} card label="Loading builds" />
         ) : relFailed ? null : rel.length === 0 ? (
           <div style={{ ...card, padding: 48, textAlign: 'center', color: 'var(--color-text-tertiary)' }}>No builds submitted for this project yet.</div>
         ) : (
-          <ReleaseHistory releases={rel} projectsById={projectsById} profilesById={profilesById} onRowClick={(r) => onOpenRelease(r.id)} />
+          <ReleaseHistory
+            releases={rel} projectsById={projectsById} profilesById={profilesById} onRowClick={(r) => onOpenRelease(r.id)}
+            // a build in QA: ▶ times the testing
+            renderAction={(r) => (['qa_pending', 'qa_in_progress'].includes(r.status) && user?.role !== 'Developer'
+              ? <StartWorkButton projectId={selId} work={{ type: 'qa', itemId: r.id, title: `Testing ${r.component ? `${r.component} ` : ''}${formatVersion(r.version) || r.version || ''}`.trim() }} label="Start testing" />
+              : null)}
+          />
         )
       )}
-      {tab === 'time' && (
+      {activeTab === 'time' && (
         <TimeTab
           project={project}
-          projectId={selId} user={user} wbsItems={wbs.items} logs={timeRows} totals={timeTotals} loading={timeLoading}
+          projectId={selId} user={user} wbsItems={wbs.items} bugs={pbugs} logs={timeRows} totals={timeTotals} loading={timeLoading}
           pager={{ page: timePage, pageSize: TIME_PAGE, total: timeCount, onPage: setTimePage, busy: timePageQ.isFetching }}
           profilesById={profilesById} canManage={managesThis} onReload={reloadTime} showToast={showToast}
         />
       )}
-      {tab === 'team' && (
+      {activeTab === 'team' && (
         <TeamTab
           project={project} members={members} profiles={profiles} profilesById={profilesById}
           wbsItems={isCms ? cms.tasks : wbs.items} rel={rel} pbugs={pbugs} hoursByUser={timeTotals?.byUser || {}} canManage={managesThis} currentUser={user}
           isSubmitting={isSubmitting} onAddMember={onAddMember} onUpdateMember={onUpdateMember} onRemoveMember={onRemoveMember}
         />
       )}
-      {tab === 'bugs' && (
+      {activeTab === 'bugs' && (
         relLoading ? <SkeletonList rows={4} height={64} card label="Loading bugs" />
           : relFailed ? null
           : <BugsTab projectId={selId} bugs={pbugs} releaseById={projReleaseById} projectsById={projectsById} onOpenRelease={onOpenRelease} />
+      )}
+      {activeTab === 'settings' && managesThis && (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 16, maxWidth: 760 }}>
+          <EditProjectModal
+            key={`edit-${project.id}`}
+            variant="section"
+            project={project}
+            isAdmin={isAdmin}
+            allProjects={projects}
+            canMoveTeam={isAdmin || canMoveProjectTeam(user)}
+            teams={teams}
+            brands={brands}
+            isSubmitting={isSubmitting}
+            onUpdate={onUpdateProject}
+            onClose={() => setTab('overview')}
+          />
+          <ManageProjectModal
+            variant="section"
+            project={project}
+            isAdmin={isAdmin}
+            user={user}
+            items={checklistItems.filter((c) => c.projectId === project.id)}
+            profiles={profiles}
+            members={projectMembers.filter((m) => m.projectId === project.id)}
+            isSubmitting={isSubmitting}
+            onAddItem={(label, pos) => onAddChecklistItem(project.id, label, pos)}
+            onDeleteItem={onDeleteChecklistItem}
+            onAddMember={onAddMember}
+            onUpdateMember={onUpdateMember}
+            onRemoveMember={onRemoveMember}
+            onClose={() => setTab('overview')}
+          />
+        </div>
       )}
     </div>
   );

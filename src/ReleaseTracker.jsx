@@ -3,7 +3,7 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { usePathname, useRouter } from 'next/navigation';
-import { pageFromPathname, pathForPage } from './navigation.js';
+import { pageFromPathname, pathForPage, routeParts, paths } from './navigation.js';
 import { supabase } from './supabaseClient.js';
 import * as api from './api.js';
 import {
@@ -113,14 +113,13 @@ import {
   relativeTime,
   TagChip, TooltipLayer } from '@shared/ui-kit.jsx';
 import { WbsPage } from '@features/wbs';
-import { HistoryModal } from '@features/analytics';
 import { Analytics } from '@features/analytics/Analytics.jsx';
 import { ProjectsTab, UsersTab, TeamsTab } from '@features/admin';
 import { TimerProvider } from '@features/timer';
 import { BrandsTab } from '@features/brands';
 import { SubmitModal, EditReleaseModal, DetailModal } from '@features/releases';
 import { AuthScreen, SetPasswordScreen, ConfirmResetScreen } from '@features/auth';
-import { BugsPage } from '@features/bugs';
+import { BugsPage, BugPage } from '@features/bugs';
 import { DashboardHome, ReleasesPage } from '@features/dashboard';
 import { ProjectHub } from '@features/project-hub';
 import { ReportsSection } from '@features/reports';
@@ -139,12 +138,39 @@ export default function ReleaseTracker() {
   const pathname = usePathname();
   const router = useRouter();
   const page = pageFromPathname(pathname) ?? 'dashboard';
-  const setPage = useCallback(
-    (next) => {
-      router.push(pathForPage(next));
-    },
-    [router],
-  );
+  // in-app steps taken, so Back on a page returns where the person came from
+  // (and to the parent list when they opened the link directly)
+  const navDepth = useRef(0);
+  useEffect(() => {
+    const onPop = () => { navDepth.current = Math.max(0, navDepth.current - 1); };
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
+  }, []);
+  const go = useCallback((path) => { navDepth.current += 1; router.push(path); }, [router]);
+  const goBack = useCallback((fallback) => {
+    if (navDepth.current > 0) { navDepth.current -= 1; router.back(); } else router.push(fallback);
+  }, [router]);
+  const setPage = useCallback((next) => go(pathForPage(next)), [go]);
+
+  /* Screens with their own address (refresh and Back keep your place):
+       /releases/new                 Submit release
+       /releases/<id>[/<tab>]        a release
+       /projecthub/<id>[/<tab>[/…]]  a project and its tab
+       /bugs/<id>                    a bug */
+  const parts = routeParts(pathname);
+  const showSubmit = page === 'releases' && parts[0] === 'new';
+  const selectedId = page === 'releases' && parts[0] && parts[0] !== 'new' ? parts[0] : null;
+  const releaseTab = selectedId ? parts[1] || 'details' : null;
+  const hubProjectId = page === 'projecthub' ? parts[0] || null : null;
+  const hubTab = hubProjectId ? parts[1] || null : null;
+  const hubSub = hubProjectId ? parts[2] || null : null;
+  const bugId = page === 'bugs' ? parts[0] || null : null;
+  const analyticsMember = page === 'analytics' && parts[0] === 'person' ? parts[1] || null : null;
+  const analyticsTab = page === 'analytics' && parts[0] !== 'person' ? parts[0] || null : null;
+  const setSelectedId = useCallback((id) => (id ? go(paths.release(id)) : goBack(paths.releases())), [go, goBack]);
+  const setShowSubmit = useCallback((v) => (v ? go(paths.newRelease()) : goBack(paths.releases())), [go, goBack]);
+  const setHubProjectId = useCallback((id) => go(id ? paths.project(id) : paths.projects()), [go]);
+  const setHistoryProject = useCallback((p) => p && go(paths.project(p.id, 'builds')), [go]);
 
   useEffect(() => {
     if (pageFromPathname(pathname) === null && pathname && pathname !== '/') {
@@ -171,12 +197,8 @@ export default function ReleaseTracker() {
   const [typeFilter, setTypeFilter] = useState('all');
   const [statusFilter, setStatusFilter] = useState('all');
 
-  const [showSubmit, setShowSubmit] = useState(false);
   const [editingRelease, setEditingRelease] = useState(null);
-  const [historyProject, setHistoryProject] = useState(null);
-  const [selectedId, setSelectedId] = useState(null);
   const [newProjectTick, setNewProjectTick] = useState(0); // the header's "New project" opens the form on Projects
-  const [hubProjectId, setHubProjectId] = useState(null); // Project Hub selection (deep-linkable)
   // Sidebar collapse (DS: cookie-persisted + ⌘/Ctrl+B) — persisted in localStorage.
   const [navCollapsed, setNavCollapsed] = useState(() => {
     try { return localStorage.getItem('gq-sidebar') === 'collapsed'; } catch { return false; }
@@ -301,10 +323,7 @@ export default function ReleaseTracker() {
     if (typeof window === 'undefined') return;
     const params = new URLSearchParams(window.location.search);
     const rel = params.get('release');
-    if (rel) {
-      setSelectedId(rel);
-      router.replace('/');
-    }
+    if (rel) router.replace(paths.release(rel));
   }, [router]);
 
   /* ---- server state via React Query ----
@@ -346,7 +365,6 @@ export default function ReleaseTracker() {
     onOpen: (data) => {
       if (data?.releaseId) {
         setSelectedId(data.releaseId);
-        setPage('dashboard');
         setShowNotif(false);
       }
     },
@@ -472,20 +490,14 @@ export default function ReleaseTracker() {
   const detail = paged && detailQ.data && (adminScope || scopedProjectIds.has(detailQ.data.release.projectId)) ? detailQ.data : null;
   // a release that's gone (deleted) or out of scope closes the window
   useEffect(() => {
-    if (paged && selectedId && detailQ.isSuccess && !detail) setSelectedId(null);
-  }, [paged, selectedId, detailQ.isSuccess, detail]);
+    if (paged && selectedId && detailQ.isSuccess && !detail) router.replace(paths.releases());
+  }, [paged, selectedId, detailQ.isSuccess, detail, router]);
 
   // my sent-back builds and their bugs, for the Submit window
   const mySentBackQ = useQuery({
     queryKey: ['releases', 'mySentBack', user?.id],
     queryFn: () => api.fetchMySentBack(user.id),
     enabled: paged && showSubmit && !!user?.id,
-  });
-  // a project's builds, for the history window
-  const historyQ = useQuery({
-    queryKey: ['releases', 'project', historyProject?.id],
-    queryFn: () => api.fetchProjectReleases(historyProject.id),
-    enabled: paged && !!historyProject,
   });
 
   // the full lists, only when the migrations aren't applied (legacy); otherwise
@@ -585,10 +597,8 @@ export default function ReleaseTracker() {
     await unregisterDevice(); // stop this browser receiving the prev user's pushes
     await supabase.auth.signOut();
     resetAll();
-    setSelectedId(null);
-    setShowSubmit(false);
-    setPage('dashboard');
-    setHistoryProject(null);
+    navDepth.current = 0;
+    router.replace('/');
   }
 
   /* ---- releases ---- */
@@ -863,7 +873,7 @@ export default function ReleaseTracker() {
       'Release deleted'
     );
     if (ok) {
-      setSelectedId(null);
+      router.replace(paths.releases());
       refetchReleases();
     }
   }
@@ -1480,19 +1490,13 @@ export default function ReleaseTracker() {
               searchScopeIds={releasesScopeIds}
               projectsById={projectsById}
               onToggleNotif={handleOpenNotif}
-              onNotifClick={(n) => {
-                handleNotifClick(n);
-                if (n.releaseId) setPage('dashboard');
-              }}
+              onNotifClick={handleNotifClick}
               onMarkAllRead={handleMarkAllRead}
               onSubmitClick={() => setShowSubmit(true)}
-              onNewProject={() => { setHubProjectId(null); setPage('projecthub'); setNewProjectTick((n) => n + 1); }}
-              onOpenProject={(id) => { setHubProjectId(id); setPage('projecthub'); }}
+              onNewProject={() => { go(paths.projects()); setNewProjectTick((n) => n + 1); }}
+              onOpenProject={(id) => setHubProjectId(id)}
               onInviteUser={() => setPage('users')}
-              onOpenRelease={(id) => {
-                setSelectedId(id);
-                setPage('dashboard');
-              }}
+              onOpenRelease={(id) => setSelectedId(id)}
               onNavigate={setPage}
               onSettings={() => setPage('settings')}
               onSignOut={handleSignOut}
@@ -1511,10 +1515,7 @@ export default function ReleaseTracker() {
               canSubmit={canSubmit}
               onSubmit={() => setShowSubmit(true)}
               onOpenRelease={(id) => setSelectedId(id)}
-              onOpenProject={(id) => {
-                setHubProjectId(id);
-                setPage('projecthub');
-              }}
+              onOpenProject={(id) => setHubProjectId(id)}
               onNavigate={setPage}
             />
           </div>
@@ -1540,6 +1541,10 @@ export default function ReleaseTracker() {
                 showToast={showToast}
                 projectId={hubProjectId}
                 onSelectProject={setHubProjectId}
+                tab={hubTab}
+                sub={hubSub}
+                onTab={(t, sub) => router.replace(paths.project(hubProjectId, t, sub))}
+                onOpenTab={(id, t, sub) => go(paths.project(id, t, sub))}
                 onProjectsChanged={refetchProjects}
                 teams={teams}
                 legacyLists={legacy}
@@ -1562,7 +1567,64 @@ export default function ReleaseTracker() {
               />
             )}
 
-            {page === 'releases' && (
+            {page === 'releases' && showSubmit && (
+              <SubmitModal
+                variant="page"
+                projects={scopedProjects}
+                sentBackReleases={paged ? mySentBackQ.data?.releases || [] : releases.filter(
+                  (r) => r.status === 'sent_back' && r.submittedById === user.id
+                )}
+                bugs={paged ? mySentBackQ.data?.bugs || [] : bugs}
+                isSubmitting={isSubmitting}
+                onClose={() => setShowSubmit(false)}
+                onSubmit={handleCreateRelease}
+              />
+            )}
+
+            {page === 'releases' && selectedId && (
+              selected ? (
+                <DetailModal
+                  key={selected.id}
+                  variant="page"
+                  tab={releaseTab}
+                  onTab={(t) => router.replace(paths.release(selected.id, t))}
+                  release={selected}
+                  project={projectsById[selected.projectId]}
+                  user={user}
+                  isManager={isManagerOfSelected}
+                  profiles={profiles}
+                  profilesById={profilesById}
+                  projectMembers={projectMembers}
+                  bugs={paged ? detail.bugs : bugs.filter((b) => b.releaseId === selected.id)}
+                  supersedesRelease={paged ? detail.supersedes : releases.find((r) => r.id === selected.supersedesReleaseId) || null}
+                  supersededByRelease={paged ? detail.supersededBy : releases.find((r) => r.supersedesReleaseId === selected.id) || null}
+                  checklistItems={checklistItems.filter(
+                    (c) => c.projectId === selected.projectId
+                  )}
+                  isSubmitting={isSubmitting}
+                  showToast={showToast}
+                  onClose={() => setSelectedId(null)}
+                  onStatusUpdate={handleReleaseStatus}
+                  onSaveNote={handleSaveNote}
+                  onAssignQa={handleAssignQa}
+                  onDelete={handleDeleteRelease}
+                  onEdit={(r) => setEditingRelease(r)}
+                  onAddBug={handleAddBug}
+                  onBugStatus={handleBugStatus}
+                  onBugResolve={handleBugResolve}
+                  onBugCloseReview={handleBugCloseReview}
+                  onDeleteBug={handleDeleteBug}
+                  onAddComment={handleAddComment}
+                  onDeleteComment={handleDeleteComment}
+                />
+              ) : detailQ.isError ? (
+                <PageHeader title="Release not found" subtitle="It may have been deleted, or it is outside your projects." />
+              ) : (
+                <div style={{ padding: 24, color: 'var(--color-text-tertiary)' }}>Loading release…</div>
+              )
+            )}
+
+            {page === 'releases' && !showSubmit && !selectedId && (
               <ReleasesPage
                 scopeProjectIds={releasesScopeIds}
                 openBugTotal={openBugTotal}
@@ -1584,8 +1646,26 @@ export default function ReleaseTracker() {
               />
             )}
 
-            {page === 'bugs' && (
+            {page === 'bugs' && bugId && (
+              <BugPage
+                key={bugId}
+                bugId={bugId}
+                projectsById={projectsById}
+                profilesById={profilesById}
+                user={user}
+                isSubmitting={isSubmitting}
+                onClose={() => goBack(paths.bugs())}
+                onOpenRelease={(id) => setSelectedId(id)}
+                onBugStatus={handleBugStatus}
+                onBugResolve={handleBugResolve}
+                onBugCloseReview={handleBugCloseReview}
+                onDeleteBug={handleDeleteBug}
+              />
+            )}
+
+            {page === 'bugs' && !bugId && (
               <BugsPage
+                onOpenBug={(id) => go(paths.bug(id))}
                 scopeProjectIds={releasesScopeIds}
                 bugs={lb}
                 releases={lr}
@@ -1597,10 +1677,7 @@ export default function ReleaseTracker() {
                 isAdmin={isExecutive}
                 user={user}
                 isSubmitting={isSubmitting}
-                onOpenRelease={(id) => {
-                  setSelectedId(id);
-                  setPage('dashboard');
-                }}
+                onOpenRelease={(id) => setSelectedId(id)}
                 onBugStatus={handleBugStatus}
                 onBugResolve={handleBugResolve}
                 onBugCloseReview={handleBugCloseReview}
@@ -1627,6 +1704,10 @@ export default function ReleaseTracker() {
                 isAdmin={isExecutive}
                 onOpenRelease={(id) => setSelectedId(id)}
                 onOpenHistory={(p) => setHistoryProject(p)}
+                tab={analyticsTab}
+                onTab={(t) => router.replace(t === 'overview' ? '/analytics' : `/analytics/${t}`)}
+                memberId={analyticsMember}
+                onMember={(id) => (id ? go(`/analytics/person/${id}`) : goBack('/analytics/people'))}
               />
             )}
 
@@ -1708,19 +1789,6 @@ export default function ReleaseTracker() {
           </div>
         )}
 
-      {showSubmit && (
-        <SubmitModal
-          projects={scopedProjects}
-          sentBackReleases={paged ? mySentBackQ.data?.releases || [] : releases.filter(
-            (r) => r.status === 'sent_back' && r.submittedById === user.id
-          )}
-          bugs={paged ? mySentBackQ.data?.bugs || [] : bugs}
-          isSubmitting={isSubmitting}
-          onClose={() => setShowSubmit(false)}
-          onSubmit={handleCreateRelease}
-        />
-      )}
-
       {editingRelease && (
         <EditReleaseModal
           release={editingRelease}
@@ -1728,48 +1796,6 @@ export default function ReleaseTracker() {
           isSubmitting={isSubmitting}
           onClose={() => setEditingRelease(null)}
           onSave={(patch) => handleEditRelease(editingRelease, patch)}
-        />
-      )}
-
-      {historyProject && (
-        <HistoryModal
-          project={historyProject}
-          releases={paged ? historyQ.data || [] : scopedReleases.filter((r) => r.projectId === historyProject.id)}
-          showToast={showToast}
-          onClose={() => setHistoryProject(null)}
-        />
-      )}
-
-      {selected && (
-        <DetailModal
-          release={selected}
-          project={projectsById[selected.projectId]}
-          user={user}
-          isManager={isManagerOfSelected}
-          profiles={profiles}
-          profilesById={profilesById}
-          projectMembers={projectMembers}
-          bugs={paged ? detail.bugs : bugs.filter((b) => b.releaseId === selected.id)}
-          supersedesRelease={paged ? detail.supersedes : releases.find((r) => r.id === selected.supersedesReleaseId) || null}
-          supersededByRelease={paged ? detail.supersededBy : releases.find((r) => r.supersedesReleaseId === selected.id) || null}
-          checklistItems={checklistItems.filter(
-            (c) => c.projectId === selected.projectId
-          )}
-          isSubmitting={isSubmitting}
-          showToast={showToast}
-          onClose={() => setSelectedId(null)}
-          onStatusUpdate={handleReleaseStatus}
-          onSaveNote={handleSaveNote}
-          onAssignQa={handleAssignQa}
-          onDelete={handleDeleteRelease}
-          onEdit={(r) => setEditingRelease(r)}
-          onAddBug={handleAddBug}
-          onBugStatus={handleBugStatus}
-          onBugResolve={handleBugResolve}
-          onBugCloseReview={handleBugCloseReview}
-          onDeleteBug={handleDeleteBug}
-          onAddComment={handleAddComment}
-          onDeleteComment={handleDeleteComment}
         />
       )}
 

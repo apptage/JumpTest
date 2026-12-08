@@ -21,11 +21,17 @@ export function mapTimeLog(t) {
     bugId: t.bug_id || null,
     releaseId: t.release_id || null,
     // every WBS task the log covers (one timer on a whole module / several tasks)
-    itemIds: Array.isArray(t.item_ids) && t.item_ids.length
+    itemIds: Array.isArray(t.item_ids) && t.item_ids.length && t.work_type !== 'bug'
       ? t.item_ids
       : Array.isArray(t.time_log_items) && t.time_log_items.length
       ? t.time_log_items.map((x) => x.wbs_item_id)
       : t.wbs_item_id ? [t.wbs_item_id] : [],
+    // every bug a 'bug' log covers (one timer on several bugs)
+    bugIds: Array.isArray(t.item_ids) && t.item_ids.length && t.work_type === 'bug'
+      ? t.item_ids
+      : Array.isArray(t.time_log_bugs) && t.time_log_bugs.length
+      ? t.time_log_bugs.map((x) => x.bug_id)
+      : t.bug_id ? [t.bug_id] : [],
     source: t.source || 'manual',          // 'timer' | 'manual'
     status: t.status || 'completed',       // 'running' | 'paused' | 'completed'
     hours: t.hours == null ? null : Number(t.hours), // null while running/paused
@@ -63,6 +69,10 @@ export function isMissingTimeLogs(e) {
 const MIGRATION_MSG = 'Time logs aren’t enabled yet — run the time_logs migration (fixes23) on the database.';
 
 // the insert columns for a work choice { type, itemId, label }
+// the task and bug lists embedded with a log
+export const WITH_ITEMS = '*, time_log_items(wbs_item_id), time_log_bugs(bug_id)';
+export const isMissingEmbed = (e) => e?.code === 'PGRST200' || /time_log_(items|bugs)/.test(e?.message || '');
+
 function workColumns(w) {
   if (!w) return { work_type: 'other', work_label: 'general' };
   return {
@@ -70,7 +80,7 @@ function workColumns(w) {
     work_label: w.type === 'other' ? w.label || 'general' : null,
     wbs_item_id: w.type === 'wbs' ? w.itemId || w.itemIds?.[0] || null : null,
     cms_task_id: w.type === 'cms' ? w.itemId : null,
-    bug_id: w.type === 'bug' ? w.itemId : null,
+    bug_id: w.type === 'bug' ? w.itemId || w.itemIds?.[0] || null : null,
     release_id: w.type === 'qa' ? w.itemId : null,
   };
 }
@@ -155,9 +165,10 @@ export function makeTimeLogApi(supabase) {
         .eq('user_id', userId)
         .in('status', ['running', 'paused'])
         .maybeSingle();
-      let { data, error } = await q('*, time_log_items(wbs_item_id)');
-      // before 202612080002_time_log_multi.sql there is no task list to embed
-      if (error && (error.code === 'PGRST200' || /time_log_items/.test(error.message || ''))) ({ data, error } = await q('*'));
+      let { data, error } = await q(WITH_ITEMS);
+      // before the task / bug list tables exist there is nothing to embed
+      if (error && isMissingEmbed(error)) ({ data, error } = await q('*, time_log_items(wbs_item_id)'));
+      if (error && isMissingEmbed(error)) ({ data, error } = await q('*'));
       if (error) {
         if (isMissingTimeLogs(error)) return null;
         throw error;
@@ -187,16 +198,19 @@ export function makeTimeLogApi(supabase) {
         if (isMissingTimeLogs(error)) throw new Error(MIGRATION_MSG);
         throw error;
       }
-      // several tasks: list them all (the title then reads "Module · 5 tasks")
-      const ids = w?.type === 'wbs' ? [...new Set(w.itemIds || [])] : [];
+      // several tasks or bugs: list them all (the title then reads
+      // "Module · 5 tasks" / "Crash on login + 2 more")
+      const ids = ['wbs', 'bug'].includes(w?.type) ? [...new Set(w.itemIds || [])] : [];
       if (ids.length > 1) {
-        const { error: e2 } = await supabase.from('time_log_items').upsert(
-          ids.map((wbs_item_id) => ({ time_log_id: data.id, wbs_item_id })),
-          { onConflict: 'time_log_id,wbs_item_id', ignoreDuplicates: true },
+        const [table, col] = w.type === 'wbs' ? ['time_log_items', 'wbs_item_id'] : ['time_log_bugs', 'bug_id'];
+        const { error: e2 } = await supabase.from(table).upsert(
+          ids.map((id) => ({ time_log_id: data.id, [col]: id })),
+          { onConflict: `time_log_id,${col}`, ignoreDuplicates: true },
         );
         if (e2) throw e2;
       }
-      return mapTimeLog({ ...data, item_ids: ids.length ? ids : data.wbs_item_id ? [data.wbs_item_id] : [] });
+      const first = data.wbs_item_id || data.bug_id;
+      return mapTimeLog({ ...data, item_ids: ids.length ? ids : first ? [first] : [] });
     },
 
     async deleteTimeLog(id) {

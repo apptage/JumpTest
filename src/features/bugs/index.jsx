@@ -85,6 +85,7 @@ export function BugsPage({
   onBugResolve,
   onBugCloseReview,
   onDeleteBug,
+  onOpenBug = null,
 }) {
   const bugs = bugsProp || NONE;
   const releases = releasesProp || NONE;
@@ -396,6 +397,7 @@ export function BugsPage({
                 onBugResolve={onBugResolve}
                 onBugCloseReview={onBugCloseReview}
                 onDeleteBug={onDeleteBug}
+                onOpenBug={onOpenBug}
               />
             ))}
           </div>
@@ -420,6 +422,7 @@ function BugCard({
   onBugResolve,
   onBugCloseReview,
   onDeleteBug,
+  onOpenBug = null, // the bug's page; without it the card opens a drawer
 }) {
   const [open, setOpen] = useState(false);
   const sev = SEVERITIES[bug.severity] || {};
@@ -525,7 +528,7 @@ function BugCard({
           {bug.tags.length > 3 && <span title={bug.tags.slice(3).join(', ')}><TagChip label={`+${bug.tags.length - 3}`} /></span>}
           <span style={{ flex: 1 }} />
           <button
-            onClick={() => setOpen(true)}
+            onClick={() => (onOpenBug ? onOpenBug(bug.id) : setOpen(true))}
             title="Full description, proposed close and timeline"
             style={{ ...ghostButton, padding: '4px 12px', fontSize: 12 }}
           >
@@ -540,39 +543,91 @@ function BugCard({
         </div>
       </div>
 
-      {open && (
-        <ModalShell
-          variant="drawer"
-          maxWidth={560}
-          onClose={() => setOpen(false)}
-          title={bug.title}
-          subtitle={`${proj?.name || 'Unknown project'}${rel ? ` · v${rel.version}` : ''} · reported ${humanizeSince(bug.createdAt)} ago${reporter ? ` by ${reporter}` : ''}`}
-        >
-          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 12 }}>
-            <SeverityBadge severity={bug.severity} />
-            <BugStatusBadge status={bug.status} />
-          </div>
-          <p style={{ fontSize: 13, lineHeight: 1.6, color: desc ? 'var(--color-text-primary)' : 'var(--color-text-tertiary)', margin: 0, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
-            {desc || 'No description provided.'}
-          </p>
-          <ProposedCloseBanner bug={bug} proposerName={proposerName} />
-          <BugTimeline bugId={bug.id} releasesById={releasesById} />
-          {canAct && (
-            <BugActions
-              bug={bug}
-              isDev={isDev}
-              isQA={isQA}
-              isManager={isManager}
-              canDelete={canDelete}
-              isSubmitting={isSubmitting}
-              onStatus={(st) => onBugStatus(rel, bug, st)}
-              onResolve={(res) => onBugResolve(rel, bug, res)}
-              onCloseReview={(dec) => onBugCloseReview(rel, bug, dec)}
-              onDelete={() => onDeleteBug(bug)}
-            />
-          )}
-        </ModalShell>
+      {open && !onOpenBug && (
+        <BugDetails
+          bug={bug} rel={rel} proj={proj} reporter={reporter} proposerName={proposerName} releasesById={releasesById}
+          user={user} isSubmitting={isSubmitting} onClose={() => setOpen(false)}
+          onBugStatus={onBugStatus} onBugResolve={onBugResolve} onBugCloseReview={onBugCloseReview} onDeleteBug={onDeleteBug}
+        />
       )}
     </div>
+  );
+}
+
+/* a bug's description, timeline and actions — a drawer from the list, or the
+   bug's own page (/bugs/<id>) */
+function BugDetails({ bug, rel, proj, reporter, proposerName, releasesById, user, isSubmitting, onClose, onOpenRelease = null, variant = 'drawer', onBugStatus, onBugResolve, onBugCloseReview, onDeleteBug }) {
+  const canAct = !!rel && !isReadOnly(rel) && !!user;
+  const isManagerRole = managesProject(user, proj);
+  const isDev = canAct && (user?.role === 'Developer' || user?.role === 'Team Lead' || user?.role === 'Admin');
+  const isQA = canAct && (user?.role === 'QA' || isManagerRole);
+  const isManager = canAct && isManagerRole;
+  const canDelete = canAct && (user?.role === 'Admin' || bug.createdById === user?.id);
+  const desc = bug.description || '';
+  return (
+      <ModalShell
+        variant={variant}
+        backLabel="Bugs"
+        pageWidth={820}
+        right={variant === 'page' && onOpenRelease && bug.releaseId ? <button style={{ ...ghostButton, fontSize: 12 }} onClick={() => onOpenRelease(bug.releaseId)}>Open release →</button> : null}
+        maxWidth={560}
+        onClose={onClose}
+        title={bug.title}
+        subtitle={`${proj?.name || 'Unknown project'}${rel ? ` · v${rel.version}` : ''} · reported ${humanizeSince(bug.createdAt)} ago${reporter ? ` by ${reporter}` : ''}`}
+      >
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 12 }}>
+          <SeverityBadge severity={bug.severity} />
+          <BugStatusBadge status={bug.status} />
+        </div>
+        <p style={{ fontSize: 13, lineHeight: 1.6, color: desc ? 'var(--color-text-primary)' : 'var(--color-text-tertiary)', margin: 0, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
+          {desc || 'No description provided.'}
+        </p>
+        <ProposedCloseBanner bug={bug} proposerName={proposerName} />
+        <BugTimeline bugId={bug.id} releasesById={releasesById} />
+        {canAct && (
+          <BugActions
+            bug={bug}
+            isDev={isDev}
+            isQA={isQA}
+            isManager={isManager}
+            canDelete={canDelete}
+            isSubmitting={isSubmitting}
+            onStatus={(st) => onBugStatus(rel, bug, st)}
+            onResolve={(res) => onBugResolve(rel, bug, res)}
+            onCloseReview={(dec) => onBugCloseReview(rel, bug, dec)}
+            onDelete={() => onDeleteBug(bug)}
+          />
+        )}
+      </ModalShell>
+  );
+}
+
+/* /bugs/<id>: loads the bug on its own, so a shared or refreshed link works */
+export function BugPage({ bugId, projectsById, profilesById, user, isSubmitting, onClose, onOpenRelease, onBugStatus, onBugResolve, onBugCloseReview, onDeleteBug }) {
+  const q = useQuery({ queryKey: ['bugs', 'detail', bugId], queryFn: () => api.fetchBugDetail(bugId), enabled: !!bugId });
+  if (q.isPending) return <div style={{ padding: 24, color: 'var(--color-text-tertiary)' }}>Loading bug…</div>;
+  const d = q.data;
+  if (!d) return <PageHeader title="Bug not found" subtitle="It may have been deleted, or it is outside your projects." />;
+  const rel = d.release;
+  const relById = rel ? { [rel.id]: rel } : {};
+  const after = (fn) => async (...a) => { await fn(...a); q.refetch(); };
+  return (
+    <BugDetails
+      variant="page"
+      bug={d.bug}
+      rel={rel}
+      proj={rel ? projectsById[rel.projectId] : null}
+      reporter={d.bug.createdBy || profilesById[d.bug.createdById]?.name || ''}
+      proposerName={d.bug.resolutionById ? profilesById[d.bug.resolutionById]?.name || '' : ''}
+      releasesById={relById}
+      user={user}
+      isSubmitting={isSubmitting}
+      onClose={onClose}
+      onOpenRelease={onOpenRelease}
+      onBugStatus={after(onBugStatus)}
+      onBugResolve={after(onBugResolve)}
+      onBugCloseReview={after(onBugCloseReview)}
+      onDeleteBug={async (b) => { await onDeleteBug(b); onClose(); }}
+    />
   );
 }

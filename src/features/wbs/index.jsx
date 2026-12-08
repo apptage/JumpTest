@@ -26,7 +26,7 @@ import {
   WBS_PRESETS,
   normalizeWbsStatus,
   SEVERITIES,
-  BUG_STATUSES, tint } from '@/constants.js';
+  BUG_STATUSES, tint, formatDuration } from '@/constants.js';
 import { managesProject } from '@shared/permissions.js';
 
 export function WbsBadge({ status }) {
@@ -173,7 +173,7 @@ const FIELDS = [
 
 /* Import wizard: upload → detect columns → map fields → preview → confirm.
    Does not depend on fixed column positions. */
-function WbsImportModal({ headers, rows, trackLabel, onCancel, onConfirm }) {
+function WbsImportModal({ headers, rows, trackLabel, onCancel, onConfirm, variant = 'modal' }) {
   // auto-guess a mapping from header names
   const guess = () => {
     const m = {};
@@ -269,6 +269,8 @@ function WbsImportModal({ headers, rows, trackLabel, onCancel, onConfirm }) {
 
   return (
     <ModalShell
+      variant={variant}
+      backLabel="Back to plan"
       onClose={onCancel}
       title="Import WBS from spreadsheet"
       subtitle={`Adds to the ${trackLabel} tab. Map each field to a column — only Title is required. This adds new items, never overwrites.`}
@@ -325,7 +327,7 @@ function WbsImportModal({ headers, rows, trackLabel, onCancel, onConfirm }) {
 
 /* Bulk Add: paste a list / outline (or drop in a preset pack) → many items at once.
    Reuses parseWbsBulk; the live preview shows exactly what will be created. */
-function WbsBulkModal({ track: initialTrack = 'scope', ongoingSupport = false, onCancel, onConfirm }) {
+function WbsBulkModal({ track: initialTrack = 'scope', ongoingSupport = false, onCancel, onConfirm, variant = 'modal' }) {
   const [toTrack, setToTrack] = useState(initialTrack);
   const [platform, setPlatform] = useState('');
   const [module, setModule] = useState('');
@@ -365,6 +367,8 @@ function WbsBulkModal({ track: initialTrack = 'scope', ongoingSupport = false, o
 
   return (
     <ModalShell
+      variant={variant}
+      backLabel="Back to plan"
       onClose={onCancel}
       title="Bulk add items"
       subtitle={`Adds to the ${wbsTrackLabel(toTrack)} tab. Paste raw feature lists or load a preset pack to create WBS items fast.`}
@@ -747,7 +751,7 @@ function WbsItemRow({ item, qa, role, canManage, canEdit, profiles, bugs = [], m
           )}
         </span>
         {hours > 0 && (
-          <span className="tnum" title={`${hours} hours logged on this task`} style={{ flex: '0 0 auto', fontSize: 12, color: 'var(--color-text-secondary)' }}>{hours}h</span>
+          <span className="tnum" title={`${formatDuration(hours)} logged on this task`} style={{ flex: '0 0 auto', fontSize: 12, color: 'var(--color-text-secondary)' }}>{formatDuration(hours)}</span>
         )}
         {item.type !== 'milestone' && item.status !== 'completed' && (
           <span style={{ flex: '0 0 auto' }}>
@@ -1052,7 +1056,9 @@ function ModuleCard({ group, timerTasks = [], qaByItem, role, canManage, canEdit
 /* releases / bugs: given by Project Hub (that project's) or, in legacy mode, the
    loaded lists. When they're not given, the selected project's are loaded here. */
 const NO_ROWS = [];
-export function WbsPage({ user, projects, profiles = [], showToast, releases: releasesProp, bugs: bugsProp, onProjectsChanged }) {
+/* sub / onSub: inside a project, Bulk add and Import are pages of the plan
+   (/projecthub/<id>/plan/bulk, /plan/import); without them they are popups */
+export function WbsPage({ user, projects, profiles = [], showToast, releases: releasesProp, bugs: bugsProp, onProjectsChanged, sub = null, onSub = null }) {
   const [projectId, setProjectId] = useState(projects[0]?.id || '');
   const own = !releasesProp || !bugsProp;
   const relQ = useQuery({ queryKey: ['releases', 'project', projectId], queryFn: () => api.fetchProjectReleases(projectId), enabled: own && !!projectId });
@@ -1070,8 +1076,21 @@ export function WbsPage({ user, projects, profiles = [], showToast, releases: re
   const [statusF, setStatusF] = useState('all');
   const [track, setTrack] = useState('scope');
   const [q, setQ] = useState('');
-  const [importData, setImportData] = useState(null); // {headers, rows}
-  const [bulkOpen, setBulkOpen] = useState(false);
+  const [importData, setImportDataState] = useState(null); // {headers, rows}
+  const [localBulk, setLocalBulk] = useState(false);
+  const routed = !!onSub;
+  const bulkOpen = routed ? sub === 'bulk' : localBulk;
+  const setBulkOpen = (v) => (routed ? onSub(v ? 'bulk' : null) : setLocalBulk(v));
+  // the parsed file lives here; its page is /plan/import
+  const setImportData = (d) => {
+    setImportDataState(d);
+    if (routed) onSub(d ? 'import' : null);
+  };
+  const importOpen = !!importData && (!routed || sub === 'import');
+  // a refreshed /plan/import has no file any more: back to the plan
+  useEffect(() => {
+    if (routed && sub === 'import' && !importData) onSub(null);
+  }, [routed, sub, importData]); // eslint-disable-line react-hooks/exhaustive-deps
   const [shareOpen, setShareOpen] = useState(false);
   const [adding, setAdding] = useState(false);
   const [form, setForm] = useState({ title: '', platformType: '', module: '', est: '', priority: '' });
@@ -1094,7 +1113,7 @@ export function WbsPage({ user, projects, profiles = [], showToast, releases: re
   const canManage = managesProject(user, project);
   const canEdit = user.role === 'Developer' || canManage;
   // Mark-all-complete follows the same sign-off rule as a single item's status
-  const canCompleteAll = isSqaTrack(track) ? user.role === 'QA' : canManage;
+  const canCompleteAll = user.role === 'QA' || canManage;
   const supportOff = track === 'support' && !project?.ongoingSupport;
   const canAdd = canManage && !supportOff;
 
@@ -1174,7 +1193,7 @@ export function WbsPage({ user, projects, profiles = [], showToast, releases: re
   // Moving Completed work onto an SQA-tested tab would claim SQA's sign-off, so
   // (unless SQA moves it) it lands In QA for SQA to approve — same rule as import.
   const holdsForSqa = (item, toTrack) =>
-    toTrack && toTrack !== item.track && isSqaTrack(toTrack) && item.status === 'completed' && user.role !== 'QA';
+    toTrack && toTrack !== item.track && isSqaTrack(toTrack) && item.status === 'completed' && user.role !== 'QA' && !canManage;
   // single-item field edits (status / note / title / priority) update local state
   // immediately and persist in the background — no refetch, no page flash
   const save = async (item, patch) => {
@@ -1307,7 +1326,7 @@ export function WbsPage({ user, projects, profiles = [], showToast, releases: re
   // Rows land on the open tab. A sheet can't claim SQA's sign-off: items it marks
   // Completed on an SQA-tracked tab arrive In QA, ready for SQA to approve.
   const importRows = async (rows, verb, toTrack = track) => {
-    const holdForSqa = isSqaTrack(toTrack) && user.role !== 'QA';
+    const holdForSqa = isSqaTrack(toTrack) && user.role !== 'QA' && !canManage;
     let held = 0;
     const prepared = rows.map((r) => {
       if (holdForSqa && normalizeWbsStatus(r.status) === 'completed') {
@@ -1371,6 +1390,14 @@ export function WbsPage({ user, projects, profiles = [], showToast, releases: re
   // collapse-all operates on the platform sections
   const allGroupKeys = platformOrder.map((p) => `plat:${p}`);
   const allCollapsed = allGroupKeys.length > 0 && allGroupKeys.every((k) => collapsed.has(k));
+
+  // as pages of the project's plan
+  if (routed && importOpen) {
+    return <WbsImportModal variant="page" headers={importData.headers} rows={importData.rows} trackLabel={wbsTrackLabel(track)} onCancel={() => setImportData(null)} onConfirm={confirmImport} />;
+  }
+  if (routed && bulkOpen) {
+    return <WbsBulkModal variant="page" track={track} ongoingSupport={!!project?.ongoingSupport} onCancel={() => setBulkOpen(false)} onConfirm={confirmBulk} />;
+  }
 
   return (
     <>
@@ -1458,7 +1485,7 @@ export function WbsPage({ user, projects, profiles = [], showToast, releases: re
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap', marginBottom: 16 }}>
           <span style={{ fontSize: 13, color: 'var(--color-text-secondary)' }}>
             {WBS_TRACKS[track].hint}
-            {isSqaTrack(track) && track !== 'scope' ? ' Completed only after SQA approval.' : ''}
+            {isSqaTrack(track) && track !== 'scope' ? ' Completed by SQA approval, or by the project’s managers.' : ''}
           </span>
           {track === 'support' && canManage && project?.ongoingSupport && (
             <button style={ghostButton} onClick={() => setOngoingSupport(false)}>Turn off ongoing support</button>
@@ -1573,7 +1600,7 @@ export function WbsPage({ user, projects, profiles = [], showToast, releases: re
         </div>
       )}
 
-      {importData && (
+      {importOpen && !routed && (
         <WbsImportModal
           headers={importData.headers}
           rows={importData.rows}
@@ -1583,7 +1610,7 @@ export function WbsPage({ user, projects, profiles = [], showToast, releases: re
         />
       )}
 
-      {bulkOpen && <WbsBulkModal track={track} ongoingSupport={!!project?.ongoingSupport} onCancel={() => setBulkOpen(false)} onConfirm={confirmBulk} />}
+      {bulkOpen && !routed && <WbsBulkModal track={track} ongoingSupport={!!project?.ongoingSupport} onCancel={() => setBulkOpen(false)} onConfirm={confirmBulk} />}
 
       {shareOpen && project && <WbsShareModal project={project} onClose={() => setShareOpen(false)} showToast={showToast} />}
     </>

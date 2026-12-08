@@ -100,14 +100,20 @@ const sectionTitle = (t, sub) => (
 const num = (v, d = 0) => (v == null || Number.isNaN(v) ? '—' : Number(v).toLocaleString(undefined, { maximumFractionDigits: d }));
 
 /* ================================================================== */
-export function Analytics({ scopeProjectIds = null, projects, releases, bugs, profiles, teams, projectsById, profilesById, isAdmin, onOpenRelease, onOpenHistory }) {
-  const [tab, setTab] = useState('overview');
+/* tab / onTab and memberId / onMember: the tab and an opened person live in the
+   address (/analytics/<tab>, /analytics/person/<id>) when given */
+export function Analytics({ scopeProjectIds = null, projects, releases, bugs, profiles, teams, projectsById, profilesById, isAdmin, onOpenRelease, onOpenHistory, tab: routeTab = null, onTab = null, memberId = null, onMember: onOpenMember = null }) {
+  const [localTab, setLocalTab] = useState('overview');
+  const tab = onTab ? routeTab || 'overview' : localTab;
+  const setTab = onTab || setLocalTab;
   const [mode, setMode] = useState('historical'); // 'historical' = all builds · 'current' = active only
   const [period, setPeriod] = useState(DEFAULT_PERIOD);
   const [f, setF] = useState({ team: 'all', project: 'all', platform: 'all', environment: 'all', developer: 'all', qa: 'all', version: '', from: '', to: '' });
   const set = (k, v) => setF((s) => ({ ...s, [k]: v }));
   const reset = () => setF({ team: 'all', project: 'all', platform: 'all', environment: 'all', developer: 'all', qa: 'all', version: '', from: '', to: '' });
-  const [member, setMember] = useState(null);
+  const [localMember, setLocalMember] = useState(null);
+  const member = onOpenMember ? (memberId ? profiles.find((x) => x.id === memberId) || null : null) : localMember;
+  const setMember = onOpenMember ? (m) => onOpenMember(m ? m.id : null) : setLocalMember;
   const [glossary, setGlossary] = useState(false);
   const [peopleTab, setPeopleTab] = useState('developers'); // one list at a time, never four stacked
 
@@ -242,6 +248,13 @@ export function Analytics({ scopeProjectIds = null, projects, releases, bugs, pr
   const periodLabel = period === 'custom' ? 'custom dates' : PERIODS.find(([k]) => k === period)?.[1].toLowerCase();
 
   const tabs = [['overview', 'Overview'], ['delivery', 'Delivery'], ['quality', 'Quality'], ['speed', 'Speed'], ['people', 'People'], ['projects', 'Projects']];
+
+  // a person's page
+  if (onOpenMember && memberId) {
+    return member
+      ? <MemberDetail variant="page" p={member} releases={relF} bugs={bugsF} projectsById={projectsById} releaseById={releaseById} onOpenRelease={onOpenRelease} onClose={() => setMember(null)} />
+      : <PageHeader title="Person not found" subtitle="They may be outside your teams." />;
+  }
 
   return (
     <div className="anim-in">
@@ -600,13 +613,13 @@ export function Analytics({ scopeProjectIds = null, projects, releases, bugs, pr
         </>
       )}
 
-      {member && <MemberDetail p={member} releases={relF} bugs={bugsF} projectsById={projectsById} releaseById={releaseById} onOpenRelease={onOpenRelease} onClose={() => setMember(null)} />}
+      {member && !onOpenMember && <MemberDetail p={member} releases={relF} bugs={bugsF} projectsById={projectsById} releaseById={releaseById} onOpenRelease={onOpenRelease} onClose={() => setMember(null)} />}
     </div>
   );
 }
 
 /* ---- person drill-down: their builds and their problems, plainly ---- */
-function MemberDetail({ p, releases, bugs, projectsById, releaseById, onOpenRelease, onClose }) {
+function MemberDetail({ p, releases, bugs, projectsById, releaseById, onOpenRelease, onClose, variant = 'modal' }) {
   const isQa = p.role === 'QA';
   const mine = isQa ? releases.filter((r) => r.assignedQa === p.id) : releases.filter((r) => r.submittedById === p.id);
   const ids = new Set(mine.map((r) => r.id));
@@ -619,7 +632,7 @@ function MemberDetail({ p, releases, bugs, projectsById, releaseById, onOpenRele
     </div>
   );
   return (
-    <ModalShell onClose={onClose} title={p.name} subtitle={`${p.role}${p.email ? ` · ${p.email}` : ''}`} maxWidth={680}>
+    <ModalShell variant={variant} backLabel="Analytics" pageWidth={900} onClose={onClose} title={p.name} subtitle={`${p.role}${p.email ? ` · ${p.email}` : ''}`} maxWidth={680}>
       <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginBottom: 16 }}>
         {stat(isQa ? 'Builds tested' : 'Builds submitted', mine.length)}
         {stat('Approved', pm.approved, 'var(--success)')}

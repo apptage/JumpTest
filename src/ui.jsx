@@ -220,7 +220,65 @@ export function CountBadge({ count, color = 'var(--c-red)' }) {
    clicking the dimmed backdrop closes. */
 const FOCUSABLE = 'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 let modalSeq = 0;
-export function ModalShell({ children, onClose, title, subtitle, footer, maxWidth = 520, right, zIndex = 50, variant = 'modal', ariaLabel, initialFocus }) {
+/* ModalShell(variant="page"): the same content as a routed page instead of a
+   dialog — a Back link, the title row, the body on a card and the footer as a
+   sticky action bar. onClose is Back. pageWidth caps the page (default 1040). */
+function PageShell({ children, onClose, title, subtitle, footer, right, backLabel = 'Back', pageWidth = 1040 }) {
+  useEffect(() => { window.scrollTo({ top: 0 }); }, []);
+  return (
+    <div style={{ width: '100%', maxWidth: pageWidth, margin: '0 auto', display: 'flex', flexDirection: 'column', gap: 16 }}>
+      <div>
+        <button
+          type="button"
+          onClick={onClose}
+          style={{ border: 'none', background: 'none', padding: '4px 0', cursor: 'pointer', fontSize: 13, fontWeight: 600, color: 'var(--color-text-secondary)', display: 'inline-flex', alignItems: 'center', gap: 6 }}
+        >
+          <span aria-hidden="true">←</span> {backLabel}
+        </button>
+      </div>
+      {(title || subtitle || right) && (
+        <div style={{ display: 'flex', alignItems: 'flex-start', gap: 12, flexWrap: 'wrap' }}>
+          <div style={{ flex: 1, minWidth: 0 }}>
+            {title && <h1 style={{ margin: 0, fontFamily: 'var(--font-display)', fontSize: 24, fontWeight: 700, letterSpacing: '-0.02em' }}>{title}</h1>}
+            {subtitle && <div style={{ fontSize: 13, color: 'var(--color-text-secondary)', marginTop: 4 }}>{subtitle}</div>}
+          </div>
+          {right}
+        </div>
+      )}
+      <div style={{ ...card, padding: 24 }}>{children}</div>
+      {footer && (
+        <div style={{ ...card, position: 'sticky', bottom: 12, zIndex: 5, padding: '12px 20px', boxShadow: 'var(--shadow-lg)' }}>{footer}</div>
+      )}
+    </div>
+  );
+}
+
+/* ModalShell(variant="section"): the content as one card inside a page */
+function SectionShell({ children, title, subtitle, footer, right }) {
+  return (
+    <section style={{ ...card, padding: 0, overflow: 'hidden' }}>
+      {(title || subtitle || right) && (
+        <div style={{ display: 'flex', alignItems: 'flex-start', gap: 12, padding: '16px 24px', borderBottom: '1px solid var(--color-border-primary)' }}>
+          <div style={{ flex: 1, minWidth: 0 }}>
+            {title && <h2 style={{ margin: 0, fontFamily: 'var(--font-display)', fontSize: 16, fontWeight: 700, letterSpacing: '-0.02em' }}>{title}</h2>}
+            {subtitle && <div style={{ fontSize: 13, color: 'var(--color-text-secondary)', marginTop: 4 }}>{subtitle}</div>}
+          </div>
+          {right}
+        </div>
+      )}
+      <div style={{ padding: 24 }}>{children}</div>
+      {footer && <div style={{ borderTop: '1px solid var(--color-border-primary)', background: 'var(--color-background-secondary)', padding: '12px 24px' }}>{footer}</div>}
+    </section>
+  );
+}
+
+export function ModalShell(props) {
+  if (props.variant === 'page') return <PageShell {...props} />;
+  if (props.variant === 'section') return <SectionShell {...props} />;
+  return <DialogShell {...props} />;
+}
+
+function DialogShell({ children, onClose, title, subtitle, footer, maxWidth = 520, right, zIndex = 50, variant = 'modal', ariaLabel, initialFocus }) {
   const hasHeader = !!(title || subtitle);
   const drawer = variant === 'drawer';
   const panelRef = useRef(null);

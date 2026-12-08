@@ -1,6 +1,6 @@
 import { supabase } from './supabaseClient.js';
 import { normalizeWbsStatus, CLOSED_BUG_STATUSES } from './constants.js';
-import { makeTimeLogApi, mapTimeLog as mapTimeLogRow } from './api/timeLogs.js';
+import { makeTimeLogApi, mapTimeLog as mapTimeLogRow, WITH_ITEMS, isMissingEmbed } from './api/timeLogs.js';
 
 /* ------------------------------------------------------------------ */
 /* Mappers (snake_case -> camelCase)                                  */
@@ -1847,6 +1847,16 @@ export async function fetchReleaseDetail(id) {
   };
 }
 
+// one bug with its release (the bug page, /bugs/<id>); null if gone or not visible
+export async function fetchBugDetail(id) {
+  const { data: b, error } = await supabase.from('bugs').select('*').eq('id', id).maybeSingle();
+  if (error) throw error;
+  if (!b) return null;
+  const { data: r, error: e2 } = await supabase.from('releases').select('*').eq('id', b.release_id).maybeSingle();
+  if (e2) throw e2;
+  return { bug: mapBug(b), release: r ? mapRelease(r) : null };
+}
+
 // my builds that QA sent back, and the bugs on them (the Submit window shows these)
 export async function fetchMySentBack(userId) {
   const releases = await selectEvery(() => supabase
@@ -1964,14 +1974,18 @@ export async function fetchProjectTimeTotals(projectId) {
 }
 // one page of a project's time entries, newest first, with the total count
 export async function fetchTimeLogsPage(projectId, { offset = 0, limit = 20 } = {}) {
-  const { data, error, count } = await supabase
+  // with the WBS tasks each log covers (falls back if time_log_items isn't there)
+  const q = (cols) => supabase
     .from('time_logs')
-    .select('*', { count: 'exact' })
+    .select(cols, { count: 'exact' })
     .eq('project_id', projectId)
     .order('log_date', { ascending: false })
     .order('created_at', { ascending: false })
     .order('id')
     .range(offset, offset + limit - 1);
+  let { data, error, count } = await q(WITH_ITEMS);
+  if (error && isMissingEmbed(error)) ({ data, error, count } = await q('*, time_log_items(wbs_item_id)'));
+  if (error && isMissingEmbed(error)) ({ data, error, count } = await q('*'));
   if (error) {
     if (error.code === '42P01' || error.code === 'PGRST205') return { rows: [], total: 0 };
     throw error;

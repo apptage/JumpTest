@@ -26,7 +26,8 @@ const STATUS_TONE = {
 const fmtDate = (iso) => (iso ? new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : '—');
 const fmtDay = (iso) => (iso ? new Date(iso).toLocaleDateString(undefined, { dateStyle: 'medium' }) : '—');
 
-export function ReleaseHistory({ releases, projectsById, profilesById, onRowClick, pageSize = 12 }) {
+/* renderAction(release): optional last column, e.g. a ▶ timer button */
+export function ReleaseHistory({ releases, projectsById, profilesById, onRowClick, pageSize = 12, renderAction = null }) {
   // historical per-release bug counts (from bug_history — see api.fetchReleaseBugStats)
   const [stats, setStats] = useState({});
   useEffect(() => {
@@ -89,6 +90,7 @@ export function ReleaseHistory({ releases, projectsById, profilesById, onRowClic
     { label: 'Bugs handled', render: (r) => r.bugs },
     { label: 'Reported here', render: (r) => r.reported },
     { label: 'Carried in', render: (r) => (r.carried ? <Pill label={r.carried} tone="warning" /> : 0) },
+    ...(renderAction ? [{ label: '', render: (r) => renderAction(r.release) }] : []),
   ];
 
   return (

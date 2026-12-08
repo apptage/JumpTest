@@ -20,7 +20,7 @@ import {
   CMS_KINDS,
   CMS_KIND_ORDER,
   cmsKindLabel, tint,
-  PROJECT_PARTS, PROJECT_PART_LABELS, projectParts, partsLabel, typeFromParts, hasCms, hasWbs, isCmsProject, projectInTeam } from '@/constants.js';
+  PROJECT_PARTS, PROJECT_PART_LABELS, projectParts, partsLabel, typeFromParts, hasCms, hasWbs, isCmsProject, projectInTeam, formatDuration } from '@/constants.js';
 import { managesProject, PM_ROLE, canMoveProjectTeam, canDeleteProjects, canEditUserDetails } from '@shared/permissions.js';
 import { IconGlobe, IconPlus, IconSmartphone, IconLayers, IconSearch } from '@/icons.jsx';
 
@@ -543,8 +543,8 @@ export function UsersTab({
         if (!tt) return;
         (tt.projectIds || []).forEach((pid) => s.projects.add(pid));
         s.projectCount = s.projects.size;
-        s.hours = Math.round(Number(tt.hours || 0) * 10) / 10;
-        s.hoursWeek = Math.round(Number(tt.hoursWeek || 0) * 10) / 10;
+        s.hours = Number(tt.hours || 0);
+        s.hoursWeek = Number(tt.hoursWeek || 0);
       });
     }
     if (!releases && statsQ.data) {
@@ -821,6 +821,7 @@ export function ProjectsTab({
   onFilters: onFiltersProp,
   createSignal = 0,
   onOpen,
+  onSettings = null,
   onCreateProject,
   onUpdateProject,
   onDeleteProject,
@@ -1155,6 +1156,7 @@ export function ProjectsTab({
                 members={projectMembers.filter((m) => m.projectId === p.id)}
                 isSubmitting={isSubmitting}
                 onOpen={onOpen ? () => onOpen(p.id) : null}
+                onSettings={onSettings ? () => onSettings(p.id) : null}
                 onUpdate={onUpdateProject}
                 onDelete={() => onDeleteProject(p.id)}
                 onAddItem={(label, pos) => onAddChecklistItem(p.id, label, pos)}
@@ -1199,7 +1201,7 @@ function UserSummary({ s, role, hoursLoading }) {
       <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--color-text-secondary)', marginTop: 1, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{label}</div>
     </div>
   );
-  const fmtH = (h) => (hoursLoading ? '…' : `${h}h`);
+  const fmtH = (h) => (hoursLoading ? '…' : formatDuration(h));
   const extras = isQa
     ? [
         [`${s.bugsFiled}`, `bug${s.bugsFiled === 1 ? '' : 's'} filed`],
@@ -1214,7 +1216,7 @@ function UserSummary({ s, role, hoursLoading }) {
     <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
       <div style={{ display: 'flex', gap: 8 }}>
         {cell(`Project${s.projectCount === 1 ? '' : 's'}`, s.projectCount)}
-        {cell('Hours logged', fmtH(s.hours))}
+        {cell('Time logged', fmtH(s.hours))}
         {isQa ? cell('Builds reviewed', s.reviewed) : cell('Builds submitted', s.builds)}
       </div>
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: '2px 10px', fontSize: 12, color: 'var(--color-text-secondary)' }}>
@@ -1387,6 +1389,7 @@ function ProjectRow({
   cmsCounts,
   allProjects = [],
   onOpen = null,
+  onSettings = null, // the project's Settings page; without it Manage / Edit open popups
   items,
   profiles,
   members,
@@ -1463,11 +1466,11 @@ function ProjectRow({
             {onOpen && <button style={{ ...ghostButton, ...cardBtn, fontWeight: 600 }} onClick={stop(onOpen)} title={`Open ${project.name}`}>Open</button>}
             {canManage && (
               <>
-                <button style={{ ...ghostButton, ...cardBtn }} onClick={stop(() => setModal('manage'))} title="QA checklist, members and client link">Manage</button>
+                <button style={{ ...ghostButton, ...cardBtn }} onClick={stop(() => (onSettings ? onSettings() : setModal('manage')))} title="Details, QA checklist, members and client link">{onSettings ? 'Settings' : 'Manage'}</button>
                 <ActionMenu
                   label={`More actions for ${project.name}`}
                   items={[
-                    { label: 'Edit details', onSelect: () => setModal('edit'), disabled: isSubmitting },
+                    { label: 'Edit details', onSelect: () => (onSettings ? onSettings() : setModal('edit')), disabled: isSubmitting },
                     canDelete && { label: 'Delete project', onSelect: onDelete, danger: true, disabled: isSubmitting },
                   ]}
                 />
@@ -1593,7 +1596,7 @@ function MergeIntoSection({ project, allProjects, onDone }) {
 }
 
 /* Edit a project's name, parts, team and brand. */
-function EditProjectModal({ project, isAdmin = false, allProjects = [], canMoveTeam, teams, brands, isSubmitting, onUpdate, onClose }) {
+export function EditProjectModal({ project, isAdmin = false, allProjects = [], canMoveTeam, teams, brands, isSubmitting, onUpdate, onClose, variant = 'modal' }) {
   const [edit, setEdit] = useState({
     name: project.name,
     parts: projectParts(project),
@@ -1622,17 +1625,19 @@ function EditProjectModal({ project, isAdmin = false, allProjects = [], canMoveT
     if ((edit.startDate || null) !== (project.startDate || null)) patch.start_date = edit.startDate || null;
     if ((edit.targetDate || null) !== (project.targetCompletionDate || null)) patch.target_completion_date = edit.targetDate || null;
     const ok = await onUpdate(project.id, patch);
-    if (ok) onClose();
+    // on the Settings page the form stays open after saving
+    if (ok && variant !== 'section') onClose();
   }
   return (
     <ModalShell
+      variant={variant}
       onClose={onClose}
-      title="Edit project"
-      subtitle={project.name}
+      title={variant === 'section' ? 'Project details' : 'Edit project'}
+      subtitle={variant === 'section' ? 'Name, parts, team, brand and dates' : project.name}
       maxWidth={520}
       footer={(
         <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
-          <button style={ghostButton} onClick={onClose}>Cancel</button>
+          {variant !== 'section' && <button style={ghostButton} onClick={onClose}>Cancel</button>}
           <button style={primaryButton(invalid)} disabled={invalid} onClick={save}>{isSubmitting ? 'Saving…' : 'Save'}</button>
         </div>
       )}
@@ -1703,7 +1708,7 @@ function EditProjectModal({ project, isAdmin = false, allProjects = [], canMoveT
 }
 
 /* A project's QA checklist, members and (Admins) client link. */
-function ManageProjectModal({ project, isAdmin, user, items, profiles, members, isSubmitting, onAddItem, onDeleteItem, onAddMember, onUpdateMember, onRemoveMember, onClose }) {
+export function ManageProjectModal({ project, isAdmin, user, items, profiles, members, isSubmitting, onAddItem, onDeleteItem, onAddMember, onUpdateMember, onRemoveMember, onClose, variant = 'modal' }) {
   const [label, setLabel] = useState('');
   const typeColor = project.type === 'web' ? 'var(--c-amber)' : 'var(--c-green)';
   function addItem() {
@@ -1713,11 +1718,12 @@ function ManageProjectModal({ project, isAdmin, user, items, profiles, members, 
   }
   return (
     <ModalShell
+      variant={variant}
       onClose={onClose}
       title="Manage project"
       subtitle={project.name}
       maxWidth={720}
-      footer={<div style={{ display: 'flex', justifyContent: 'flex-end' }}><button style={ghostButton} onClick={onClose}>Done</button></div>}
+      footer={variant === 'section' ? null : <div style={{ display: 'flex', justifyContent: 'flex-end' }}><button style={ghostButton} onClick={onClose}>Done</button></div>}
     >
       <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
         <div>

@@ -27,6 +27,7 @@ import * as api from '@/api.js';
 import { card, inputStyle, ghostButton, primaryButton, confirmAction } from '@/ui.jsx';
 import { IconClock } from '@/icons.jsx';
 import { WorkPicker, workText, WORK_TYPE_LABEL } from './WorkPicker.jsx';
+import { formatDuration } from '@/constants.js';
 
 export { WorkPicker, workText, encodeWork, multiWork, WORK_TYPE_LABEL, OTHER_WORK } from './WorkPicker.jsx';
 
@@ -47,7 +48,8 @@ export const fmtClock = (ms) => {
   const s = Math.max(0, Math.floor(ms / 1000));
   return `${Math.floor(s / 3600)}:${String(Math.floor((s % 3600) / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
 };
-const fmtHours = (h) => `${h} h`;
+// a saved log's length, exact for timers (from worked_ms)
+const fmtSaved = (row) => formatDuration(row?.hours, row?.worked_ms > 0 ? { ms: Number(row.worked_ms) } : {});
 const isNetworkError = (e) =>
   (typeof navigator !== 'undefined' && navigator.onLine === false) ||
   e?.name === 'TypeError' ||
@@ -115,7 +117,7 @@ export function TimerProvider({ user, projects = [], showToast, children }) {
       const r = await api.stopTimeLogAt(p.id, p.endedAt, p.note);
       store.del(keyPending);
       setPending(null);
-      toast(r.discarded ? 'Timer stopped — under a minute, so nothing was saved' : `Saved ${fmtHours(r.log.hours)} to ${projectName(p.projectId)}`);
+      toast(r.discarded ? 'Timer stopped — it ran under a second, so nothing was saved' : `Saved ${fmtSaved(r.log)} to ${projectName(p.projectId)}`);
       announce();
       return true;
     } catch (e) {
@@ -235,7 +237,7 @@ export function TimerProvider({ user, projects = [], showToast, children }) {
       const r = await api.switchWork(log.id, endedAt, stopNote.trim(), { projectId, work, note: note.trim(), logDate: localDate(serverNow()) });
       setLog(r.log);
       announce();
-      const saved = r.stopped.log ? `Saved ${fmtHours(r.stopped.log.hours)} · ` : '';
+      const saved = r.stopped.log ? `Saved ${fmtSaved(r.stopped.log)} · ` : '';
       toast(`${saved}Now on ${work.title || projectName(projectId)}`);
       return true;
     } catch (e) {
@@ -274,7 +276,7 @@ export function TimerProvider({ user, projects = [], showToast, children }) {
       store.del(keyPending);
       setLog(null);
       announce();
-      toast(r.discarded ? 'Timer stopped — under a minute, so nothing was saved' : `Saved ${fmtHours(r.log.hours)} to ${projectName(req.projectId)}`);
+      toast(r.discarded ? 'Timer stopped — it ran under a second, so nothing was saved' : `Saved ${fmtSaved(r.log)} · ${workText(log)}`);
     } catch (e) {
       if (isNetworkError(e)) {
         setPending(req);
@@ -528,7 +530,12 @@ const onItem = (log, work) => {
     const on = new Set(log.itemIds?.length ? log.itemIds : [log.wbsItemId]);
     return ids.length > 0 && ids.every((id) => id && on.has(id));
   }
-  const id = { cms: log.cmsTaskId, bug: log.bugId, qa: log.releaseId }[work.type];
+  if (work.type === 'bug') {
+    const ids = work.itemIds?.length ? work.itemIds : [work.itemId];
+    const on = new Set(log.bugIds?.length ? log.bugIds : [log.bugId]);
+    return ids.length > 0 && ids.every((id) => id && on.has(id));
+  }
+  const id = { cms: log.cmsTaskId, qa: log.releaseId }[work.type];
   return !!id && id === work.itemId;
 };
 
@@ -594,7 +601,7 @@ export function ProjectTimerStrip({ projectId }) {
               ? workText(log)
               : log
               ? `${workText(log)} on ${otherName}. Switch task to move it here.`
-              : 'Choose a task, bug or build and start the timer. It is saved to that work when you stop it.'}
+              : 'Pick what you are on — a WBS task, a bug fix or a build you are testing — and start. Bugs and builds also have a Start button on their tabs.'}
           </div>
         </div>
         {here && (log.status === 'running'

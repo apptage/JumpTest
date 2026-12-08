@@ -25,3 +25,19 @@ export function pageFromPathname(pathname) {
 export function pathForPage(page) {
   return page === 'dashboard' ? '/' : `/${page}`;
 }
+
+/* the segments after the page: /releases/<id>/<tab> → ['<id>', '<tab>'] */
+export function routeParts(pathname) {
+  return (pathname || '/').split('/').filter(Boolean).slice(1).map((x) => decodeURIComponent(x));
+}
+
+/* links to the screens that have their own address */
+export const paths = {
+  releases: () => '/releases',
+  release: (id, tab) => `/releases/${id}${tab && tab !== 'details' ? `/${tab}` : ''}`,
+  newRelease: () => '/releases/new',
+  projects: () => '/projecthub',
+  project: (id, tab, sub) => `/projecthub/${id}${tab && tab !== 'overview' ? `/${tab}` : ''}${sub ? `/${sub}` : ''}`,
+  bugs: () => '/bugs',
+  bug: (id) => `/bugs/${id}`,
+};
