@@ -383,7 +383,8 @@ export function isSqaTrack(track) {
 export function wbsStatusChoices({ track, status, role, canManage }) {
   const gated = isSqaTrack(track);
   if (role === 'QA') return gated ? WBS_STATUS_ORDER : [];
-  if (canManage) return gated ? WBS_STATUS_ORDER.filter((s) => s !== 'completed' || status === 'completed') : WBS_STATUS_ORDER;
+  // the project's managers (Admin, Team Lead, Project Manager) can complete any task
+  if (canManage) return WBS_STATUS_ORDER;
   if (role === 'Developer') return status === 'in_qa' || status === 'completed' ? [] : WBS_DEV_STATUSES;
   return [];
 }

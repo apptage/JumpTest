@@ -1103,7 +1103,7 @@ export function WbsPage({ user, projects, profiles = [], showToast, releases: re
   const canManage = managesProject(user, project);
   const canEdit = user.role === 'Developer' || canManage;
   // Mark-all-complete follows the same sign-off rule as a single item's status
-  const canCompleteAll = isSqaTrack(track) ? user.role === 'QA' : canManage;
+  const canCompleteAll = user.role === 'QA' || canManage;
   const supportOff = track === 'support' && !project?.ongoingSupport;
   const canAdd = canManage && !supportOff;
 
@@ -1183,7 +1183,7 @@ export function WbsPage({ user, projects, profiles = [], showToast, releases: re
   // Moving Completed work onto an SQA-tested tab would claim SQA's sign-off, so
   // (unless SQA moves it) it lands In QA for SQA to approve — same rule as import.
   const holdsForSqa = (item, toTrack) =>
-    toTrack && toTrack !== item.track && isSqaTrack(toTrack) && item.status === 'completed' && user.role !== 'QA';
+    toTrack && toTrack !== item.track && isSqaTrack(toTrack) && item.status === 'completed' && user.role !== 'QA' && !canManage;
   // single-item field edits (status / note / title / priority) update local state
   // immediately and persist in the background — no refetch, no page flash
   const save = async (item, patch) => {
@@ -1316,7 +1316,7 @@ export function WbsPage({ user, projects, profiles = [], showToast, releases: re
   // Rows land on the open tab. A sheet can't claim SQA's sign-off: items it marks
   // Completed on an SQA-tracked tab arrive In QA, ready for SQA to approve.
   const importRows = async (rows, verb) => {
-    const holdForSqa = isSqaTrack(track) && user.role !== 'QA';
+    const holdForSqa = isSqaTrack(track) && user.role !== 'QA' && !canManage;
     let held = 0;
     const prepared = rows.map((r) => {
       if (holdForSqa && normalizeWbsStatus(r.status) === 'completed') {
@@ -1472,7 +1472,7 @@ export function WbsPage({ user, projects, profiles = [], showToast, releases: re
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap', marginBottom: 16 }}>
           <span style={{ fontSize: 13, color: 'var(--color-text-secondary)' }}>
             {WBS_TRACKS[track].hint}
-            {isSqaTrack(track) && track !== 'scope' ? ' Completed only after SQA approval.' : ''}
+            {isSqaTrack(track) && track !== 'scope' ? ' Completed by SQA approval, or by the project’s managers.' : ''}
           </span>
           {track === 'support' && canManage && project?.ongoingSupport && (
             <button style={ghostButton} onClick={() => setOngoingSupport(false)}>Turn off ongoing support</button>
