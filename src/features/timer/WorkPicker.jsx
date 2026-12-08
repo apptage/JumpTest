@@ -1,6 +1,6 @@
 /* "What are you working on?" — one picker for the timer, Switch task and the
    manual Log time form. Lists the person's own work first:
-     My tasks            WBS tasks (or CMS tasks) assigned to me, not completed
+     My tasks            WBS and/or CMS tasks assigned to me, not completed
      My bugs             developers: open bugs on builds I submitted
                          QA: fixed bugs waiting for my retest
      Builds I'm testing  QA / leads: builds in QA assigned to me
@@ -12,7 +12,7 @@ import { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import * as api from '@/api.js';
 import { inputStyle } from '@/ui.jsx';
-import { isActiveBug, formatVersion, wbsTrackLabel } from '@/constants.js';
+import { isActiveBug, formatVersion, wbsTrackLabel, hasCms, hasWbs } from '@/constants.js';
 
 export const OTHER_WORK = [
   ['meeting', 'Meeting'],
@@ -64,29 +64,32 @@ const relName = (r) => `${r.component ? `${r.component} ` : ''}${formatVersion(r
 /* everything someone could log time on in one project, grouped and ordered */
 export function useProjectWork(project, user) {
   const pid = project?.id;
-  const isCms = project?.type === 'cms';
-  const wbsQ = useQuery({ queryKey: ['workWbs', pid], queryFn: () => api.fetchWbsItems(pid), enabled: !!pid && !isCms, staleTime: 60000 });
-  const cmsQ = useQuery({ queryKey: ['workCms', pid], queryFn: () => api.fetchCmsTasks(pid), enabled: !!pid && isCms, staleTime: 60000 });
+  // a project can have WBS work (Web / Mobile), CMS work, or both
+  const withWbs = !!project && hasWbs(project);
+  const withCms = !!project && hasCms(project);
+  const wbsQ = useQuery({ queryKey: ['workWbs', pid], queryFn: () => api.fetchWbsItems(pid), enabled: !!pid && withWbs, staleTime: 60000 });
+  const cmsQ = useQuery({ queryKey: ['workCms', pid], queryFn: () => api.fetchCmsTasks(pid), enabled: !!pid && withCms, staleTime: 60000 });
   const relQ = useQuery({ queryKey: ['workRel', pid], queryFn: () => api.fetchProjectReleases(pid), enabled: !!pid, staleTime: 60000 });
   const bugQ = useQuery({ queryKey: ['workBugs', pid], queryFn: () => api.fetchProjectBugs(pid), enabled: !!pid, staleTime: 60000 });
-  const loading = !!pid && ((isCms ? cmsQ.isPending : wbsQ.isPending) || relQ.isPending || bugQ.isPending);
+  const loading = !!pid && ((withCms && cmsQ.isPending) || (withWbs && wbsQ.isPending) || relQ.isPending || bugQ.isPending);
   // open WBS tasks for the "several tasks" checklist, by module
   const wbsTasks = useMemo(
-    () => (isCms ? [] : (wbsQ.data || []).filter((i) => i.type !== 'milestone' && i.status !== 'completed')),
-    [isCms, wbsQ.data],
+    () => (!withWbs ? [] : (wbsQ.data || []).filter((i) => i.type !== 'milestone' && i.status !== 'completed')),
+    [withWbs, wbsQ.data],
   );
 
   const groups = useMemo(() => {
     if (!pid) return [];
     const me = user?.id;
     const relById = Object.fromEntries((relQ.data || []).map((r) => [r.id, r]));
-    const g = { myTasks: [], myBugs: [], myBuilds: [], tasks: [], bugs: [], builds: [] };
+    const g = { myTasks: [], myBugs: [], myBuilds: [], tasks: [], myCms: [], cms: [], bugs: [], builds: [] };
 
-    if (isCms) {
+    if (withCms) {
       (cmsQ.data || []).filter((t) => t.status !== 'done').forEach((t) => {
-        (t.assignedTo === me ? g.myTasks : g.tasks).push({ type: 'cms', itemId: t.id, title: t.title, text: t.title });
+        (t.assignedTo === me ? g.myCms : g.cms).push({ type: 'cms', itemId: t.id, title: t.title, text: t.title });
       });
-    } else {
+    }
+    if (withWbs) {
       (wbsQ.data || []).filter((i) => i.type !== 'milestone' && i.status !== 'completed').forEach((i) => {
         const where = [i.track && i.track !== 'scope' ? wbsTrackLabel(i.track) : '', i.module].filter(Boolean).join(' · ');
         const o = { type: 'wbs', itemId: i.id, title: i.title || 'Task', text: `${where ? `${where} · ` : ''}${i.title || 'Task'}` };
@@ -110,17 +113,18 @@ export function useProjectWork(project, user) {
       });
     }
 
-    const tasksWord = isCms ? 'CMS tasks' : 'WBS tasks';
     return [
-      { label: `My ${tasksWord}`, items: g.myTasks },
+      { label: 'My WBS tasks', items: g.myTasks },
+      { label: 'My CMS tasks', items: g.myCms },
       { label: isQaRole(user) ? 'Bugs waiting for my retest' : 'My bugs to fix', items: g.myBugs },
       { label: 'Builds I’m testing', items: g.myBuilds },
-      { label: `Other ${tasksWord}`, items: g.tasks },
+      { label: 'Other WBS tasks', items: g.tasks },
+      { label: 'Other CMS tasks', items: g.cms },
       { label: 'Other open bugs', items: g.bugs },
       { label: 'Other builds in QA', items: g.builds },
       { label: 'Other work', items: OTHER_WORK.map(([k, v]) => ({ type: 'other', label: k, title: v, text: v })) },
     ].filter((x) => x.items.length);
-  }, [pid, isCms, user, wbsQ.data, cmsQ.data, relQ.data, bugQ.data]);
+  }, [pid, withWbs, withCms, user, wbsQ.data, cmsQ.data, relQ.data, bugQ.data]);
 
   return { groups, loading, wbsTasks };
 }

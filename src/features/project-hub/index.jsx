@@ -17,7 +17,7 @@ import { ProjectInfoTab } from '@features/project-info';
 import { computeProjectWbsHealth, computeCompositeHealth, milestoneLabel, liveBugs } from '@shared/wbsMetrics.js';
 import { computeReleaseMetrics } from '@shared/releaseMetrics.js';
 import { filterBugs } from '@shared/filters.js';
-import { isActiveBug, isActiveStatus, isClosedStatus, formatVersion, isCmsProject, cmsKindLabel, PROJECT_TYPES, projectTypeLabel } from '@/constants.js';
+import { isActiveBug, isActiveStatus, isClosedStatus, formatVersion, isCmsProject, hasCms, cmsKindLabel, PROJECT_TYPES, projectTypeLabel } from '@/constants.js';
 import { CmsOverview, CmsTasksTab, CmsJourneyTab, useCmsData } from '@features/cms';
 import { IconPackage, IconBug, IconTree, IconFolder, IconGlobe, IconSmartphone, IconLayers, IconSearch } from '@/icons.jsx';
 import { WbsPage } from '@features/wbs';
@@ -434,8 +434,10 @@ export function ProjectHub({
   const project = selId ? projectsById[selId] : null;
   // manager rights on the open project: Admin, the team's Team Lead, or its Project Manager
   const managesThis = !!project && canManage && managesProject(user, project);
+  // isCms: CMS only (no WBS, no builds). withCms: has a CMS part, alone or next to Web / Mobile
   const isCms = isCmsProject(project);
-  const cms = useCmsData(isCms ? selId : null);
+  const withCms = !!project && hasCms(project);
+  const cms = useCmsData(withCms ? selId : null);
 
   useEffect(() => {
     if (!selId || isCms) { setWbs({ items: [], targets: [], loading: false, error: null }); return; }
@@ -574,8 +576,12 @@ export function ProjectHub({
   const openCmsTasks = cms.tasks.filter((t) => t.status !== 'done').length;
   // CMS work is assigned to the project's members, or its team when it has none
   const memberIds = new Set(members.map((mm) => mm.userId));
+  // on a shared project the CMS team works on the CMS part alongside the members
+  const cmsTeamId = withCms && !isCms ? project.cmsTeamId : null;
   const assignees = profiles
-    .filter((p) => (memberIds.size ? memberIds.has(p.id) : p.teamId && p.teamId === project.teamId))
+    .filter((p) => (memberIds.size
+      ? memberIds.has(p.id) || (!!cmsTeamId && p.teamId === cmsTeamId)
+      : !!p.teamId && (p.teamId === project.teamId || p.teamId === cmsTeamId)))
     .sort((a, b) => (a.name || '').localeCompare(b.name || ''));
   const canEditCms = user.role !== 'Manager';
 
@@ -588,6 +594,10 @@ export function ProjectHub({
     ['overview', 'Overview'],
     ['info', 'Project info'],
     ['plan', 'Plan (WBS)'],
+    ...(withCms ? [
+      ['tasks', `CMS tasks${openCmsTasks ? ` (${openCmsTasks})` : ''}`],
+      ['journey', 'CMS journey'],
+    ] : []),
     ['builds', 'Builds'],
     ['time', 'Time'],
     ['team', `Team${members.length ? ` (${members.length})` : ''}`],
@@ -602,7 +612,10 @@ export function ProjectHub({
         icon={<IconPackage size={18} />}
         title={<span style={{ display: 'inline-flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
           {project.name}
-          {isCms ? <Pill label={`CMS · ${cmsKindLabel(project.cmsKind)}`} tone="info" /> : project.type && <ProjectTypeTag type={project.type} />}
+          {isCms ? <Pill label={`CMS · ${cmsKindLabel(project.cmsKind)}`} tone="info" /> : <>
+            {project.type && <ProjectTypeTag type={project.type} />}
+            {withCms && <Pill label={`CMS · ${cmsKindLabel(project.cmsKind)}`} tone="info" />}
+          </>}
         </span>}
         subtitle={isCms ? 'Website work, tracked as tasks and a development journey (no WBS)' : <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
           {relLoading ? <Skeleton width={96} height={12} /> : relFailed ? <span style={{ color: 'var(--color-text-tertiary)' }}>Health unavailable</span> : <><HealthDot tone={health.tone} />{health.label}</>}
@@ -624,13 +637,13 @@ export function ProjectHub({
       {isCms && tab === 'overview' && (
         <CmsOverview project={project} tasks={cms.tasks} stages={cms.stages} loading={cms.loading} missing={cms.missing} profilesById={profilesById} onTab={setTab} />
       )}
-      {isCms && tab === 'tasks' && (
+      {withCms && tab === 'tasks' && (
         <CmsTasksTab
           project={project} user={user} tasks={cms.tasks} missing={cms.missing} assignees={assignees} profilesById={profilesById}
           canEdit={canEditCms} canManage={managesThis} onReload={cms.reload} showToast={showToast}
         />
       )}
-      {isCms && tab === 'journey' && (
+      {withCms && tab === 'journey' && (
         <CmsJourneyTab
           project={project} stages={cms.stages} missing={cms.missing} assignees={assignees} profilesById={profilesById}
           canEdit={canEditCms} onReload={cms.reload} showToast={showToast}

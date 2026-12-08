@@ -18,6 +18,7 @@ import {
   RELEASE_TYPE_ORDER,
   PROJECT_TYPES,
   projectTypeLabel,
+  projectInTeam,
   RELEASE_PLATFORMS,
   platformsForProjectType,
   RELEASE_TYPES_BY_PLATFORM,
@@ -386,8 +387,9 @@ export default function ReleaseTracker() {
     // Fallback: a non-admin with no active project memberships (feature not set
     // up / backfill missed them) falls back to team scoping so they are never
     // locked out of their own team's data.
-    if (myProjectIds.size === 0) return projects.filter((p) => p.teamId === myTeamId);
-    return projects.filter((p) => myProjectIds.has(p.id));
+    // a shared project counts for the team doing its CMS part too
+    if (myProjectIds.size === 0) return projects.filter((p) => projectInTeam(p, myTeamId));
+    return projects.filter((p) => myProjectIds.has(p.id) || projectInTeam(p, myTeamId));
   }, [projects, adminScope, myProjectIds, myTeamId]);
   // the header timer's project list: the person's assigned projects first
   const timerProjects = useMemo(() => {
@@ -396,7 +398,7 @@ export default function ReleaseTracker() {
     const rest = scopedProjects.filter((p) => !myProjectIds.has(p.id)).sort(byName);
     return [...mine, ...rest];
   }, [scopedProjects, myProjectIds]);
-  // CMS projects have no WBS (they use CMS tasks + journey in Project Hub)
+  // CMS-only projects have no WBS (they use CMS tasks + journey in Project Hub)
   const wbsProjects = useMemo(() => scopedProjects.filter((p) => p.type !== 'cms'), [scopedProjects]);
   const scopedProjectIds = useMemo(
     () => new Set(scopedProjects.map((p) => p.id)),
@@ -1418,7 +1420,7 @@ export default function ReleaseTracker() {
   const reportProjects = isExecutive
     ? projects
     : isLead && myTeamId
-      ? projects.filter((p) => p.teamId === myTeamId)
+      ? projects.filter((p) => projectInTeam(p, myTeamId))
       : scopedProjects;
   const reportProjectIds = new Set(reportProjects.map((p) => p.id));
   const reportReleases = releases.filter((r) => reportProjectIds.has(r.projectId));

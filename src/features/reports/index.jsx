@@ -15,7 +15,7 @@ import { computeReleaseMetrics } from '@shared/releaseMetrics.js';
 import { computeProjectWbsHealth, computeCompositeHealth, milestoneLabel, liveBugs } from '@shared/wbsMetrics.js';
 import {
   STATUSES, BUG_STATUSES, SEVERITIES, BUG_RESOLUTIONS, WBS_STATUSES,
-  isActiveBug, isActiveStatus, isClosedStatus, bugSlaLevel, slaLevel, projectTypeLabel, formatVersion,
+  isActiveBug, isActiveStatus, isClosedStatus, bugSlaLevel, slaLevel, projectTypeLabel, projectPartsLabel, formatVersion,
   STATUS_ORDER, wbsTrackLabel,
 } from '@/constants.js';
 import { IconChart } from '@/icons.jsx';
@@ -445,7 +445,7 @@ export const REPORTS = [
           const active = !m.expiresAt || new Date(m.expiresAt).getTime() > ctx.now;
           const cat = m.accessType === 'support' ? 'Support project' : p.teamId && p.teamId === q.teamId ? 'Team project' : 'Other assigned project';
           if (active) { if (cat === 'Support project') support++; else if (cat === 'Team project') team++; else other++; }
-          rows.push({ qa: q.name, email: q.email, home: ctx.teamName(q.teamId), project: p.name, owner: ctx.teamName(p.teamId), cat, access: m.accessType === 'support' ? 'Support' : 'Team (home)', role: m.projectRole || '', platform: projectTypeLabel(p.type), wbs: yn(p.wbsEnabled), on: d(m.createdAt), exp: d(m.expiresAt), status: active ? 'Active' : 'Expired' });
+          rows.push({ qa: q.name, email: q.email, home: ctx.teamName(q.teamId), project: p.name, owner: ctx.teamName(p.teamId), cat, access: m.accessType === 'support' ? 'Support' : 'Team (home)', role: m.projectRole || '', platform: projectPartsLabel(p), wbs: yn(p.wbsEnabled), on: d(m.createdAt), exp: d(m.expiresAt), status: active ? 'Active' : 'Expired' });
         });
         summary.push({ qa: q.name, email: q.email, home: ctx.teamName(q.teamId), total: team + support + other, team, support, other });
       });
@@ -555,7 +555,7 @@ export const REPORTS = [
         const pass = m.decided ? m.passRate : null;
         const h = computeCompositeHealth({ wbsPct: wh.hasWbs ? wh.pct : null, openBugs: open.length, critical, passRate: pass, milestoneRisk: wh.milestoneRisk });
         const active = rel.filter((r) => !isClosedStatus(r.status)).sort((a, b) => (b.date || '').localeCompare(a.date || ''))[0];
-        return { project: p.name, team: ctx.teamName(p.teamId), platform: projectTypeLabel(p.type), builds: rel.length, active: active ? `${formatVersion(active.version)} · ${relStatus(active.status)}` : '', approved: m.approved, sentBack: m.rejected, pass: pass == null ? '' : `${pass}%`, cycle: rel1(m.cycleDays), open: open.length, critical, prod: m.prodBugs, wbs: wh.hasWbs ? `${wh.pct}%` : '', wbsDone: wh.hasWbs ? `${wh.completed}/${wh.total}` : '', blocked: wh.hasWbs ? wh.blocked : '', milestone: milestoneLabel(wh.milestoneRisk).label, health: h.label };
+        return { project: p.name, team: ctx.teamName(p.teamId), platform: projectPartsLabel(p), builds: rel.length, active: active ? `${formatVersion(active.version)} · ${relStatus(active.status)}` : '', approved: m.approved, sentBack: m.rejected, pass: pass == null ? '' : `${pass}%`, cycle: rel1(m.cycleDays), open: open.length, critical, prod: m.prodBugs, wbs: wh.hasWbs ? `${wh.pct}%` : '', wbsDone: wh.hasWbs ? `${wh.completed}/${wh.total}` : '', blocked: wh.hasWbs ? wh.blocked : '', milestone: milestoneLabel(wh.milestoneRisk).label, health: h.label };
       }).sort((a, b) => b.open - a.open);
       return {
         title: 'Project health report', source: 'releases + bugs + wbs_items + wbs_platform_targets', scope: 'Every project in scope.',

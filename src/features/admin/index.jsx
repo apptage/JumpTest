@@ -1,7 +1,7 @@
 /* Admin feature — Users / Teams / Projects management (+ project members,
    client links). Moved verbatim out of ReleaseTracker.jsx (Phase 0). */
 import { useState, useEffect, useMemo } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import * as api from '@/api.js';
 import { useMetricsData } from '@shared/useMetricsData.js';
 import { card, inputStyle, labelStyle, ghostButton, primaryButton, Avatar, ModalShell, confirmAction } from '@/ui.jsx';
@@ -11,7 +11,6 @@ import { computeProjectSummaries, computeUserSummaries, projectSummaryFromCounts
 import { computeProjectWbsHealth, liveBugs } from '@shared/wbsMetrics.js';
 import {
   ALLOWED_EMAIL_DOMAIN,
-  PROJECT_TYPES,
   ROLES,
   STATUSES,
   TEAM_ASSIGNABLE_ROLES,
@@ -20,7 +19,8 @@ import {
   emailDomainOk,
   CMS_KINDS,
   CMS_KIND_ORDER,
-  cmsKindLabel, tint } from '@/constants.js';
+  cmsKindLabel, tint,
+  PROJECT_PARTS, PROJECT_PART_LABELS, projectParts, partsLabel, typeFromParts, hasCms, hasWbs, isCmsProject, projectInTeam } from '@/constants.js';
 import { managesProject, PM_ROLE, canMoveProjectTeam, canDeleteProjects, canEditUserDetails } from '@shared/permissions.js';
 import { IconGlobe, IconPlus, IconSmartphone, IconLayers, IconSearch } from '@/icons.jsx';
 
@@ -35,6 +35,38 @@ function CmsKindSelect({ value, onChange }) {
       ))}
     </select>
   );
+}
+
+/* Which parts a project has: Web, Mobile and/or CMS (at least one). */
+function PartsPicker({ value, onChange, idPrefix = 'parts' }) {
+  const toggle = (k) => {
+    const next = value.includes(k) ? value.filter((x) => x !== k) : [...value, k];
+    if (next.length) onChange(PROJECT_PARTS.filter((x) => next.includes(x)));
+  };
+  return (
+    <div role="group" aria-label="Project parts" style={{ display: 'flex', gap: 8, flexWrap: 'wrap', minHeight: 40, alignItems: 'center' }}>
+      {PROJECT_PARTS.map((k) => (
+        <label key={k} htmlFor={`${idPrefix}-${k}`} style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13, cursor: 'pointer', padding: '6px 10px', borderRadius: 8, border: '1px solid var(--color-border-primary)', background: value.includes(k) ? 'var(--accent-soft)' : 'transparent' }}>
+          <input id={`${idPrefix}-${k}`} type="checkbox" checked={value.includes(k)} onChange={() => toggle(k)} />
+          {PROJECT_PART_LABELS[k]}
+        </label>
+      ))}
+    </div>
+  );
+}
+/* the team that usually does CMS work: a team named "CMS", else none */
+const defaultCmsTeam = (teams) => (teams || []).find((t) => /\bcms\b/i.test(t.name || ''))?.id || '';
+/* what to save for a project's parts */
+function partsPatch(parts, cmsKind, cmsTeam) {
+  const withCms = parts.includes('cms');
+  return {
+    components: parts,
+    type: typeFromParts(parts),
+    platform: partsLabel(parts),
+    ...(withCms ? { cms_kind: cmsKind || 'website' } : {}),
+    // a CMS-only project's own team does its CMS work; on a shared project the CMS team is chosen
+    ...(withCms && parts.length > 1 ? { cms_team_id: cmsTeam || null } : {}),
+  };
 }
 
 function AdminPanel({
@@ -64,7 +96,7 @@ function AdminPanel({
 
   const visibleProjects = isAdmin
     ? projects
-    : projects.filter((p) => p.teamId === myTeamId);
+    : projects.filter((p) => projectInTeam(p, myTeamId));
   const visibleProfiles = isAdmin
     ? profiles
     : profiles.filter((p) => p.teamId === myTeamId);
@@ -803,13 +835,15 @@ export function ProjectsTab({
   const anyTeam = isAdmin || canMoveProjectTeam(user);
   // the header's "New project" opens the form
   useEffect(() => { if (createSignal && canCreate) setCreating(true); }, [createSignal, canCreate]);
-  const [form, setForm] = useState({
+  const blankForm = () => ({
     name: '',
-    type: 'mobile',
+    parts: ['mobile'],
     cmsKind: 'website',
+    cmsTeam: defaultCmsTeam(teams),
     team: anyTeam ? teams[0]?.id || '' : myTeamId || '',
     brand: '',
   });
+  const [form, setForm] = useState(blankForm);
   const set = (k, v) => setForm((f) => ({ ...f, [k]: v }));
   const needsTeam = anyTeam && teams.length > 0;
   const invalid = !form.name.trim() || (needsTeam && !form.team);
@@ -825,8 +859,8 @@ export function ProjectsTab({
   const term = f.q.trim().toLowerCase();
   const metaFiltered = useMemo(() => projects
     .filter((p) => !term || p.name.toLowerCase().includes(term) || teamName(p.teamId).toLowerCase().includes(term))
-    .filter((p) => f.type === 'all' || p.type === f.type)
-    .filter((p) => f.team === 'all' || (f.team === 'none' ? !p.teamId : p.teamId === f.team))
+    .filter((p) => partFilterMatch(p, f.type))
+    .filter((p) => f.team === 'all' || (f.team === 'none' ? !p.teamId : projectInTeam(p, f.team)))
     .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' })),
   // eslint-disable-next-line react-hooks/exhaustive-deps
   [projects, term, f.type, f.team, teamsById]);
@@ -924,7 +958,7 @@ export function ProjectsTab({
     Object.keys(itemsBy).forEach((pid) => { out[pid] = computeProjectWbsHealth(itemsBy[pid], targetsBy[pid] || [], now, bugsBy[pid]); });
     return out;
   }, [wbsQ.data, targetsQ.data, live.bugs, live.releases]);
-  const cmsIds = pageRows.filter((r) => r.p.type === 'cms').map((r) => r.p.id).sort();
+  const cmsIds = pageRows.filter((r) => hasCms(r.p)).map((r) => r.p.id).sort();
   const cmsQ = useQuery({
     queryKey: ['cmsTaskCounts', cmsIds.join(',')],
     queryFn: () => api.fetchCmsTaskCounts(cmsIds),
@@ -940,7 +974,7 @@ export function ProjectsTab({
     enabled: !releases,
   });
   const totalBuilds = releases ? releases.length : buildsQ.data ?? '…';
-  const typeCount = (t) => projects.filter((p) => p.type === t).length;
+  const typeCount = (t) => projects.filter((p) => partFilterMatch(p, t)).length;
   const teamIds = [...new Set(projects.map((p) => p.teamId || 'none'))];
   const showTeam = anyTeam || teamIds.length > 1;
   const filtered = f.q.trim() || f.type !== 'all' || f.team !== 'all' || f.status !== 'all';
@@ -955,13 +989,11 @@ export function ProjectsTab({
     if (invalid) return;
     onCreateProject({
       name: form.name.trim(),
-      type: form.type,
-      platform: projectTypeLabel(form.type),
+      ...partsPatch(form.parts, form.cmsKind, form.cmsTeam),
       team_id: anyTeam ? form.team || null : myTeamId || null,
       brand_id: form.brand || null,
-      ...(form.type === 'cms' ? { cms_kind: form.cmsKind || 'website' } : {}),
     });
-    setForm({ name: '', type: 'mobile', cmsKind: 'website', team: anyTeam ? teams[0]?.id || '' : myTeamId || '', brand: '' });
+    setForm(blankForm());
     setCreating(false);
   }
 
@@ -970,10 +1002,10 @@ export function ProjectsTab({
       {/* KPI header — house hierarchy */}
       <div className="stat-row" style={{ marginBottom: 16 }}>
         <StatSmall label="Projects" value={projects.length} />
-        <StatSmall label="Mobile" value={typeCount('mobile')} />
-        <StatSmall label="Web" value={typeCount('web')} />
-        <StatSmall label="Both" value={typeCount('both')} />
-        <StatSmall label="CMS" value={typeCount('cms')} />
+        <StatSmall label="With Mobile" value={typeCount('mobile')} />
+        <StatSmall label="With Web" value={typeCount('web')} />
+        <StatSmall label="With CMS" value={typeCount('cms')} />
+        <StatSmall label="App + CMS" value={typeCount('shared')} />
         <StatSmall label="Releases" value={totalBuilds} />
       </div>
 
@@ -1013,9 +1045,8 @@ export function ProjectsTab({
             {teams.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
           </select>
         )}
-        <select style={fSel} aria-label="Project type" value={f.type} onChange={(e) => setF('type', e.target.value)}>
-          <option value="all">All types</option>
-          {PROJECT_TYPES.map((t) => <option key={t} value={t}>{projectTypeLabel(t)} ({typeCount(t)})</option>)}
+        <select style={fSel} aria-label="Project parts" value={PART_FILTERS.some(([k]) => k === f.type) ? f.type : 'all'} onChange={(e) => setF('type', e.target.value)}>
+          {PART_FILTERS.map(([k, label]) => <option key={k} value={k}>{k === 'all' ? label : `${label} (${typeCount(k)})`}</option>)}
         </select>
         <select style={fSel} aria-label="Status" value={f.status} onChange={(e) => setF('status', e.target.value)}>
           {PROJECT_STATUS_FILTERS.map(([k, label]) => {
@@ -1048,16 +1079,23 @@ export function ProjectsTab({
               onKeyDown={(e) => e.key === 'Enter' && create()}
             />
           </div>
-          <div style={{ flex: '1 1 150px' }}>
-            <label style={labelStyle}>Type</label>
-            <select style={inputStyle} value={form.type} onChange={(e) => set('type', e.target.value)}>
-              {PROJECT_TYPES.map((t) => <option key={t} value={t}>{projectTypeLabel(t)}</option>)}
-            </select>
+          <div style={{ flex: '1 1 250px' }}>
+            <label style={labelStyle}>Parts</label>
+            <PartsPicker idPrefix="new-parts" value={form.parts} onChange={(v) => set('parts', v)} />
           </div>
-          {form.type === 'cms' && (
+          {form.parts.includes('cms') && (
             <div style={{ flex: '1 1 190px' }}>
               <label style={labelStyle}>CMS project type</label>
               <CmsKindSelect value={form.cmsKind} onChange={(v) => set('cmsKind', v)} />
+            </div>
+          )}
+          {form.parts.includes('cms') && form.parts.length > 1 && (
+            <div style={{ flex: '1 1 150px' }}>
+              <label style={labelStyle}>CMS done by</label>
+              <select style={inputStyle} value={form.cmsTeam} onChange={(e) => set('cmsTeam', e.target.value)}>
+                <option value="">No team</option>
+                {teams.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+              </select>
             </div>
           )}
           {anyTeam && (
@@ -1110,7 +1148,8 @@ export function ProjectsTab({
                 completion={wbsHealth[p.id]?.completion}
                 wbs={wbsHealth[p.id] || null}
                 wbsLoading={wbsQ.isPending}
-                cmsCounts={p.type === 'cms' ? (cmsQ.isError ? null : cmsQ.data ? cmsQ.data[p.id] || { open: 0, done: 0, total: 0 } : undefined) : undefined}
+                allProjects={projects}
+                cmsCounts={hasCms(p) ? (cmsQ.isError ? null : cmsQ.data ? cmsQ.data[p.id] || { open: 0, done: 0, total: 0 } : undefined) : undefined}
                 items={checklistItems.filter((c) => c.projectId === p.id)}
                 profiles={profiles}
                 members={projectMembers.filter((m) => m.projectId === p.id)}
@@ -1346,6 +1385,7 @@ function ProjectRow({
   wbs = null,
   wbsLoading = false,
   cmsCounts,
+  allProjects = [],
   onOpen = null,
   items,
   profiles,
@@ -1367,12 +1407,14 @@ function ProjectRow({
     ? { label: 'Work ongoing', tone: 'info' }
     : s.status || EMPTY_SUMMARY.status;
   const isWeb = project.type === 'web';
-  const isCms = project.type === 'cms';
+  const isCms = isCmsProject(project);          // CMS only
+  const sharedCms = !isCms && hasCms(project);  // an app with a CMS part too
   const pill = isCms ? (cmsCounts !== undefined ? cmsStatus(cmsCounts) : null) : summaryLoading ? null : status;
 
   // one line of labels; whatever doesn't fit is counted in "+N"
   const tags = [
     { label: teamName || 'No team', tone: teamName ? 'info' : 'neutral' },
+    sharedCms && { label: `CMS: ${teams.find((t) => t.id === project.cmsTeamId)?.name || 'no team'}`, tone: 'info' },
     projectBrand && { label: projectBrand.name, tone: 'neutral' },
     project.ongoingSupport && { label: 'Ongoing support', tone: 'info' },
     { label: `${items.length} checklist item${items.length === 1 ? '' : 's'}`, tone: 'neutral' },
@@ -1402,7 +1444,7 @@ function ProjectRow({
           </span>
           <div style={{ flex: 1, minWidth: 0 }}>
             <div title={project.name} style={{ fontSize: 14, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{project.name}</div>
-            <div style={{ fontSize: 12, color: 'var(--color-text-secondary)', marginTop: 2, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{isCms ? `CMS · ${cmsKindLabel(project.cmsKind)}` : projectTypeLabel(project.type)}</div>
+            <div style={{ fontSize: 12, color: 'var(--color-text-secondary)', marginTop: 2, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{isCms ? `CMS · ${cmsKindLabel(project.cmsKind)}` : sharedCms ? `${partsLabel(projectParts(project))} · ${cmsKindLabel(project.cmsKind)}` : projectTypeLabel(project.type)}</div>
           </div>
           <span style={{ flexShrink: 0, minWidth: 0, maxWidth: 120, overflow: 'hidden' }}>{pill && <Pill label={pill.label} tone={pill.tone} />}</span>
         </div>
@@ -1436,7 +1478,7 @@ function ProjectRow({
       </div>
 
       {modal === 'edit' && canManage && (
-        <EditProjectModal project={project} canMoveTeam={canMoveTeam} teams={teams} brands={brands} isSubmitting={isSubmitting} onUpdate={onUpdate} onClose={() => setModal(null)} />
+        <EditProjectModal project={project} isAdmin={isAdmin} allProjects={allProjects} canMoveTeam={canMoveTeam} teams={teams} brands={brands} isSubmitting={isSubmitting} onUpdate={onUpdate} onClose={() => setModal(null)} />
       )}
       {modal === 'manage' && canManage && (
         <ManageProjectModal
@@ -1459,12 +1501,104 @@ function ProjectRow({
   );
 }
 
-/* Edit a project's name, type, team and brand. */
-function EditProjectModal({ project, canMoveTeam, teams, brands, isSubmitting, onUpdate, onClose }) {
+/* Project list filter by parts. 'both' (older saved filters) = Web & Mobile. */
+const PART_FILTERS = [
+  ['all', 'All parts'],
+  ['mobile', 'With Mobile'],
+  ['web', 'With Web'],
+  ['cms', 'With CMS'],
+  ['shared', 'App + CMS'],
+  ['cms_only', 'CMS only'],
+];
+function partFilterMatch(p, key) {
+  if (!key || key === 'all') return true;
+  const parts = projectParts(p);
+  if (key === 'shared') return parts.includes('cms') && parts.length > 1;
+  if (key === 'cms_only') return parts.length === 1 && parts[0] === 'cms';
+  if (key === 'both') return parts.includes('web') && parts.includes('mobile');
+  return parts.includes(key);
+}
+
+const MERGE_ROWS = [
+  ['cms_tasks', 'CMS task'], ['cms_stages', 'CMS journey step'], ['time_logs', 'time entry'],
+  ['new_members', 'member'], ['resources', 'resource'], ['credentials', 'credential'],
+  ['client_links', 'client link'], ['checklist', 'checklist item'],
+];
+/* Admins: fold this CMS project into the app project it belongs to, so the
+   product is one project (merge_projects moves everything, then removes this one). */
+function MergeIntoSection({ project, allProjects, onDone }) {
+  const qc = useQueryClient();
+  const [into, setInto] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  // the likeliest match first: same first word ("VEVR - Landing Page" → "VEVR")
+  const word = (n) => (n || '').toLowerCase().replace(/[^a-z0-9 ]+/g, ' ').trim().split(/\s+/)[0] || '';
+  const key = (n) => (n || '').toLowerCase().replace(/[^a-z0-9]+/g, '');
+  const mine = word(project.name);
+  const options = useMemo(() => allProjects
+    .filter((p) => p.id !== project.id && !isCmsProject(p))
+    .map((p) => ({ p, match: word(p.name) === mine || key(project.name).includes(key(p.name)) || key(p.name).includes(key(project.name)) }))
+    .sort((a, b) => (b.match - a.match) || a.p.name.localeCompare(b.p.name)), [allProjects, project.id, project.name, mine]);
+  const target = allProjects.find((p) => p.id === into);
+  const previewQ = useQuery({
+    queryKey: ['mergePreview', project.id, into],
+    queryFn: () => api.previewProjectMerge(project.id, into),
+    enabled: !!into,
+    staleTime: 0,
+  });
+  const pv = previewQ.data;
+  const blocked = pv && (pv.stage_clash > 0 || pv.wbs_items > 0 || pv.releases > 0);
+  const moving = pv ? MERGE_ROWS.filter(([k]) => pv[k] > 0).map(([k, l]) => `${pv[k]} ${l}${pv[k] === 1 ? '' : 's'}`) : [];
+
+  async function merge() {
+    if (!target || !pv || blocked) return;
+    if (!await confirmAction(`Merge “${project.name}” into “${target.name}”? ${moving.length ? `${moving.join(', ')} move across, and ` : ''}“${target.name}” gets the CMS part. “${project.name}” is then removed. This can’t be undone.`)) return;
+    setBusy(true); setErr('');
+    try {
+      await api.mergeProjects(project.id, into);
+      qc.invalidateQueries();
+      onDone();
+    } catch (e) {
+      setErr(e?.message || 'Merge failed');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div style={{ borderTop: '1px solid var(--color-border-primary)', paddingTop: 16 }}>
+      <div style={{ fontSize: 13, fontWeight: 600 }}>Merge into the app project</div>
+      <div style={{ fontSize: 12, color: 'var(--color-text-tertiary)', margin: '4px 0 8px' }}>
+        If this CMS work belongs to a product that already has a project, merge it there: one project, with the CMS team working on its CMS part.
+      </div>
+      <select aria-label="Merge into" style={inputStyle} value={into} onChange={(e) => setInto(e.target.value)}>
+        <option value="">Choose the project…</option>
+        {options.map(({ p, match }) => <option key={p.id} value={p.id}>{match ? '★ ' : ''}{p.name} ({partsLabel(projectParts(p))})</option>)}
+      </select>
+      {into && (
+        <div style={{ fontSize: 12, marginTop: 8, color: 'var(--color-text-secondary)' }}>
+          {previewQ.isPending ? 'Checking what moves…'
+            : previewQ.isError ? <span style={{ color: 'var(--c-red)' }}>{previewQ.error?.message || 'Couldn’t check this merge'}</span>
+            : pv.stage_clash > 0 ? <span style={{ color: 'var(--c-red)' }}>Both projects have CMS journey steps. Finish or clear one journey first.</span>
+            : blocked ? <span style={{ color: 'var(--c-red)' }}>This project has WBS tasks or builds, so it can’t be merged.</span>
+            : <>Moves {moving.length ? moving.join(', ') : 'nothing but the CMS part'}. {pv.members - pv.new_members > 0 ? `${pv.members - pv.new_members} member${pv.members - pv.new_members === 1 ? ' is' : 's are'} already on ${target?.name}. ` : ''}</>}
+        </div>
+      )}
+      {err && <div role="alert" style={{ fontSize: 12, color: 'var(--c-red)', marginTop: 8 }}>{err}</div>}
+      <div style={{ marginTop: 8 }}>
+        <button style={ghostButton} disabled={!pv || blocked || busy} onClick={merge}>{busy ? 'Merging…' : 'Merge'}</button>
+      </div>
+    </div>
+  );
+}
+
+/* Edit a project's name, parts, team and brand. */
+function EditProjectModal({ project, isAdmin = false, allProjects = [], canMoveTeam, teams, brands, isSubmitting, onUpdate, onClose }) {
   const [edit, setEdit] = useState({
     name: project.name,
-    type: project.type,
+    parts: projectParts(project),
     cmsKind: project.cmsKind || 'website',
+    cmsTeam: project.cmsTeamId || defaultCmsTeam(teams),
     team: project.teamId || '',
     brand: project.brandId || '',
     startDate: project.startDate || '',
@@ -1475,10 +1609,13 @@ function EditProjectModal({ project, canMoveTeam, teams, brands, isSubmitting, o
   const invalid = !edit.name.trim() || datesBad || isSubmitting;
   async function save() {
     if (invalid) return;
-    const patch = { name: edit.name.trim(), type: edit.type, platform: projectTypeLabel(edit.type) };
-    if (edit.type === 'cms') patch.cms_kind = edit.cmsKind || 'website';
-    if (edit.type === 'cms' && project.type !== 'cms' && project.wbsEnabled &&
-      !await confirmAction('CMS projects have no WBS. This project’s WBS will be hidden (its items are kept). Continue?')) return;
+    const patch = { name: edit.name.trim(), ...partsPatch(edit.parts, edit.cmsKind, edit.cmsTeam) };
+    const before = projectParts(project);
+    const cmsOnly = edit.parts.length === 1 && edit.parts[0] === 'cms';
+    if (cmsOnly && hasWbs(project) && project.wbsEnabled &&
+      !await confirmAction('With only the CMS part, this project has no WBS. Its WBS will be hidden (its items are kept). Continue?')) return;
+    if (before.includes('cms') && !edit.parts.includes('cms') &&
+      !await confirmAction('Without the CMS part, this project’s CMS tasks and journey are hidden (they are kept). Continue?')) return;
     if (canMoveTeam) patch.team_id = edit.team || null;
     if (brands.length) patch.brand_id = edit.brand || null;
     // only sent when changed, so saving other details never depends on the dates migration
@@ -1506,15 +1643,27 @@ function EditProjectModal({ project, canMoveTeam, teams, brands, isSubmitting, o
           <input id="edit-project-name" style={inputStyle} autoFocus value={edit.name} onChange={(e) => set('name', e.target.value)} onKeyDown={(e) => e.key === 'Enter' && save()} />
         </div>
         <div>
-          <label style={labelStyle} htmlFor="edit-project-type">Type</label>
-          <select id="edit-project-type" style={inputStyle} value={edit.type} onChange={(e) => set('type', e.target.value)}>
-            {PROJECT_TYPES.map((t) => <option key={t} value={t}>{projectTypeLabel(t)}</option>)}
-          </select>
+          <label style={labelStyle}>Parts</label>
+          <PartsPicker idPrefix="edit-parts" value={edit.parts} onChange={(v) => set('parts', v)} />
+          <div style={{ fontSize: 12, color: 'var(--color-text-tertiary)', marginTop: 4 }}>
+            Web and Mobile are planned in the WBS by the project’s team. CMS is tracked as CMS tasks.
+          </div>
         </div>
-        {edit.type === 'cms' && (
-          <div>
-            <label style={labelStyle}>CMS project type</label>
-            <CmsKindSelect value={edit.cmsKind} onChange={(v) => set('cmsKind', v)} />
+        {edit.parts.includes('cms') && (
+          <div style={{ display: 'grid', gridTemplateColumns: edit.parts.length > 1 ? '1fr 1fr' : '1fr', gap: 12 }}>
+            <div>
+              <label style={labelStyle}>CMS project type</label>
+              <CmsKindSelect value={edit.cmsKind} onChange={(v) => set('cmsKind', v)} />
+            </div>
+            {edit.parts.length > 1 && (
+              <div>
+                <label style={labelStyle} htmlFor="edit-project-cms-team">CMS done by</label>
+                <select id="edit-project-cms-team" style={inputStyle} value={edit.cmsTeam} onChange={(e) => set('cmsTeam', e.target.value)}>
+                  <option value="">No team</option>
+                  {teams.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+                </select>
+              </div>
+            )}
           </div>
         )}
         {canMoveTeam && (
@@ -1545,6 +1694,9 @@ function EditProjectModal({ project, canMoveTeam, teams, brands, isSubmitting, o
             {datesBad ? 'Estimated completion can’t be before the start date.' : 'Shown on the project card. Left empty, the card uses the created date and the latest WBS completion milestone (marked *).'}
           </div>
         </div>
+        {isAdmin && isCmsProject(project) && (
+          <MergeIntoSection project={project} allProjects={allProjects} onDone={onClose} />
+        )}
       </div>
     </ModalShell>
   );
