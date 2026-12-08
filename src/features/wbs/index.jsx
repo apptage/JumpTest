@@ -637,7 +637,6 @@ function WbsShareModal({ project, onClose, showToast }) {
 }
 
 /* One editable item row (inline edit form when opened). */
-const QA_COL_WIDTH = 122;
 const fmtQaDate = (iso) => new Date(iso).toLocaleDateString(undefined, { day: '2-digit', month: 'short', year: 'numeric' });
 
 /* The story point's QA status; hover for how it got there. SQA can approve an item
@@ -738,9 +737,9 @@ function WbsItemRow({ item, qa, role, canManage, canEdit, profiles, bugs = [], m
       onMouseLeave={() => setHover(false)}
       style={{ position: 'relative', padding: '8px 12px', borderTop: '1px solid var(--color-border-primary)', background: hover ? 'var(--color-background-secondary)' : 'transparent', transition: 'background 0.12s' }}
     >
-      {/* compact primary row (~34px) */}
-      <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-        <span style={{ fontSize: 13, fontWeight: 500, flex: 1, minWidth: 0, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+      {/* line 1: the full story point (wraps, never cut off) */}
+      <div style={{ display: 'flex', alignItems: 'flex-start', gap: 12 }}>
+        <span style={{ fontSize: 13, fontWeight: 500, lineHeight: 1.45, flex: 1, minWidth: 0, overflowWrap: 'anywhere' }}>
           {item.title}
           {item.type === 'milestone' && <span style={{ marginLeft: 8, fontSize: 12, color: 'var(--color-text-tertiary)' }}>◆</span>}
           {item.devComments && <span title={item.devComments} style={{ marginLeft: 8, fontSize: 12, color: 'var(--color-text-tertiary)' }}>✎</span>}
@@ -758,8 +757,10 @@ function WbsItemRow({ item, qa, role, canManage, canEdit, profiles, bugs = [], m
             <StartWorkButton compact projectId={item.projectId} work={{ type: 'wbs', itemId: item.id, title: item.title || 'Task' }} />
           </span>
         )}
-        <span style={{ flex: '0 0 auto' }}><PriorityTag value={item.priority} /></span>
-        <div style={{ flex: '0 0 auto', width: 124 }}>
+      </div>
+      {/* line 2: priority, status and QA */}
+      <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 6, flexWrap: 'wrap' }}>
+        <div style={{ flex: '0 0 auto', width: 132 }}>
           {statusOptions.length === 0 ? (
             <WbsBadge status={item.status} />
           ) : (
@@ -773,11 +774,12 @@ function WbsItemRow({ item, qa, role, canManage, canEdit, profiles, bugs = [], m
             </select>
           )}
         </div>
-        <div style={{ flex: '0 0 auto', width: QA_COL_WIDTH, whiteSpace: 'nowrap' }}>
+        <div style={{ flex: '0 0 auto', whiteSpace: 'nowrap' }}>
           <WbsQaCell qa={qa} role={role} profiles={profiles} onApprove={() => onApproveQa([item.id])} />
         </div>
-        {/* actions: float over the row's right edge on hover, so the QA column stays visible at rest */}
-        <span style={{ position: 'absolute', right: 8, top: '50%', transform: 'translateY(-50%)', display: 'inline-flex', gap: 4, padding: '2px 4px', borderRadius: 8, background: 'var(--color-background-secondary)', opacity: actionsVisible ? 1 : 0, transition: 'opacity 0.12s', pointerEvents: actionsVisible ? 'auto' : 'none' }}>
+        <span style={{ flex: '0 0 auto', marginLeft: 'auto' }}><PriorityTag value={item.priority} /></span>
+        {/* actions: float over the row's bottom-right corner on hover (keeps title and ▶ clear) */}
+        <span style={{ position: 'absolute', right: 8, bottom: 6, display: 'inline-flex', gap: 4, padding: '2px 4px', borderRadius: 8, background: 'var(--color-background-secondary)', opacity: actionsVisible ? 1 : 0, transition: 'opacity 0.12s', pointerEvents: actionsVisible ? 'auto' : 'none' }}>
           {canEdit && <Ctl label="✎" title="Add / edit note" onClick={() => { setNote(item.devComments); setNoteOpen(true); }} />}
           {canManage && (
             <>
@@ -1015,16 +1017,11 @@ function ModuleCard({ group, timerTasks = [], canTime = null, qaByItem, role, ca
           )}
 
           {/* task rows (scroll within the card so grid cells stay balanced) */}
-          <div style={{ maxHeight: 420, overflowY: 'auto' }}>
+          <div style={{ maxHeight: 560, overflowY: 'auto' }}>
             {items.length === 0 ? (
               <div style={{ padding: '16px', fontSize: 13, color: 'var(--color-text-tertiary)', textAlign: 'center' }}>No tasks yet.</div>
             ) : (
               <>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '8px 12px', fontSize: 11, fontWeight: 600, letterSpacing: '0.04em', textTransform: 'uppercase', color: 'var(--color-text-tertiary)' }}>
-                <span style={{ flex: 1 }}>Story point</span>
-                <span style={{ width: 124 }}>Status</span>
-                <span style={{ width: QA_COL_WIDTH }}>QA status</span>
-              </div>
               {items.map((it) => (
                 <WbsItemRow
                   key={it.id}
@@ -1577,7 +1574,7 @@ export function WbsPage({ user, projects, profiles = [], showToast, releases: re
                   onDelete={() => deletePlatform(platform, platItems.length)}
                 />
                 {pOpen && (
-                  <div style={{ columnWidth: 400, columnGap: 16, marginTop: 12 }}>
+                  <div style={{ columnWidth: 460, columnGap: 16, marginTop: 12 }}>
                     {mods.map((g) => (
                       <div
                         key={g.key}

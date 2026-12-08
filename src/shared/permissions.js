@@ -25,11 +25,20 @@ export function canCreateProjects(user) {
   return user?.role === 'Admin' || user?.role === 'Team Lead' || user?.role === PM_ROLE;
 }
 
-/* Delete a project, or move it to another team. */
+/* Delete projects: the project's managers — Admin, Project Managers, and the
+   Team Lead of the project's team. Mirrors projects_delete
+   (202612120001_managers_delete_projects.sql). */
 export function canDeleteProjects(user) {
+  return isManagerRole(user?.role);
+}
+export function canDeleteProject(user, project) {
+  return managesProject(user, project);
+}
+
+/* Move a project to another team. */
+export function canMoveProjectTeam(user) {
   return user?.role === 'Admin' || user?.role === PM_ROLE;
 }
-export const canMoveProjectTeam = canDeleteProjects;
 
 /* Sees every project and the whole organisation's numbers (with a team filter). */
 export function hasOrgScope(user) {

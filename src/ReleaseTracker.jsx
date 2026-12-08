@@ -1269,17 +1269,22 @@ export default function ReleaseTracker() {
     return ok;
   }
   async function handleDeleteProject(id) {
+    const p = projects.find((x) => x.id === id);
     if (
-      !await confirmAction(
-        'Delete this project? Its checklist items will be removed; releases stay but lose their project link.'
-      )
+      !await confirmAction({
+        title: `Delete ${p?.name ? `"${p.name}"` : 'this project'}?`,
+        message: 'Its WBS plan, logged time, QA checklist, members, project info and CMS tasks are removed too. Its builds and bugs stay, without a project. This can\'t be undone.',
+        confirmLabel: 'Delete project',
+        danger: true,
+      })
     )
-      return;
+      return false;
     const ok = await run(() => api.deleteProject(id), 'Project deleted');
     if (ok) {
       refetchProjects();
       refetchChecklist();
     }
+    return ok;
   }
   async function handleAddChecklistItem(projectId, label, position) {
     const ok = await run(() =>

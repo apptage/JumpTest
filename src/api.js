@@ -915,8 +915,10 @@ export async function mergeProjects(fromId, intoId) {
 }
 
 export async function deleteProject(id) {
-  const { error } = await supabase.from('projects').delete().eq('id', id);
+  // a delete the rules refuse removes nothing without an error: say so
+  const { data, error } = await supabase.from('projects').delete().eq('id', id).select('id');
   if (error) throw error;
+  if (!data?.length) throw new Error("You can't delete this project. Only Admins, Project Managers and the project's Team Lead can.");
 }
 
 /* ------------------------------------------------------------------ */

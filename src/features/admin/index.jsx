@@ -21,7 +21,7 @@ import {
   CMS_KIND_ORDER,
   cmsKindLabel, tint,
   PROJECT_PARTS, PROJECT_PART_LABELS, projectParts, partsLabel, typeFromParts, hasCms, hasWbs, isCmsProject, projectInTeam, formatDuration } from '@/constants.js';
-import { managesProject, PM_ROLE, canMoveProjectTeam, canDeleteProjects, canEditUserDetails } from '@shared/permissions.js';
+import { managesProject, PM_ROLE, canMoveProjectTeam, canDeleteProjects, canDeleteProject, canEditUserDetails } from '@shared/permissions.js';
 import { IconGlobe, IconPlus, IconSmartphone, IconLayers, IconSearch } from '@/icons.jsx';
 
 /* the CMS kind picker shown next to Type when the project is a CMS project */
@@ -1138,7 +1138,7 @@ export function ProjectsTab({
                 project={p}
                 isAdmin={isAdmin}
                 canManage={canManage && (!user || managesProject(user, p))}
-                canDelete={canDelete}
+                canDelete={canDelete && (!user || canDeleteProject(user, p))}
                 canMoveTeam={anyTeam}
                 user={user}
                 teams={teams}

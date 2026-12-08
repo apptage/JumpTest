@@ -844,6 +844,23 @@ export function ProjectHub({
             onRemoveMember={onRemoveMember}
             onClose={() => setTab('overview')}
           />
+          {canDelete && onDeleteProject && (
+            <section aria-labelledby="delete-project-h" style={{ ...card, padding: 16, border: '1px solid color-mix(in srgb, var(--danger) 35%, transparent)', display: 'flex', alignItems: 'center', gap: 16, flexWrap: 'wrap' }}>
+              <div style={{ flex: '1 1 320px', minWidth: 0 }}>
+                <div id="delete-project-h" style={{ fontSize: 14, fontWeight: 600, color: 'var(--danger)' }}>Delete project</div>
+                <div style={{ fontSize: 13, color: 'var(--color-text-secondary)', marginTop: 4, lineHeight: 1.5 }}>
+                  Removes the WBS plan, logged time, QA checklist, members, project info and CMS tasks. Builds and bugs stay, without a project. This can't be undone.
+                </div>
+              </div>
+              <button
+                style={{ ...ghostButton, color: 'var(--danger)', borderColor: 'color-mix(in srgb, var(--danger) 45%, transparent)' }}
+                disabled={isSubmitting}
+                onClick={async () => { if (await onDeleteProject(project.id)) setSel(null); }}
+              >
+                Delete project…
+              </button>
+            </section>
+          )}
         </div>
       )}
     </div>
