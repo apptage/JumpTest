@@ -282,6 +282,7 @@ function TimeEntry({ log: l, open, onToggle, title, person, wbsItems, bugs, canR
 
 /* the details of one entry, in a side panel */
 function TimeEntryDetails({ log: l, ms, running, title, person, wbsItems, bugs = [], canRemove, onRemove, onClose }) {
+  const fromTimer = l.source === 'timer' && l.startedAt;
   // the WBS tasks or bugs this one log covers
   const covered = l.workType === 'bug'
     ? (l.bugIds || []).map((id) => bugs.find((b) => b.id === id)).filter(Boolean).map((b) => ({ id: b.id, title: b.title, sub: SEVERITIES[b.severity]?.label }))
