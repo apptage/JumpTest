@@ -17,7 +17,7 @@ import { ProjectInfoTab } from '@features/project-info';
 import { computeProjectWbsHealth, computeCompositeHealth, milestoneLabel, liveBugs } from '@shared/wbsMetrics.js';
 import { computeReleaseMetrics } from '@shared/releaseMetrics.js';
 import { filterBugs } from '@shared/filters.js';
-import { isActiveBug, isActiveStatus, isClosedStatus, formatVersion, isCmsProject, hasCms, cmsKindLabel, PROJECT_TYPES, projectTypeLabel, formatDuration, logDurationMs } from '@/constants.js';
+import { isActiveBug, isActiveStatus, isClosedStatus, formatVersion, isCmsProject, hasCms, cmsKindLabel, PROJECT_TYPES, projectTypeLabel, formatDuration, logDurationMs, SEVERITIES } from '@/constants.js';
 import { CmsOverview, CmsTasksTab, CmsJourneyTab, useCmsData } from '@features/cms';
 import { IconPackage, IconBug, IconTree, IconFolder, IconGlobe, IconSmartphone, IconLayers, IconSearch } from '@/icons.jsx';
 import { WbsPage } from '@features/wbs';
@@ -243,7 +243,7 @@ const fmtClockMs = (ms) => {
 const hhmm = (iso, sec = false) => (iso ? new Date(iso).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit', ...(sec ? { second: '2-digit' } : {}) }) : '');
 const dayLabel = (d) => (d ? new Date(`${d}T00:00:00`).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' }) : '');
 
-function TimeEntry({ log: l, open, onToggle, title, person, wbsItems, canRemove, onRemove }) {
+function TimeEntry({ log: l, open, onToggle, title, person, wbsItems, bugs, canRemove, onRemove }) {
   const running = l.status === 'running' || l.status === 'paused';
   const ms = running ? api.elapsedMs(l) : logDurationMs(l);
   const fromTimer = l.source === 'timer' && l.startedAt;
@@ -274,21 +274,20 @@ function TimeEntry({ log: l, open, onToggle, title, person, wbsItems, canRemove,
         <span aria-hidden="true" style={{ fontSize: 16, lineHeight: 1, color: 'var(--color-text-tertiary)' }}>›</span>
       </button>
       {open && (
-        <TimeEntryDetails log={l} ms={ms} running={running} title={title} person={person} wbsItems={wbsItems} canRemove={canRemove} onRemove={onRemove} onClose={onToggle} />
+        <TimeEntryDetails log={l} ms={ms} running={running} title={title} person={person} wbsItems={wbsItems} bugs={bugs} canRemove={canRemove} onRemove={onRemove} onClose={onToggle} />
       )}
     </div>
   );
 }
 
 /* the details of one entry, in a side panel */
-function TimeEntryDetails({ log: l, ms, running, title, person, wbsItems, canRemove, onRemove, onClose }) {
-  const [allTasks, setAllTasks] = useState(false);
-  const fromTimer = l.source === 'timer' && l.startedAt;
-  const tasks = l.workType === 'wbs' && l.itemIds.length > 1
-    ? l.itemIds.map((id) => wbsItems.find((i) => i.id === id)).filter(Boolean)
+function TimeEntryDetails({ log: l, ms, running, title, person, wbsItems, bugs = [], canRemove, onRemove, onClose }) {
+  // the WBS tasks or bugs this one log covers
+  const covered = l.workType === 'bug'
+    ? (l.bugIds || []).map((id) => bugs.find((b) => b.id === id)).filter(Boolean).map((b) => ({ id: b.id, title: b.title, sub: SEVERITIES[b.severity]?.label }))
+    : l.workType === 'wbs'
+    ? l.itemIds.map((id) => wbsItems.find((i) => i.id === id)).filter(Boolean).map((t) => ({ id: t.id, title: t.title, sub: t.module }))
     : [];
-  const SHOW = 8;
-  const shown = allTasks ? tasks : tasks.slice(0, SHOW);
   const fact = (label, value) => (
     <div style={{ padding: '10px 12px', borderRadius: 10, background: 'var(--color-background-secondary)', minWidth: 0 }}>
       <div style={{ fontSize: 11, fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.04em', color: 'var(--color-text-tertiary)' }}>{label}</div>
@@ -325,23 +324,22 @@ function TimeEntryDetails({ log: l, ms, running, title, person, wbsItems, canRem
           {fact('Paused', l.pausedMs > 0 ? `${formatDuration(null, { ms: l.pausedMs })} (not counted)` : 'No pauses')}
         </div>
 
-        {tasks.length > 0 && (
+        {covered.length > 1 && (
           <div>
             <div style={section}>
-              {tasks.length} tasks · {formatDuration(null, { ms: ms / tasks.length })} each
-              <span style={{ fontWeight: 400, color: 'var(--color-text-tertiary)' }}> (split evenly)</span>
+              {covered.length} {l.workType === 'bug' ? 'bugs' : 'tasks'}
+              <span style={{ fontWeight: 400, color: 'var(--color-text-tertiary)' }}> · time split evenly</span>
             </div>
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-              {shown.map((t) => (
-                <span key={t.id} style={{ fontSize: 12, padding: '3px 10px', borderRadius: 999, border: '1px solid var(--color-border-tertiary)', background: 'var(--color-background-primary)' }}>
-                  {t.title || 'Task'}
-                </span>
+            <div style={{ border: '1px solid var(--color-border-tertiary)', borderRadius: 10, maxHeight: 260, overflowY: 'auto' }}>
+              {covered.map((t, i) => (
+                <div key={t.id} style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '8px 12px', fontSize: 13, borderTop: i ? '1px solid var(--color-border-tertiary)' : 'none' }}>
+                  <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    {t.title || 'Untitled'}
+                    {t.sub && <span style={{ color: 'var(--color-text-tertiary)' }}> · {t.sub}</span>}
+                  </span>
+                  <span className="tnum" style={{ fontSize: 12, color: 'var(--color-text-secondary)', flexShrink: 0 }}>{formatDuration(null, { ms: ms / covered.length })}</span>
+                </div>
               ))}
-              {tasks.length > SHOW && (
-                <button onClick={() => setAllTasks((v) => !v)} style={{ ...ghostButton, border: 'none', padding: '3px 6px', minHeight: 0, fontSize: 12, color: 'var(--brand)' }}>
-                  {allTasks ? 'Show less' : `+${tasks.length - SHOW} more`}
-                </button>
-              )}
             </div>
           </div>
         )}
@@ -358,7 +356,7 @@ function TimeEntryDetails({ log: l, ms, running, title, person, wbsItems, canRem
 /* ---- Time tab: log hours + per-member rollup (requires fixes21.sql) ---- */
 /* logs: the entries on this page. totals: { total, byUser } for the whole project
    (completed time only). pager: { page, pageSize, total, onPage, busy }. */
-function TimeTab({ project, projectId, user, wbsItems, logs, totals, pager, loading, profilesById, canManage, onReload, showToast }) {
+function TimeTab({ project, projectId, user, wbsItems, bugs = [], logs, totals, pager, loading, profilesById, canManage, onReload, showToast }) {
   const today = new Date().toISOString().slice(0, 10);
   const [hours, setHours] = useState('');
   const [date, setDate] = useState(today);
@@ -455,6 +453,7 @@ function TimeTab({ project, projectId, user, wbsItems, logs, totals, pager, load
                   title={itemLabel(l)}
                   person={profilesById[l.userId]?.name || 'Unknown'}
                   wbsItems={wbsItems}
+                  bugs={bugs}
                   canRemove={l.userId === user.id || canManage}
                   onRemove={() => remove(l.id)}
                 />
@@ -784,7 +783,7 @@ export function ProjectHub({
       {tab === 'time' && (
         <TimeTab
           project={project}
-          projectId={selId} user={user} wbsItems={wbs.items} logs={timeRows} totals={timeTotals} loading={timeLoading}
+          projectId={selId} user={user} wbsItems={wbs.items} bugs={pbugs} logs={timeRows} totals={timeTotals} loading={timeLoading}
           pager={{ page: timePage, pageSize: TIME_PAGE, total: timeCount, onPage: setTimePage, busy: timePageQ.isFetching }}
           profilesById={profilesById} canManage={managesThis} onReload={reloadTime} showToast={showToast}
         />

@@ -530,7 +530,12 @@ const onItem = (log, work) => {
     const on = new Set(log.itemIds?.length ? log.itemIds : [log.wbsItemId]);
     return ids.length > 0 && ids.every((id) => id && on.has(id));
   }
-  const id = { cms: log.cmsTaskId, bug: log.bugId, qa: log.releaseId }[work.type];
+  if (work.type === 'bug') {
+    const ids = work.itemIds?.length ? work.itemIds : [work.itemId];
+    const on = new Set(log.bugIds?.length ? log.bugIds : [log.bugId]);
+    return ids.length > 0 && ids.every((id) => id && on.has(id));
+  }
+  const id = { cms: log.cmsTaskId, qa: log.releaseId }[work.type];
   return !!id && id === work.itemId;
 };
 

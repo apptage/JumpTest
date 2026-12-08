@@ -1,6 +1,6 @@
 import { supabase } from './supabaseClient.js';
 import { normalizeWbsStatus, CLOSED_BUG_STATUSES } from './constants.js';
-import { makeTimeLogApi, mapTimeLog as mapTimeLogRow } from './api/timeLogs.js';
+import { makeTimeLogApi, mapTimeLog as mapTimeLogRow, WITH_ITEMS, isMissingEmbed } from './api/timeLogs.js';
 
 /* ------------------------------------------------------------------ */
 /* Mappers (snake_case -> camelCase)                                  */
@@ -1973,8 +1973,9 @@ export async function fetchTimeLogsPage(projectId, { offset = 0, limit = 20 } = 
     .order('created_at', { ascending: false })
     .order('id')
     .range(offset, offset + limit - 1);
-  let { data, error, count } = await q('*, time_log_items(wbs_item_id)');
-  if (error && (error.code === 'PGRST200' || /time_log_items/.test(error.message || ''))) ({ data, error, count } = await q('*'));
+  let { data, error, count } = await q(WITH_ITEMS);
+  if (error && isMissingEmbed(error)) ({ data, error, count } = await q('*, time_log_items(wbs_item_id)'));
+  if (error && isMissingEmbed(error)) ({ data, error, count } = await q('*'));
   if (error) {
     if (error.code === '42P01' || error.code === 'PGRST205') return { rows: [], total: 0 };
     throw error;
