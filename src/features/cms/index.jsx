@@ -13,6 +13,7 @@ import {
   CMS_TASK_CATEGORIES, CMS_REQUESTERS, CMS_CHANNELS, CMS_TASK_STATUSES, CMS_TASK_STATUS_ORDER,
   CMS_JOURNEY, CMS_STAGE_STATUSES, CMS_STAGE_STATUS_ORDER, WBS_PRIORITIES,
   cmsCategoriesForKind, cmsCategoryLabel, cmsKindLabel,
+  formatDuration,
 } from '@/constants.js';
 import { filterSelect } from '@shared/ui-kit.jsx';
 import { StartWorkButton, TIMER_EVENT } from '@features/timer';
@@ -430,7 +431,7 @@ export function CmsTasksTab({ project, user, tasks, missing, assignees, profiles
       label: 'Time',
       render: (t) => (
         <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8, whiteSpace: 'nowrap' }}>
-          <span className="tnum" style={{ fontSize: 12, color: hoursOf(t) ? 'var(--color-text-secondary)' : 'var(--color-text-tertiary)' }} title="Hours logged on this task">{hoursOf(t) ? `${hoursOf(t)}h` : '—'}</span>
+          <span className="tnum" style={{ fontSize: 12, color: hoursOf(t) ? 'var(--color-text-secondary)' : 'var(--color-text-tertiary)' }} title="Time logged on this task">{hoursOf(t) ? formatDuration(hoursOf(t)) : '—'}</span>
           {t.status !== 'done' && <StartWorkButton compact projectId={project.id} work={{ type: 'cms', itemId: t.id, title: t.title }} />}
         </span>
       ),

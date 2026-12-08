@@ -26,7 +26,7 @@ import {
   WBS_PRESETS,
   normalizeWbsStatus,
   SEVERITIES,
-  BUG_STATUSES, tint } from '@/constants.js';
+  BUG_STATUSES, tint, formatDuration } from '@/constants.js';
 import { managesProject } from '@shared/permissions.js';
 
 export function WbsBadge({ status }) {
@@ -737,7 +737,7 @@ function WbsItemRow({ item, qa, role, canManage, canEdit, profiles, bugs = [], m
           )}
         </span>
         {hours > 0 && (
-          <span className="tnum" title={`${hours} hours logged on this task`} style={{ flex: '0 0 auto', fontSize: 12, color: 'var(--color-text-secondary)' }}>{hours}h</span>
+          <span className="tnum" title={`${formatDuration(hours)} logged on this task`} style={{ flex: '0 0 auto', fontSize: 12, color: 'var(--color-text-secondary)' }}>{formatDuration(hours)}</span>
         )}
         {item.type !== 'milestone' && item.status !== 'completed' && (
           <span style={{ flex: '0 0 auto' }}>

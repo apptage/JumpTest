@@ -220,6 +220,26 @@ export function humanizeSince(startISO, endISO) {
   return `${Math.round(h / 24)}d`;
 }
 
+/* time spent, readable: 45s · 12m · 2h 05m · 140h 30m. Takes hours (as stored)
+   or { ms } for an exact millisecond count. */
+export function formatDuration(hours, { ms } = {}) {
+  const total = Math.round(ms != null ? ms / 1000 : Number(hours || 0) * 3600);
+  if (!total || total <= 0) return '0m';
+  if (total < 60) return `${total}s`;
+  const h = Math.floor(total / 3600);
+  const m = Math.floor((total % 3600) / 60);
+  if (!h) {
+    const s = total % 60;
+    // seconds matter under ten minutes (a 2m 40s fix), not after
+    return m < 10 && s ? `${m}m ${s}s` : `${m}m`;
+  }
+  return `${h}h ${String(m).padStart(2, '0')}m`;
+}
+
+/* a time log's exact length: worked_ms for timers, hours for manual entries */
+export const logDurationMs = (l) =>
+  l?.source === 'timer' && l.workedMs > 0 ? l.workedMs : Math.round(Number(l?.hours || 0) * 3600000);
+
 /* Bug severity */
 export const SEVERITIES = {
   critical: { label: 'Critical', color: C.red },

@@ -1964,14 +1964,17 @@ export async function fetchProjectTimeTotals(projectId) {
 }
 // one page of a project's time entries, newest first, with the total count
 export async function fetchTimeLogsPage(projectId, { offset = 0, limit = 20 } = {}) {
-  const { data, error, count } = await supabase
+  // with the WBS tasks each log covers (falls back if time_log_items isn't there)
+  const q = (cols) => supabase
     .from('time_logs')
-    .select('*', { count: 'exact' })
+    .select(cols, { count: 'exact' })
     .eq('project_id', projectId)
     .order('log_date', { ascending: false })
     .order('created_at', { ascending: false })
     .order('id')
     .range(offset, offset + limit - 1);
+  let { data, error, count } = await q('*, time_log_items(wbs_item_id)');
+  if (error && (error.code === 'PGRST200' || /time_log_items/.test(error.message || ''))) ({ data, error, count } = await q('*'));
   if (error) {
     if (error.code === '42P01' || error.code === 'PGRST205') return { rows: [], total: 0 };
     throw error;

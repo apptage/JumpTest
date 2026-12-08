@@ -20,7 +20,7 @@ import {
   CMS_KINDS,
   CMS_KIND_ORDER,
   cmsKindLabel, tint,
-  PROJECT_PARTS, PROJECT_PART_LABELS, projectParts, partsLabel, typeFromParts, hasCms, hasWbs, isCmsProject, projectInTeam } from '@/constants.js';
+  PROJECT_PARTS, PROJECT_PART_LABELS, projectParts, partsLabel, typeFromParts, hasCms, hasWbs, isCmsProject, projectInTeam, formatDuration } from '@/constants.js';
 import { managesProject, PM_ROLE, canMoveProjectTeam, canDeleteProjects, canEditUserDetails } from '@shared/permissions.js';
 import { IconGlobe, IconPlus, IconSmartphone, IconLayers, IconSearch } from '@/icons.jsx';
 
@@ -543,8 +543,8 @@ export function UsersTab({
         if (!tt) return;
         (tt.projectIds || []).forEach((pid) => s.projects.add(pid));
         s.projectCount = s.projects.size;
-        s.hours = Math.round(Number(tt.hours || 0) * 10) / 10;
-        s.hoursWeek = Math.round(Number(tt.hoursWeek || 0) * 10) / 10;
+        s.hours = Number(tt.hours || 0);
+        s.hoursWeek = Number(tt.hoursWeek || 0);
       });
     }
     if (!releases && statsQ.data) {
@@ -1199,7 +1199,7 @@ function UserSummary({ s, role, hoursLoading }) {
       <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--color-text-secondary)', marginTop: 1, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{label}</div>
     </div>
   );
-  const fmtH = (h) => (hoursLoading ? '…' : `${h}h`);
+  const fmtH = (h) => (hoursLoading ? '…' : formatDuration(h));
   const extras = isQa
     ? [
         [`${s.bugsFiled}`, `bug${s.bugsFiled === 1 ? '' : 's'} filed`],
@@ -1214,7 +1214,7 @@ function UserSummary({ s, role, hoursLoading }) {
     <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
       <div style={{ display: 'flex', gap: 8 }}>
         {cell(`Project${s.projectCount === 1 ? '' : 's'}`, s.projectCount)}
-        {cell('Hours logged', fmtH(s.hours))}
+        {cell('Time logged', fmtH(s.hours))}
         {isQa ? cell('Builds reviewed', s.reviewed) : cell('Builds submitted', s.builds)}
       </div>
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: '2px 10px', fontSize: 12, color: 'var(--color-text-secondary)' }}>
