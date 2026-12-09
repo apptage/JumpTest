@@ -1,4 +1,5 @@
 /* Dashboard building blocks: each one answers a single question in plain words. */
+import { HEALTH_RULES_TEXT } from '@shared/projectHealth.js';
 import { useState, createContext, useContext } from 'react';
 import { card, ghostButton, Avatar } from '@/ui.jsx';
 import { Pill, TONES, AlertIcon, Segmented, KpiTile, SkeletonList } from '@shared/dashboard-kit.jsx';
@@ -208,7 +209,8 @@ function WeeklyBarsView({ trend, mode, onMode }) {
 }
 
 /* ---- Project health: worst first, with the reason ---- */
-const HEALTH_ORDER = [['At risk', 'danger'], ['Needs fixes', 'warning'], ['In QA', 'info'], ['On track', 'success'], ['Idle', 'neutral'], ['No builds', 'neutral']];
+// the one health rule's levels first; the rest only show until it's available
+const HEALTH_ORDER = [['At risk', 'danger'], ['Needs attention', 'warning'], ['Needs fixes', 'warning'], ['In QA', 'info'], ['On track', 'success'], ['Idle', 'neutral'], ['No builds', 'neutral']];
 function ProjectHealthView({ health, onOpenProject, onNavigate, limit = 8, title = 'Project health' }) {
   const [all, setAll] = useState(false);
   const total = health.rows.length;
@@ -226,7 +228,7 @@ function ProjectHealthView({ health, onOpenProject, onNavigate, limit = 8, title
               <span key={label} title={`${label}: ${health.tally[label]}`} style={{ width: `${(health.tally[label] / total) * 100}%`, background: TONE_COLOR[tone], opacity: label === 'No builds' ? 0.4 : 1 }} />
             ) : null)}
           </div>
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px 14px', marginBottom: 16 }}>
+          <div title={HEALTH_RULES_TEXT} style={{ display: 'flex', flexWrap: 'wrap', gap: '4px 14px', marginBottom: 16 }}>
             {HEALTH_ORDER.map(([label, tone]) => health.tally[label] ? (
               <span key={label} style={{ display: 'inline-flex', alignItems: 'center', gap: 8, fontSize: 12, color: 'var(--color-text-secondary)' }}>
                 <span style={{ width: 8, height: 8, borderRadius: 999, background: TONE_COLOR[tone], opacity: label === 'No builds' ? 0.4 : 1 }} />

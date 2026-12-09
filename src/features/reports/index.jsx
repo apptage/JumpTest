@@ -13,6 +13,7 @@ import { avgDaysBetween, statusSince, filterSelect } from '@shared/ui-kit.jsx';
 import { buildWorkbook, downloadWorkbook } from '@shared/exportXlsx.js';
 import { computeReleaseMetrics } from '@shared/releaseMetrics.js';
 import { computeProjectWbsHealth, computeCompositeHealth, milestoneLabel, liveBugs } from '@shared/wbsMetrics.js';
+import { projectHealthMap, HEALTH_RULES, HEALTH_LEVELS } from '@shared/projectHealth.js';
 import {
   STATUSES, BUG_STATUSES, SEVERITIES, BUG_RESOLUTIONS, WBS_STATUSES,
   isActiveBug, isActiveStatus, isClosedStatus, bugSlaLevel, slaLevel, projectTypeLabel, projectPartsLabel, formatVersion,
@@ -545,6 +546,9 @@ export const REPORTS = [
     sheets: ['Projects'],
     build: async (ctx) => {
       const { items, targets } = await loadWbs(ctx);
+      // the one health rule (same as the app's cards and dashboards)
+      const facts = ctx.projs.length ? await api.fetchProjectHealthFacts(ctx.projs.map((p) => p.id)) : {};
+      const healthById = projectHealthMap(facts || {});
       const rows = ctx.projs.map((p) => {
         const rel = ctx.rels.filter((r) => r.projectId === p.id);
         const ids = new Set(rel.map((r) => r.id));
@@ -553,14 +557,14 @@ export const REPORTS = [
         const open = pb.filter(isActiveBug); const critical = open.filter((b) => b.severity === 'critical').length;
         const wh = computeProjectWbsHealth(items.filter((i) => i.projectId === p.id), targets.filter((t) => t.projectId === p.id), ctx.now, liveBugs(pb, ctx.releaseById));
         const pass = m.decided ? m.passRate : null;
-        const h = computeCompositeHealth({ wbsPct: wh.hasWbs ? wh.pct : null, openBugs: open.length, critical, passRate: pass, milestoneRisk: wh.milestoneRisk });
+        const h = healthById[p.id] || { ...computeCompositeHealth({ wbsPct: wh.hasWbs ? wh.pct : null, openBugs: open.length, critical, passRate: pass, milestoneRisk: wh.milestoneRisk }), reason: '' };
         const active = rel.filter((r) => !isClosedStatus(r.status)).sort((a, b) => (b.date || '').localeCompare(a.date || ''))[0];
-        return { project: p.name, team: ctx.teamName(p.teamId), platform: projectPartsLabel(p), builds: rel.length, active: active ? `${formatVersion(active.version)} · ${relStatus(active.status)}` : '', approved: m.approved, sentBack: m.rejected, pass: pass == null ? '' : `${pass}%`, cycle: rel1(m.cycleDays), open: open.length, critical, prod: m.prodBugs, wbs: wh.hasWbs ? `${wh.pct}%` : '', wbsDone: wh.hasWbs ? `${wh.completed}/${wh.total}` : '', blocked: wh.hasWbs ? wh.blocked : '', milestone: milestoneLabel(wh.milestoneRisk).label, health: h.label };
-      }).sort((a, b) => b.open - a.open);
+        return { project: p.name, team: ctx.teamName(p.teamId), platform: projectPartsLabel(p), builds: rel.length, active: active ? `${formatVersion(active.version)} · ${relStatus(active.status)}` : '', approved: m.approved, sentBack: m.rejected, pass: pass == null ? '' : `${pass}%`, cycle: rel1(m.cycleDays), open: open.length, critical, prod: m.prodBugs, wbs: wh.hasWbs ? `${wh.pct}%` : '', wbsDone: wh.hasWbs ? `${wh.completed}/${wh.total}` : '', blocked: wh.hasWbs ? wh.blocked : '', milestone: milestoneLabel(wh.milestoneRisk).label, health: h.label, healthWhy: h.reason || '', healthRank: h.rank ?? 9 };
+      }).sort((a, b) => a.healthRank - b.healthRank || b.open - a.open);
       return {
         title: 'Project health report', source: 'releases + bugs + wbs_items + wbs_platform_targets', scope: 'Every project in scope.',
-        legend: [['Health', 'Healthy / Needs attention / At risk — from open & critical problems, approval rate and milestone risk'], ['Approval rate', 'Approved ÷ judged builds']],
-        sheets: [{ name: 'Projects', rows, columns: [col('Project', 'project', 22), col('Team', 'team', 16), col('Platform', 'platform', 14), col('Builds', 'builds'), col('Current build', 'active', 26), col('Approved', 'approved'), col('Sent back', 'sentBack'), col('Approval rate', 'pass'), col('Avg cycle (days)', 'cycle'), col('Open problems', 'open'), col('Critical', 'critical'), col('On live builds', 'prod'), col('WBS progress', 'wbs'), col('WBS done / total', 'wbsDone'), col('WBS blocked', 'blocked'), col('Milestone', 'milestone', 14), col('Health', 'health', 16)] }],
+        legend: [...HEALTH_RULES, ['Open bug', 'Open, in progress, needs clarification or close requested (not Fixed or Verified)'], ['Approval rate', 'Approved ÷ judged builds']],
+        sheets: [{ name: 'Projects', rows, columns: [col('Project', 'project', 22), col('Team', 'team', 16), col('Platform', 'platform', 14), col('Builds', 'builds'), col('Current build', 'active', 26), col('Approved', 'approved'), col('Sent back', 'sentBack'), col('Approval rate', 'pass'), col('Avg cycle (days)', 'cycle'), col('Open problems', 'open'), col('Critical', 'critical'), col('On live builds', 'prod'), col('WBS progress', 'wbs'), col('WBS done / total', 'wbsDone'), col('WBS blocked', 'blocked'), col('Milestone', 'milestone', 14), col('Health', 'health', 16), col('Why', 'healthWhy', 40)] }],
       };
     },
   },
@@ -629,7 +633,7 @@ export const REPORTS = [
       });
       return {
         title: 'WBS progress report', source: 'wbs_items + wbs_platform_targets', scope: 'Every WBS-enabled project in scope.',
-        legend: [['Progress', 'Completed ÷ all non-milestone tasks on every track (scope, improvements, upsell, design, marketing, support)'], ['Milestone risk', 'On track / At risk / Overdue against the platform completion date']],
+        legend: [['Progress', 'Completed ÷ all non-milestone tasks on every track (scope, improvements, upsell, design, marketing, support)'], ['Milestone risk', 'On track / Due soon / Overdue against the platform completion date']],
         sheets: [
           { name: 'By Module', rows: byModule, columns: [col('Project', 'project', 22), col('Platform', 'platform', 14), col('Module', 'module', 24), col('Tasks', 'total'), col('Not started', 'notStarted'), col('In progress', 'inProgress'), col('In QA', 'inQa'), col('Completed', 'completed'), col('Blocked', 'blocked'), col('Progress', 'pct'), col('Latest target date', 'est', 16)] },
           { name: 'Tasks', rows: tasks, columns: [col('Project', 'project', 22), col('Track', 'track', 22), col('Platform', 'platform', 14), col('Module', 'module', 24), col('Task', 'task', 40), col('Type', 'type', 10), col('Status', 'status', 14), col('Priority', 'priority', 10), col('Assignee', 'assignee', 20), col('Target date', 'est', 12), col('Completed on', 'actual', 12), col('Developer notes', 'notes', 40)] },

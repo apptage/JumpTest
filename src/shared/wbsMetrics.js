@@ -207,7 +207,7 @@ export function computeCompositeHealth({ wbsPct = null, openBugs = 0, critical =
 /* Plain-language milestone-risk label + tone. */
 export function milestoneLabel(risk) {
   return (
-    { overdue: { label: 'Overdue', tone: 'danger' }, at_risk: { label: 'At risk', tone: 'warning' }, on_track: { label: 'On track', tone: 'success' }, none: { label: '—', tone: 'neutral' } }[
+    { overdue: { label: 'Overdue', tone: 'danger' }, at_risk: { label: 'Due soon', tone: 'warning' }, on_track: { label: 'On track', tone: 'success' }, none: { label: '—', tone: 'neutral' } }[
       risk
     ] || { label: '—', tone: 'neutral' }
   );

@@ -15,6 +15,8 @@ import { SubTabs, DataTable, Pill, StatCard, TONES, SkeletonList, Skeleton } fro
 import { relativeTime, StatusAge, PageHeader, Pager } from '@shared/ui-kit.jsx';
 import { ProjectInfoTab } from '@features/project-info';
 import { computeProjectWbsHealth, computeCompositeHealth, milestoneLabel, liveBugs } from '@shared/wbsMetrics.js';
+import { useProjectHealth } from '@shared/useProjectHealth.js';
+import { HEALTH_RULES_TEXT } from '@shared/projectHealth.js';
 import { computeReleaseMetrics } from '@shared/releaseMetrics.js';
 import { filterBugs } from '@shared/filters.js';
 import { isActiveBug, isActiveStatus, isClosedStatus, formatVersion, isCmsProject, hasCms, cmsKindLabel, PROJECT_TYPES, projectTypeLabel, formatDuration, logDurationMs, SEVERITIES } from '@/constants.js';
@@ -47,7 +49,7 @@ function ProjectTypeTag({ type }) {
 }
 
 /* ---- Overview tab ---- */
-function OverviewTab({ project, rel, pbugs, wh, wbsLoading, relLoading = false, relFailed = false, wbsFailed = false, totals, openBugs, critical, active, passRate, health, profilesById, onOpenRelease, onTab }) {
+function OverviewTab({ project, rel, pbugs, wh, wbsLoading, relLoading = false, relFailed = false, wbsFailed = false, totals, openBugs, critical, active, passRate, health, healthLoading = relLoading, profilesById, onOpenRelease, onTab }) {
   const ms = milestoneLabel(wh.milestoneRisk);
   return (
     <div>
@@ -55,8 +57,8 @@ function OverviewTab({ project, rel, pbugs, wh, wbsLoading, relLoading = false, 
       <div style={{ ...card, padding: 16, marginBottom: 16, display: 'flex', alignItems: 'center', gap: 16, flexWrap: 'wrap' }}>
         <HealthDot tone={health.tone} size={14} />
         <div style={{ flex: 1, minWidth: 180 }}>
-          <div style={{ fontSize: 16, fontWeight: 700 }}>{relLoading ? <Skeleton width={120} height={18} /> : relFailed ? 'Health unavailable' : health.label}</div>
-          <div style={{ fontSize: 12, color: 'var(--color-text-tertiary)' }}>Composite health — WBS progress, open bugs & QA pass rate combined</div>
+          <div style={{ fontSize: 16, fontWeight: 700 }}>{healthLoading ? <Skeleton width={120} height={18} /> : relFailed && !health.reason ? 'Health unavailable' : health.label}</div>
+          <div title={HEALTH_RULES_TEXT} style={{ fontSize: 12, color: 'var(--color-text-tertiary)' }}>{health.reason || 'From open critical / major bugs, deadlines and recent activity'}</div>
         </div>
         <Pill label={ms.label} tone={ms.tone} />
       </div>
@@ -525,6 +527,8 @@ export function ProjectHub({
     enabled: !!selId,
     staleTime: 0,
   });
+  // the one health rule (same as the project cards and dashboards)
+  const healthQ = useProjectHealth(selId ? [selId] : null);
   const setSel = onSelectProject || setLocalSel;
   const [localTab, setLocalTab] = useState('overview');
   const tab = onTab ? routeTab || 'overview' : localTab;
@@ -673,7 +677,10 @@ export function ProjectHub({
   const active = rel.find((r) => !isClosedStatus(r.status)) || null;
   const m = computeReleaseMetrics(rel, pbugs, { releaseById: projReleaseById });
   const passRate = m.decided ? m.passRate : null;
-  const health = computeCompositeHealth({ wbsPct: wh.hasWbs ? wh.pct : null, openBugs: openBugs.length, critical, passRate, milestoneRisk: wh.milestoneRisk });
+  // the one rule; the old composite only until the database function is applied
+  const health = healthQ.byId[selId]
+    || { ...computeCompositeHealth({ wbsPct: wh.hasWbs ? wh.pct : null, openBugs: openBugs.length, critical, passRate, milestoneRisk: wh.milestoneRisk }), reason: null };
+  const healthLoading = relLoading || healthQ.loading;
   const members = projectMembers.filter((mm) => mm.projectId === selId);
 
   const openCmsTasks = cms.tasks.filter((t) => t.status !== 'done').length;
@@ -725,7 +732,7 @@ export function ProjectHub({
           </>}
         </span>}
         subtitle={isCms ? 'Website work, tracked as tasks and a development journey (no WBS)' : <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
-          {relLoading ? <Skeleton width={96} height={12} /> : relFailed ? <span style={{ color: 'var(--color-text-tertiary)' }}>Health unavailable</span> : <><HealthDot tone={health.tone} />{health.label}</>}
+          {healthLoading ? <Skeleton width={96} height={12} /> : relFailed && !healthQ.byId[selId] ? <span style={{ color: 'var(--color-text-tertiary)' }}>Health unavailable</span> : <span title={health.reason || undefined} style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}><HealthDot tone={health.tone} />{health.label}</span>}
         </span>}
         actions={<button style={{ ...primaryButton(false) }} onClick={onSubmit}>Submit release</button>}
       />
@@ -761,7 +768,7 @@ export function ProjectHub({
           project={project} rel={rel} pbugs={pbugs} wh={wh} wbsLoading={wbs.loading} relLoading={relLoading}
           relFailed={relFailed} wbsFailed={!!wbs.error} totals={totals}
           openBugs={openBugs} critical={critical} active={active} passRate={passRate}
-          health={health} profilesById={profilesById} onOpenRelease={onOpenRelease} onTab={setTab}
+          health={health} healthLoading={healthLoading} profilesById={profilesById} onOpenRelease={onOpenRelease} onTab={setTab}
         />
       )}
       {activeTab === 'info' && (

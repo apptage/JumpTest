@@ -28,6 +28,8 @@ import {
 import { IconChart } from '@/icons.jsx';
 import { ReleaseHistory } from './ReleaseHistory.jsx';
 import { useMetricsData, daysAgo } from '@shared/useMetricsData.js';
+import { useProjectHealth } from '@shared/useProjectHealth.js';
+import { healthTally, HEALTH_RULES_TEXT } from '@shared/projectHealth.js';
 
 /* The period the page covers. Only that window (plus live work) is loaded, so
    "All time" is the one choice that reads every release and bug. The default
@@ -77,6 +79,17 @@ function verdict({ passRate, active, critical, overdue }) {
   if (critical >= 1 || overdue > 0 || active >= 10 || (passRate != null && passRate < 75))
     return { tone: 'warning', label: 'Needs attention', why: 'A few things need a decision — see the attention list below.' };
   return { tone: 'success', label: 'Healthy', why: 'Builds are passing QA and problems are being closed.' };
+}
+
+/* overall verdict for the projects in view, from each project's health (the one rule) */
+function portfolioVerdict(healths, projects, byId) {
+  const t = healthTally(healths);
+  const counts = [t.at_risk && `${t.at_risk} at risk`, t.attention && `${t.attention} need${t.attention === 1 ? 's' : ''} attention`, t.on_track && `${t.on_track} on track`, t.idle && `${t.idle} idle`].filter(Boolean).join(' · ');
+  const names = (key) => projects.filter((p) => byId[p.id]?.key === key).slice(0, 3).map((p) => p.name).join(', ');
+  const total = healths.length;
+  if (t.at_risk) return { tone: 'danger', label: `${t.at_risk} of ${total} at risk`, why: `${counts}. At risk: ${names('at_risk')}${t.at_risk > 3 ? '…' : ''}.`, rules: HEALTH_RULES_TEXT };
+  if (t.attention) return { tone: 'warning', label: `${t.attention} of ${total} need attention`, why: `${counts}. Needs attention: ${names('attention')}${t.attention > 3 ? '…' : ''}.`, rules: HEALTH_RULES_TEXT };
+  return { tone: 'success', label: 'On track', why: `${counts}. No project has 3+ critical bugs, a missed deadline or a pile-up of major bugs.`, rules: HEALTH_RULES_TEXT };
 }
 
 /* last-N-month buckets keyed YYYY-MM (oldest → newest) */
@@ -165,6 +178,8 @@ export function Analytics({ scopeProjectIds = null, projects, releases, bugs, pr
   const data = useMetricsData({ scopeProjectIds, since: range.from || null, fallback });
 
   const releaseById = useMemo(() => Object.fromEntries(data.releases.map((r) => [r.id, r])), [data.releases]);
+  // project health: the one rule, same as the cards and dashboards
+  const healthQ = useProjectHealth(useMemo(() => projects.map((p) => p.id), [projects]));
   const name = (id) => profilesById[id]?.name || '—';
 
   // ---- datasets (shared filter layer; the scope toggle decides all-history vs active) ----
@@ -180,7 +195,10 @@ export function Analytics({ scopeProjectIds = null, projects, releases, bugs, pr
   const critical = activeBugs.filter((b) => b.severity === 'critical').length;
   const overdue = relF.filter((r) => slaLevel(r.status, statusSince(r)) === 'over').length;
   const passRate = m.decided ? m.passRate : null;
-  const health = verdict({ passRate, active: activeBugs.length, critical, overdue });
+  // overall = the health of the projects in view (team / project filter), else the old verdict
+  const inView = projects.filter((p) => (f.team === 'all' || p.teamId === f.team) && (f.project === 'all' || p.id === f.project));
+  const viewHealth = inView.map((p) => healthQ.byId[p.id]).filter(Boolean);
+  const health = viewHealth.length ? portfolioVerdict(viewHealth, inView, healthQ.byId) : verdict({ passRate, active: activeBugs.length, critical, overdue });
   const attention = computeBottlenecks(relF, bugsF, { projectsById, profilesById, profiles, teams, teamFilter: f.team });
   const workload = computeWorkload(profiles, relF, bugsF, f.team);
   const aging = agingBugs(bugsF, 8);
@@ -236,7 +254,7 @@ export function Analytics({ scopeProjectIds = null, projects, releases, bugs, pr
     const crit = open.filter((b) => b.severity === 'critical').length;
     const pass = pm.decided ? pm.passRate : null;
     const active = rel.filter((r) => !isClosedStatus(r.status)).sort((a, b) => (b.date || '').localeCompare(a.date || ''))[0] || null;
-    return { p, n: rel.length, bugs: pb.length, open: open.length, crit, pass, cycle: avgDaysBetween(rel.filter((r) => r.status === 'approved' && r.qaCompletedAt), 'createdAt', 'qaCompletedAt'), active, health: verdict({ passRate: pass, active: open.length, critical: crit, overdue: rel.filter((r) => slaLevel(r.status, statusSince(r)) === 'over').length }) };
+    return { p, n: rel.length, bugs: pb.length, open: open.length, crit, pass, cycle: avgDaysBetween(rel.filter((r) => r.status === 'approved' && r.qaCompletedAt), 'createdAt', 'qaCompletedAt'), active, health: healthQ.byId[p.id] || verdict({ passRate: pass, active: open.length, critical: crit, overdue: rel.filter((r) => slaLevel(r.status, statusSince(r)) === 'over').length }) };
   }).filter((r) => r.n > 0).sort((a, b) => b.open - a.open);
 
   const pipeline = STATUS_ORDER.map((k) => ({ label: STAGE_LABEL[k], count: relF.filter((r) => r.status === k).length, tone: STATUS_TONE[k], color: STATUSES[k].color }));
@@ -328,8 +346,8 @@ export function Analytics({ scopeProjectIds = null, projects, releases, bugs, pr
           <div style={{ ...card, padding: 16, marginBottom: 16, display: 'flex', alignItems: 'center', gap: 16, flexWrap: 'wrap', borderLeft: `4px solid var(--${health.tone === 'success' ? 'success' : health.tone === 'warning' ? 'warning' : 'danger'})` }}>
             <Pill label={health.label} tone={health.tone} />
             <div style={{ flex: 1, minWidth: 220 }}>
-              <div style={{ fontFamily: 'var(--font-display)', fontSize: 16, fontWeight: 700 }}>Overall: {health.label.toLowerCase()}</div>
-              <div style={{ fontSize: 13, color: 'var(--color-text-secondary)' }}>{health.why}</div>
+              <div style={{ fontFamily: 'var(--font-display)', fontSize: 16, fontWeight: 700 }}>{health.rules ? `Projects: ${health.label.toLowerCase()}` : `Overall: ${health.label.toLowerCase()}`}</div>
+              <div title={health.rules} style={{ fontSize: 13, color: 'var(--color-text-secondary)' }}>{health.why}</div>
             </div>
             <div style={{ display: 'flex', gap: 16, fontSize: 12, color: 'var(--color-text-secondary)', flexWrap: 'wrap' }}>
               <span><b className="tnum" style={{ color: 'var(--text)' }}>{passRate == null ? '—' : `${passRate}%`}</b> approval</span>
@@ -606,7 +624,7 @@ export function Analytics({ scopeProjectIds = null, projects, releases, bugs, pr
               { label: 'Critical', render: (r) => (r.crit ? <Pill label={r.crit} tone="danger" /> : '0') },
               { label: L('passRate'), render: (r) => (r.pass == null ? '—' : <Pill label={`${r.pass}%`} tone={passTone(r.pass)} />) },
               { label: L('cycle'), render: (r) => (r.cycle ? `${num(r.cycle, 1)}d` : '—') },
-              { label: 'Health', render: (r) => <Pill label={r.health.label} tone={r.health.tone} /> },
+              { label: 'Health', render: (r) => <span title={r.health.reason || undefined}><Pill label={r.health.label} tone={r.health.tone} /></span> },
               { label: '', render: (r) => (onOpenHistory ? <button style={{ ...ghostButton, padding: '4px 8px', minHeight: 0, fontSize: 12 }} onClick={(e) => { e.stopPropagation(); onOpenHistory(r.p); }}>History</button> : null) },
             ]} rows={projectRows} rowKey={(r) => r.p.id} searchText={(r) => r.p.name} searchPlaceholder="Search projects…" pageSize={15} />
           </div>

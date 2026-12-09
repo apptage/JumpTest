@@ -177,8 +177,10 @@ export function turnaround30(ctx, releases = ctx.releases) {
 }
 
 /* ---------- project health ---------- */
-const HEALTH_RANK = { 'At risk': 0, 'Needs fixes': 1, 'In QA': 2, 'On track': 3, Idle: 4, 'No builds': 5 };
-export function projectHealth(ctx, projects = ctx.projects) {
+const HEALTH_RANK = { 'At risk': 0, 'Needs attention': 1, 'Needs fixes': 1, 'In QA': 2, 'On track': 3, Idle: 4, 'No builds': 5 };
+/* healthById: from the one health rule (useProjectHealth). A project it has no
+   answer for (migration not applied yet) keeps the old build-based status. */
+export function projectHealth(ctx, projects = ctx.projects, healthById = null) {
   const sums = computeProjectSummaries(ctx.releases, ctx.live);
   const lastActivity = {};
   ctx.releases.forEach((r) => {
@@ -199,6 +201,8 @@ export function projectHealth(ctx, projects = ctx.projects) {
     if (status.label === 'Needs fixes') reasons.push('latest build sent back');
     if (overdue) reasons.push(plural(overdue, 'overdue task'));
     if (!reasons.length) reasons.push(status.label === 'No builds' ? 'no builds yet' : status.label === 'On track' ? 'latest build approved' : 'nothing in progress');
+    const h = healthById?.[p.id];
+    if (h) return { project: p, status: { label: h.label, tone: h.tone }, reason: h.reason, openBugs: s.openBugs, blocking: s.blockingBugs, inQa: s.inQa, overdue, last: lastActivity[p.id] || null };
     return { project: p, status, reason: reasons.join(' · '), openBugs: s.openBugs, blocking: s.blockingBugs, inQa: s.inQa, overdue, last: lastActivity[p.id] || null };
   });
   rows.sort((a, b) => (HEALTH_RANK[a.status.label] ?? 9) - (HEALTH_RANK[b.status.label] ?? 9) || b.blocking - a.blocking || b.openBugs - a.openBugs);
@@ -291,7 +295,7 @@ export function attentionForAdmin(ctx, { teams = [], health, people }) {
   const noQa = teams.filter((t) => !qaByTeam.has(t.id) && ctx.activeReleases.some((r) => ctx.projectById[r.projectId]?.teamId === t.id && (r.status === 'qa_pending' || r.status === 'qa_in_progress')));
   const overdueTasks = ctx.tasks.filter((t) => isOverdue(t, ctx.now));
   return finish([
-    atRisk.length && { id: 'risk', level: 'over', count: atRisk.length, title: `${plural(atRisk.length, 'project')} at risk`, detail: `They have critical or major bugs still open: ${atRisk.slice(0, 3).map((r) => r.project.name).join(', ')}${atRisk.length > 3 ? '…' : ''}.`, action: { label: 'See projects', page: 'projecthub' } },
+    atRisk.length && { id: 'risk', level: 'over', count: atRisk.length, title: `${plural(atRisk.length, 'project')} at risk`, detail: `${atRisk.slice(0, 3).map((r) => `${r.project.name} (${r.reason})`).join(', ')}${atRisk.length > 3 ? '…' : ''}.`, action: { label: 'See projects', page: 'projecthub' } },
     releaseItem(ctx, 'sla', 'over', overSla, `${plural(overSla.length, 'build')} waiting too long in QA`, 'Past the QA time limit (24h to start, 72h to test).'),
     noQa.length && { id: 'noqa', level: 'over', count: noQa.length, title: `${plural(noQa.length, 'team')} without a QA tester`, detail: `${noQa.map((t) => t.name).join(', ')} ${noQa.length === 1 ? 'has' : 'have'} builds waiting but no one to test them.`, action: { label: 'Manage teams', page: 'teams' } },
     releaseItem(ctx, 'unassigned', 'warn', unassigned, `${plural(unassigned.length, 'build')} with no tester assigned`, 'Nobody has picked these up yet.'),

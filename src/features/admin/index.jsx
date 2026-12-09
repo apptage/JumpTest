@@ -9,6 +9,8 @@ import { Field, Pager, filterSelect, filterInput, ActionMenu, onTabListKeyDown }
 import { StatSmall, Pill, passColor, SkeletonCards, SkeletonList, Skeleton } from '@shared/dashboard-kit.jsx';
 import { computeProjectSummaries, computeUserSummaries, projectSummaryFromCounts } from '@shared/releaseMetrics.js';
 import { computeProjectWbsHealth, liveBugs } from '@shared/wbsMetrics.js';
+import { useProjectHealth } from '@shared/useProjectHealth.js';
+import { HEALTH_RULES_TEXT } from '@shared/projectHealth.js';
 import {
   ALLOWED_EMAIL_DOMAIN,
   ROLES,
@@ -928,6 +930,7 @@ export function ProjectsTab({
   // 4. per-card extras for the page: completion (WBS + live bugs), CMS task totals
   const liveFallback = useMemo(() => (releases ? { releases, bugs: bugs || [] } : null), [releases, bugs]);
   const live = useMetricsData({ scopeProjectIds: pageIds, liveOnly: true, enabled: pageIds.length > 0, fallback: liveFallback });
+  const healthQ = useProjectHealth(pageIds);
   const wbsQ = useQuery({
     queryKey: ['projectsWbs', pageIdsKey],
     queryFn: () => api.fetchWbsItemsForProjects(pageIdsKey.split(',').filter((id) => pageRows.find((r) => r.p.id === id)?.p.type !== 'cms')),
@@ -1146,6 +1149,7 @@ export function ProjectsTab({
                 brands={brands}
                 summary={summary}
                 summaryLoading={loading}
+                health={healthQ.loading ? undefined : healthQ.byId[p.id] ?? null}
                 completion={wbsHealth[p.id]?.completion}
                 wbs={wbsHealth[p.id] || null}
                 wbsLoading={wbsQ.isPending}
@@ -1383,6 +1387,7 @@ function ProjectRow({
   brands,
   summary,
   summaryLoading = false,
+  health, // the one health rule (undefined = loading, null = unavailable)
   completion,
   wbs = null,
   wbsLoading = false,
@@ -1412,7 +1417,9 @@ function ProjectRow({
   const isWeb = project.type === 'web';
   const isCms = isCmsProject(project);          // CMS only
   const sharedCms = !isCms && hasCms(project);  // an app with a CMS part too
-  const pill = isCms ? (cmsCounts !== undefined ? cmsStatus(cmsCounts) : null) : summaryLoading ? null : status;
+  // health from the one rule; the old build-based status only until it's available
+  const pill = health ? health : health === undefined ? null
+    : isCms ? (cmsCounts !== undefined ? cmsStatus(cmsCounts) : null) : summaryLoading ? null : status;
 
   // one line of labels; whatever doesn't fit is counted in "+N"
   const tags = [
@@ -1449,7 +1456,7 @@ function ProjectRow({
             <div title={project.name} style={{ fontSize: 14, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{project.name}</div>
             <div style={{ fontSize: 12, color: 'var(--color-text-secondary)', marginTop: 2, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{isCms ? `CMS · ${cmsKindLabel(project.cmsKind)}` : sharedCms ? `${partsLabel(projectParts(project))} · ${cmsKindLabel(project.cmsKind)}` : projectTypeLabel(project.type)}</div>
           </div>
-          <span style={{ flexShrink: 0, minWidth: 0, maxWidth: 120, overflow: 'hidden' }}>{pill && <Pill label={pill.label} tone={pill.tone} />}</span>
+          <span title={pill?.reason ? `${pill.label}: ${pill.reason}\n\n${HEALTH_RULES_TEXT}` : undefined} style={{ flexShrink: 0, minWidth: 0, maxWidth: 140, overflow: 'hidden' }}>{pill && <Pill label={pill.label} tone={pill.tone} />}</span>
         </div>
 
         <ProjectSummary project={project} s={s} wbs={wbs} wbsLoading={wbsLoading} completion={completion} loading={summaryLoading} isCms={isCms} cmsCounts={cmsCounts} lead={lead} team={team} />

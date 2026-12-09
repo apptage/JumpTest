@@ -1784,6 +1784,19 @@ export async function fetchProjectSummaries(projectIds) {
   return data || {};
 }
 
+/* The facts behind each project's health (project_health_facts in
+   202612130001_project_health.sql); the rule is src/shared/projectHealth.js.
+   projectIds null = every project the caller can read. Returns null when the
+   migration isn't applied yet. */
+export async function fetchProjectHealthFacts(projectIds = null) {
+  const { data, error } = await supabase.rpc('project_health_facts', { p_project_ids: projectIds });
+  if (error) {
+    if (isMissingFunction(error)) return null;
+    throw error;
+  }
+  return data || {};
+}
+
 /* ---- stage 3: the releases and bugs a dashboard or report needs ----
    See metrics_dataset in 202611100003_metrics_dataset.sql for what's included.
    since: 'YYYY-MM-DD' (or an ISO time); null = all time. slim drops bug

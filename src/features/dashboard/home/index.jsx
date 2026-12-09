@@ -6,6 +6,7 @@
      Developer  → my bugs, my tasks, my builds
      QA         → my test queue and re-tests */
 import { useMetricsData, daysAgo } from '@shared/useMetricsData.js';
+import { useProjectHealth } from '@shared/useProjectHealth.js';
 import { useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import * as api from '@/api.js';
@@ -93,7 +94,8 @@ function releaseItems(ctx, releases, onOpenRelease, { showQa = true } = {}) {
 function AdminView({ header, ctx, me, teams, go, onOpenRelease, onOpenProject, onNavigate }) {
   // a Project Manager gets this view too, but has no Users or Teams pages
   const peoplePages = me?.role === 'Admin' || me?.role === 'Manager';
-  const health = useMemo(() => projectHealth(ctx), [ctx]);
+  const healthQ = useProjectHealth(useMemo(() => ctx.projects.map((p) => p.id), [ctx.projects]));
+  const health = useMemo(() => projectHealth(ctx, ctx.projects, healthQ.byId), [ctx, healthQ.byId]);
   const people = useMemo(() => peopleWorkload(ctx, ctx.profiles), [ctx]);
   const attention = useMemo(
     () => attentionForAdmin(ctx, { teams, health, people }).map((a) => (peoplePages || !['users', 'teams'].includes(a.action?.page) ? a : { ...a, action: null })),
@@ -115,7 +117,7 @@ function AdminView({ header, ctx, me, teams, go, onOpenRelease, onOpenProject, o
       {header(attention)}
       <>
         <KpiRow>
-          <Kpi label="Projects at risk" value={`${atRisk} of ${ctx.projects.length}`} caption={atRisk ? 'Have critical or major bugs open' : 'No project has blocking bugs'} tone={atRisk ? 'danger' : 'success'} onClick={() => onNavigate('projecthub')} />
+          <Kpi label="Projects at risk" value={`${atRisk} of ${ctx.projects.length}`} caption={atRisk ? '3+ critical bugs open or a deadline missed' : 'No critical bug pile-up or missed deadline'} tone={atRisk ? 'danger' : 'success'} onClick={() => onNavigate('projecthub')} />
           <Kpi label="Builds in QA" value={waiting} caption={overdueQa ? `${overdueQa} waiting longer than they should` : 'All within the QA time limit'} tone={overdueQa ? 'warning' : 'success'} onClick={() => onNavigate('releases')} />
           <Kpi label="Open bugs" value={ctx.activeBugs.length} caption={blocking ? `${blocking} blocking (critical or major)` : 'None blocking'} tone={blocking ? 'danger' : 'success'} onClick={() => onNavigate('bugs')} />
           <Kpi label="First-time pass rate" value={pass.pct == null ? '–' : `${pass.pct}%`} caption={passCaption(pass)} title={PASS_TIP} tone={passTone(pass)} onClick={() => onNavigate('analytics')} />
@@ -142,7 +144,8 @@ function LeadView({ header, ctx, me, go, onOpenRelease, onOpenProject, onNavigat
   const team = useMemo(() => ctx.profiles.filter((p) => p.teamId && p.teamId === me.teamId), [ctx, me.teamId]);
   const people = useMemo(() => peopleWorkload(ctx, team), [ctx, team]);
   const attention = useMemo(() => attentionForLead(ctx, { me, people }), [ctx, me, people]);
-  const health = useMemo(() => projectHealth(ctx), [ctx]);
+  const healthQ = useProjectHealth(useMemo(() => ctx.projects.map((p) => p.id), [ctx.projects]));
+  const health = useMemo(() => projectHealth(ctx, ctx.projects, healthQ.byId), [ctx, healthQ.byId]);
   const rf = useMemo(() => releaseFlow(ctx), [ctx]);
   const bf = useMemo(() => bugFlow(ctx), [ctx]);
   const trend = useMemo(() => weeklyTrend(ctx, 'bugs'), [ctx]);

@@ -8,6 +8,7 @@ import { historicalBugs, filterReleases } from '@shared/filters.js';
 import { computeReleaseMetrics, computeBottlenecks, computeWorkload } from '@shared/releaseMetrics.js';
 import { aggregateBugMetrics, bugWorkflow, isActiveBug } from '@shared/bugMetrics.js';
 import { ReleaseHistory } from './ReleaseHistory.jsx';
+import { useProjectHealth } from '@shared/useProjectHealth.js';
 import {
   SubTabs, Segmented, StatBig, StatSmall, PassRing, Pill, AlertCard, Chevron, DataTable, passTone,
 } from '@shared/dashboard-kit.jsx';
@@ -37,6 +38,8 @@ export function ManagerDashboard({ projects, releases, bugs, profiles, teams, pr
   const [member, setMember] = useState(null);
 
   const releaseById = useMemo(() => Object.fromEntries(releases.map((r) => [r.id, r])), [releases]);
+  // project health: the one rule (src/shared/projectHealth.js); the old thresholds only as a fallback
+  const healthQ = useProjectHealth(useMemo(() => projects.map((p) => p.id), [projects]));
   const teamsById = useMemo(() => Object.fromEntries(teams.map((t) => [t.id, t])), [teams]);
 
   const win = rangeWindow(range, cFrom, cTo);
@@ -90,7 +93,7 @@ export function ManagerDashboard({ projects, releases, bugs, profiles, teams, pr
     const crit = pbugs.filter((b) => isActiveBug(b) && b.severity === 'critical').length;
     const pm = computeReleaseMetrics(prel, pbugs, { releaseById });
     const rate = pm.decided ? pm.passRate : 100;
-    return { id: p.id, name: p.name, team: teamsById[p.teamId]?.name || '—', active, open, crit, rate, decided: pm.decided, health: projectHealth(open, crit, rate) };
+    return { id: p.id, name: p.name, team: teamsById[p.teamId]?.name || '—', active, open, crit, rate, decided: pm.decided, health: healthQ.byId[p.id] || projectHealth(open, crit, rate) };
   });
 
   const workload = computeWorkload(profiles, relAll, bugsAll, 'all');
@@ -231,7 +234,7 @@ export function ManagerDashboard({ projects, releases, bugs, profiles, teams, pr
               { label: 'Active Bugs', render: (r) => (r.open ? <Pill label={r.open} tone="danger" /> : 0) },
               { label: 'Critical', render: (r) => (r.crit ? <Pill label={r.crit} tone="danger" /> : 0) },
               { label: 'Pass rate', render: (r) => (r.decided ? <Pill label={`${r.rate}%`} tone={passTone(r.rate)} /> : '—') },
-              { label: 'Health', render: (r) => <Pill label={r.health.label} tone={r.health.tone} /> },
+              { label: 'Health', render: (r) => <span title={r.health.reason || undefined}><Pill label={r.health.label} tone={r.health.tone} /></span> },
             ]}
           />
         </>
