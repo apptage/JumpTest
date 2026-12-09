@@ -205,6 +205,12 @@ export function TeamsTab({ teams, profiles, projects, isSubmitting, onCreateTeam
   const members = (id) => profiles.filter((p) => p.teamId === id);
   const leadOf = (id) => members(id).find((p) => p.role === 'Team Lead');
   const projCount = (id) => projects.filter((p) => p.teamId === id).length;
+  // active / not active: the one project health rule (Not active = no activity for 30 days)
+  const teamProjects = projects.filter((p) => p.teamId);
+  const healthQ = useProjectHealth(useMemo(() => teamProjects.map((p) => p.id), [projects])); // eslint-disable-line react-hooks/exhaustive-deps
+  const known = !healthQ.loading && Object.keys(healthQ.byId).length > 0;
+  const activeOf = (list) => list.filter((p) => healthQ.byId[p.id] && healthQ.byId[p.id].key !== 'idle').length;
+  const notActiveOf = (list) => list.filter((p) => healthQ.byId[p.id]?.key === 'idle').length;
   function add() {
     if (!name.trim()) return;
     onCreateTeam(name.trim());
@@ -217,7 +223,9 @@ export function TeamsTab({ teams, profiles, projects, isSubmitting, onCreateTeam
       <div className="stat-row" style={{ marginBottom: 16 }}>
         <StatSmall label="Teams" value={teams.length} />
         <StatSmall label="People assigned" value={profiles.filter((p) => p.teamId).length} />
-        <StatSmall label="Projects" value={projects.filter((p) => p.teamId).length} />
+        <StatSmall label="Projects" value={teamProjects.length} />
+        <StatSmall label="Active projects" value={known ? activeOf(teamProjects) : '…'} color="var(--success)" />
+        <StatSmall label="Not active" value={known ? notActiveOf(teamProjects) : '…'} />
         <StatSmall
           label="Without a lead"
           value={noLeadCount}
@@ -270,6 +278,15 @@ export function TeamsTab({ teams, profiles, projects, isSubmitting, onCreateTeam
                   <div style={{ fontSize: 12, color: 'var(--color-text-secondary)', marginTop: 4 }}>
                     {members(t.id).length} member{members(t.id).length === 1 ? '' : 's'} · {projCount(t.id)} project
                     {projCount(t.id) === 1 ? '' : 's'}
+                    {known && projCount(t.id) > 0 && (() => {
+                      const list = projects.filter((p) => p.teamId === t.id);
+                      return (
+                        <span title="Not active: nothing in QA, no task in progress and no activity for 30 days">
+                          {' · '}<b className="tnum" style={{ color: 'var(--success)' }}>{activeOf(list)}</b> active
+                          {' · '}<b className="tnum" style={{ color: 'var(--color-text-primary)' }}>{notActiveOf(list)}</b> not active
+                        </span>
+                      );
+                    })()}
                   </div>
                 </div>
                 <button
