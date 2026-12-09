@@ -579,11 +579,38 @@ export function UsersTab({
     setBusyId(null);
   }
 
+  async function setLeft(p, left) {
+    const ok = await confirmAction(left ? {
+      title: `Mark ${p.name} as left?`,
+      message: `${p.name} won't be able to sign in, and comes off their team and projects. Everything they did stays: builds, bugs, logged time and QA decisions. You can restore them later.`,
+      confirmLabel: 'Mark as left',
+      danger: true,
+    } : {
+      title: `Restore ${p.name}?`,
+      message: `${p.name} will be able to sign in again${p.formerTeamId && teamsById[p.formerTeamId] ? ` and goes back on ${teamsById[p.formerTeamId].name}` : ''}. Add them back to projects from each project's Settings.`,
+      confirmLabel: 'Restore',
+    });
+    if (!ok) return;
+    setBusyId(p.id);
+    try {
+      await api.setPersonLeft(p.id, left);
+      showToast(left ? `${p.name} marked as left` : `${p.name} restored`);
+      refetchProfiles();
+    } catch (e) {
+      showToast(e.message, 'error');
+    } finally {
+      setBusyId(null);
+    }
+  }
+
   async function removeUser(p) {
     if (
-      !await confirmAction(
-        `Permanently delete ${p.name}? This removes them from both the app and the authentication system.`
-      )
+      !await confirmAction({
+        title: `Permanently delete ${p.name}?`,
+        message: `This also deletes all of their logged time and project memberships, and their builds and bugs lose the link to them. It can't be undone.${p.leftAt ? '' : '\n\nIf they resigned, use Mark as left instead: it keeps their history.'}`,
+        confirmLabel: 'Delete permanently',
+        danger: true,
+      })
     )
       return;
     setBusyId(p.id);
@@ -603,32 +630,38 @@ export function UsersTab({
   const [q, setQ] = useState('');
   const [roleFilter, setRoleFilter] = useState('all');
   const [teamFilter, setTeamFilter] = useState('all');
+  const [statusFilter, setStatusFilter] = useState('current'); // current | left | all
   const [visible, setVisible] = useState(15);
+  const canMarkLeft = (p) => p.id !== currentUser.id && (isAdmin || (viewerIsPm && p.role !== 'Admin'));
+  const leftCount = profiles.filter((p) => p.leftAt).length;
+  const current = profiles.filter((p) => !p.leftAt);
   const fSel = filterSelect;
 
   const term = q.trim().toLowerCase();
   const filteredUsers = profiles.filter(
     (p) =>
+      (statusFilter === 'all' || (statusFilter === 'left' ? !!p.leftAt : !p.leftAt)) &&
       (p.name.toLowerCase().includes(term) ||
         (p.email || '').toLowerCase().includes(term)) &&
       (roleFilter === 'all' || p.role === roleFilter) &&
       (teamFilter === 'all' ||
-        (teamFilter === 'none' ? !p.teamId : p.teamId === teamFilter))
+        (teamFilter === 'none' ? !p.teamId : p.teamId === teamFilter || (!!p.leftAt && p.formerTeamId === teamFilter)))
   );
   const pageUsers = filteredUsers.slice(0, visible);
 
-  const roleCount = (r) => profiles.filter((p) => p.role === r).length;
+  const roleCount = (r) => current.filter((p) => p.role === r).length;
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
       {/* KPI header — role distribution */}
       <div className="stat-row" style={{ marginBottom: 4 }}>
-        <StatSmall label="Total" value={profiles.length} />
+        <StatSmall label="Total" value={current.length} />
         <StatSmall label="Admins" value={roleCount('Admin')} />
         <StatSmall label="Team Leads" value={roleCount('Team Lead')} />
         <StatSmall label="Project Managers" value={roleCount(PM_ROLE)} />
         <StatSmall label="QA" value={roleCount('QA')} />
         <StatSmall label="Developers" value={roleCount('Developer')} />
+        {leftCount > 0 && <StatSmall label="Left" value={leftCount} />}
       </div>
 
       {isAdmin && (
@@ -665,6 +698,11 @@ export function UsersTab({
             ))}
           </select>
         )}
+        <select aria-label="Status" style={fSel} value={statusFilter} onChange={(e) => { setStatusFilter(e.target.value); setVisible(15); }}>
+          <option value="current">Current people</option>
+          <option value="left">Left{leftCount ? ` (${leftCount})` : ''}</option>
+          <option value="all">Everyone</option>
+        </select>
         <span
           style={{
             fontSize: 12,
@@ -698,12 +736,18 @@ export function UsersTab({
                 </div>
                 <div style={{ fontSize: 12, color: 'var(--color-text-secondary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{p.email}</div>
               </div>
-              <Pill label={p.role} tone={roleTone} />
+              {p.leftAt ? <Pill label="Left" tone="neutral" /> : <Pill label={p.role} tone={roleTone} />}
             </div>
+            {p.leftAt && (
+              <div style={{ fontSize: 12, color: 'var(--color-text-secondary)', marginTop: -4 }}>
+                {p.role} · left on {new Date(p.leftAt).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })}
+                {p.formerTeamId && teamsById[p.formerTeamId] ? ` · was on ${teamsById[p.formerTeamId].name}` : ''}
+              </div>
+            )}
 
             <UserSummary s={summaries[p.id]} role={p.role} hoursLoading={timeLogs.loading} />
 
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+            {!p.leftAt && <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
               {isAdmin ? (
                 <label style={{ display: 'block', minWidth: 0 }}>
                   <span style={fieldLbl}>Team</span>
@@ -739,17 +783,27 @@ export function UsersTab({
                   ))}
                 </select>
               </label>
-            </div>
+            </div>}
 
-            {(canEdit || isAdmin) && (
+            {(canEdit || isAdmin || canMarkLeft(p)) && (
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
-            {canEdit && (
+            {canEdit && !p.leftAt && (
               <button
                 onClick={() => setEditing(p)}
                 disabled={busyId === p.id}
                 style={{ ...ghostButton, padding: '8px 12px', minHeight: 0, fontSize: 12 }}
               >
                 Edit details
+              </button>
+            )}
+            {canMarkLeft(p) && (
+              <button
+                onClick={() => setLeft(p, !p.leftAt)}
+                disabled={busyId === p.id}
+                title={p.leftAt ? 'Let them sign in again' : 'They resigned: block sign-in, keep their history'}
+                style={{ ...ghostButton, padding: '8px 12px', minHeight: 0, fontSize: 12 }}
+              >
+                {p.leftAt ? 'Restore' : 'Mark as left'}
               </button>
             )}
             {isAdmin && (

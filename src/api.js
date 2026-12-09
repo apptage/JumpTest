@@ -28,6 +28,9 @@ export function mapProfile(p) {
     name: p.name,
     role: p.role,
     teamId: p.team_id ?? null,
+    leftAt: p.left_at ?? null, // resigned: hidden from pickers and counts, history kept
+    leftBy: p.left_by ?? null,
+    formerTeamId: p.former_team_id ?? null,
   };
 }
 
@@ -256,6 +259,19 @@ export async function ensureProfile(session) {
     // ignore — may race with the trigger; we re-fetch below
   }
   return fetchProfileById(session.user.id);
+}
+
+/* Mark someone as left (resigned) or restore them: blocks / unblocks sign-in and
+   takes them off their team and projects, keeping all their history
+   (admin-user-status Edge Function). */
+export async function setPersonLeft(id, left) {
+  const { data, error } = await supabase.functions.invoke('admin-user-status', { body: { id, left } });
+  if (error) {
+    let msg = error.message;
+    try { msg = (await error.context?.json())?.error || msg; } catch { /* keep the generic message */ }
+    throw new Error(msg);
+  }
+  if (data?.error) throw new Error(data.error);
 }
 
 export async function adminDeleteUser(id) {

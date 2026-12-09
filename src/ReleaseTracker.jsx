@@ -334,7 +334,7 @@ export default function ReleaseTracker() {
     projects,
     releases,
     bugs,
-    profiles,
+    profiles: allProfiles,
     teams,
     projectMembers,
     checklistItems,
@@ -377,11 +377,14 @@ export default function ReleaseTracker() {
     return m;
   }, [projects]);
 
+  // people who left (resigned) stay in profilesById so their names show on
+  // old work, but are out of every picker, team and count (profiles)
+  const profiles = useMemo(() => allProfiles.filter((p) => !p.leftAt), [allProfiles]);
   const profilesById = useMemo(() => {
     const m = {};
-    profiles.forEach((p) => (m[p.id] = p));
+    allProfiles.forEach((p) => (m[p.id] = p));
     return m;
-  }, [profiles]);
+  }, [allProfiles]);
 
   /* ---- project-membership scoping (app-level) ----
      Non-admins see only projects they're an active member of (home members of
@@ -1451,6 +1454,16 @@ export default function ReleaseTracker() {
   const myPeople = isExecutive ? profiles : profiles.filter((p) => p.teamId === myTeamId);
   const myTeams = isExecutive ? teams : teams.filter((t) => t.id === myTeamId);
   const visibleProfiles = isAdmin || isPmUser ? profiles : myPeople;
+  // the Users page also lists people who left (Admins and Project Managers)
+  const usersPageProfiles = isAdmin || isPmUser ? allProfiles : myPeople;
+  // reports cover past work too: people who left are listed on their old team, marked (left)
+  // (plain values: this is after the early returns, so no hooks here)
+  const reportPeople = [
+    ...myPeople,
+    ...allProfiles.filter((p) => p.leftAt)
+      .map((p) => ({ ...p, teamId: p.formerTeamId, name: `${p.name} (left)` }))
+      .filter((p) => isExecutive || (p.teamId && p.teamId === myTeamId)),
+  ];
 
   return (
     <TimerProvider user={user} projects={timerProjects} showToast={showToast}>
@@ -1725,7 +1738,7 @@ export default function ReleaseTracker() {
                   isAdmin={isAdmin}
                   isPm={isPmUser}
                   myTeamId={myTeamId}
-                  profiles={visibleProfiles}
+                  profiles={usersPageProfiles}
                   teams={teams}
                   teamsById={teamsById}
                   releases={lr}
@@ -1781,7 +1794,7 @@ export default function ReleaseTracker() {
                     projects={reportProjects}
                     releases={legacy ? reportReleases : undefined}
                     bugs={legacy ? reportBugs : undefined}
-                    profiles={myPeople}
+                    profiles={reportPeople}
                     teams={myTeams}
                     projectMembers={projectMembers}
                     projectsById={projectsById}
