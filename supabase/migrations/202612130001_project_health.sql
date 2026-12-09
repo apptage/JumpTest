@@ -8,7 +8,7 @@
 --
 --   At risk          3+ open Critical bugs, or a deadline has passed with the work unfinished
 --   Needs attention  1–2 open Critical bugs, 3+ open Major bugs, or a deadline within 7 days
---   Idle             nothing in QA, no task in progress, no activity for 30 days
+--   Not active       nothing in QA, no task in progress, no activity for 30 days
 --   On track         everything else
 --
 -- "Open" bug: open, in progress, needs clarification or close requested. A bug

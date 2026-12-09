@@ -220,7 +220,7 @@ export function computeProjectSummaries(releases, bugs) {
       : s.inQa ? { label: 'In QA', tone: 'info' }
       : s.latest?.status === 'sent_back' ? { label: 'Needs fixes', tone: 'warning' }
       : s.latest?.status === 'approved' ? { label: 'On track', tone: 'success' }
-      : { label: 'Idle', tone: 'neutral' };
+      : { label: 'Not active', tone: 'neutral' };
   });
   return out;
 }
@@ -243,7 +243,7 @@ export function projectSummaryFromCounts(c) {
     : s.inQa ? { label: 'In QA', tone: 'info' }
     : s.latest?.status === 'sent_back' ? { label: 'Needs fixes', tone: 'warning' }
     : s.latest?.status === 'approved' ? { label: 'On track', tone: 'success' }
-    : { label: 'Idle', tone: 'neutral' };
+    : { label: 'Not active', tone: 'neutral' };
   return s;
 }
 

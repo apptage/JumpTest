@@ -177,7 +177,7 @@ export function turnaround30(ctx, releases = ctx.releases) {
 }
 
 /* ---------- project health ---------- */
-const HEALTH_RANK = { 'At risk': 0, 'Needs attention': 1, 'Needs fixes': 1, 'In QA': 2, 'On track': 3, Idle: 4, 'No builds': 5 };
+const HEALTH_RANK = { 'At risk': 0, 'Needs attention': 1, 'Needs fixes': 1, 'In QA': 2, 'On track': 3, 'Not active': 4, 'No builds': 5 };
 /* healthById: from the one health rule (useProjectHealth). A project it has no
    answer for (migration not applied yet) keeps the old build-based status. */
 export function projectHealth(ctx, projects = ctx.projects, healthById = null) {
@@ -193,7 +193,7 @@ export function projectHealth(ctx, projects = ctx.projects, healthById = null) {
     const s = sums[p.id] || { builds: 0, inQa: 0, openBugs: 0, blockingBugs: 0, status: { label: 'No builds', tone: 'neutral' } };
     const overdue = (tasksBy[p.id] || []).filter((t) => isOverdue(t, ctx.now)).length;
     let status = s.status;
-    if (p.type === 'cms') status = (tasksBy[p.id] || []).length ? { label: overdue ? 'At risk' : 'On track', tone: overdue ? 'danger' : 'success' } : { label: 'Idle', tone: 'neutral' };
+    if (p.type === 'cms') status = (tasksBy[p.id] || []).length ? { label: overdue ? 'At risk' : 'On track', tone: overdue ? 'danger' : 'success' } : { label: 'Not active', tone: 'neutral' };
     const reasons = [];
     if (s.blockingBugs) reasons.push(plural(s.blockingBugs, 'blocking bug'));
     else if (s.openBugs) reasons.push(plural(s.openBugs, 'open bug'));

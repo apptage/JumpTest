@@ -84,7 +84,7 @@ function verdict({ passRate, active, critical, overdue }) {
 /* overall verdict for the projects in view, from each project's health (the one rule) */
 function portfolioVerdict(healths, projects, byId) {
   const t = healthTally(healths);
-  const counts = [t.at_risk && `${t.at_risk} at risk`, t.attention && `${t.attention} need${t.attention === 1 ? 's' : ''} attention`, t.on_track && `${t.on_track} on track`, t.idle && `${t.idle} idle`].filter(Boolean).join(' · ');
+  const counts = [t.at_risk && `${t.at_risk} at risk`, t.attention && `${t.attention} need${t.attention === 1 ? 's' : ''} attention`, t.on_track && `${t.on_track} on track`, t.idle && `${t.idle} not active`].filter(Boolean).join(' · ');
   const names = (key) => projects.filter((p) => byId[p.id]?.key === key).slice(0, 3).map((p) => p.name).join(', ');
   const total = healths.length;
   if (t.at_risk) return { tone: 'danger', label: `${t.at_risk} of ${total} at risk`, why: `${counts}. At risk: ${names('at_risk')}${t.at_risk > 3 ? '…' : ''}.`, rules: HEALTH_RULES_TEXT };

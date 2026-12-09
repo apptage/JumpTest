@@ -5,7 +5,7 @@
 
      At risk          3+ open Critical bugs, or a deadline passed with the work unfinished
      Needs attention  1–2 open Critical bugs, 3+ open Major bugs, or a deadline within 7 days
-     Idle             nothing in QA, no task in progress, no activity for 30 days
+     Not active         nothing in QA, no task in progress, no activity for 30 days
      On track         everything else
 
    Progress and pass rate are shown as numbers, never as health. */
@@ -14,14 +14,14 @@ export const HEALTH_LEVELS = {
   at_risk: { key: 'at_risk', label: 'At risk', tone: 'danger', rank: 0 },
   attention: { key: 'attention', label: 'Needs attention', tone: 'warning', rank: 1 },
   on_track: { key: 'on_track', label: 'On track', tone: 'success', rank: 2 },
-  idle: { key: 'idle', label: 'Idle', tone: 'neutral', rank: 3 },
+  idle: { key: 'idle', label: 'Not active', tone: 'neutral', rank: 3 },
 };
 export const HEALTH_ORDER = ['at_risk', 'attention', 'on_track', 'idle'];
 
 export const HEALTH_RULES = [
   ['At risk', '3 or more open Critical bugs, or a deadline has passed with the work unfinished'],
   ['Needs attention', '1–2 open Critical bugs, 3 or more open Major bugs, or a deadline within 7 days'],
-  ['Idle', 'Nothing in QA, no task in progress and no activity for 30 days'],
+  ['Not active', 'Nothing in QA, no task in progress and no activity for 30 days'],
   ['On track', 'Everything else'],
 ];
 export const HEALTH_RULES_TEXT = HEALTH_RULES.map(([l, r]) => `${l}: ${r}`).join(' · ');
@@ -58,7 +58,7 @@ export function projectHealth(facts, nowMs = Date.now()) {
   dueSoon.forEach((d) => reasons.push(`${d.label} due ${d.days === 0 ? 'today' : `in ${plural(d.days, 'day')}`} (${d.pct}% done)`));
   if (reasons.length) return pick('attention');
 
-  // Idle
+  // Not active
   const last = facts.lastActivity ? Date.parse(facts.lastActivity) : NaN;
   const quietDays = Number.isNaN(last) ? null : Math.floor((nowMs - last) / DAY);
   if (!facts.inQa && !facts.tasksInProgress && (quietDays == null || quietDays >= IDLE_DAYS)) {

@@ -210,7 +210,7 @@ function WeeklyBarsView({ trend, mode, onMode }) {
 
 /* ---- Project health: worst first, with the reason ---- */
 // the one health rule's levels first; the rest only show until it's available
-const HEALTH_ORDER = [['At risk', 'danger'], ['Needs attention', 'warning'], ['Needs fixes', 'warning'], ['In QA', 'info'], ['On track', 'success'], ['Idle', 'neutral'], ['No builds', 'neutral']];
+const HEALTH_ORDER = [['At risk', 'danger'], ['Needs attention', 'warning'], ['Needs fixes', 'warning'], ['In QA', 'info'], ['On track', 'success'], ['Not active', 'neutral'], ['No builds', 'neutral']];
 function ProjectHealthView({ health, onOpenProject, onNavigate, limit = 8, title = 'Project health' }) {
   const [all, setAll] = useState(false);
   const total = health.rows.length;
