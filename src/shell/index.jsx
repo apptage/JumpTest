@@ -36,18 +36,57 @@ const IconChevron = ({ size = 14, dir = 'down' }) => {
 
 /* ---- nav model: sections in DS order; hidden items are omitted, not disabled ---- */
 export const PAGE_TITLES = {
-  dashboard: 'Dashboard', projecthub: 'Projects', releases: 'Releases',
+  dashboard: 'Dashboard', team: 'Team', projecthub: 'Projects', releases: 'Releases',
   bugs: 'Bugs', wbs: 'WBS', analytics: 'Analytics', users: 'Users',
   teams: 'Teams', brands: 'Brands', settings: 'Settings',
 };
 const SECTION_OF = {
-  dashboard: 'Main', projecthub: 'Work', releases: 'Work', bugs: 'Work', wbs: 'Work',
+  dashboard: 'Main', team: 'Main', projecthub: 'Work', releases: 'Work', bugs: 'Work', wbs: 'Work',
   analytics: 'Insights', users: 'Admin', teams: 'Admin', brands: 'Admin', settings: 'Account',
 };
-function navSections({ canManage, isAdmin, isPm = false }) {
+// Admins and Project Managers: the drill-down. Home (Company → Team → Project)
+// first; the cross-project lists, insights and setup below it.
+const ORG_TITLES = { dashboard: 'Home', team: 'Team', analytics: 'Insights', users: 'People', teams: 'Teams & leads' };
+const ORG_SECTION_OF = {
+  dashboard: 'Main', team: 'Main', projecthub: 'Main', releases: 'Across all projects', bugs: 'Across all projects', wbs: 'Across all projects',
+  analytics: 'Insights', users: 'Admin setup', teams: 'Admin setup', brands: 'Admin setup', settings: 'Account',
+};
+export const pageTitle = (page, orgView) => (orgView && ORG_TITLES[page]) || PAGE_TITLES[page] || 'Dashboard';
+export const sectionOf = (page, orgView) => (orgView ? ORG_SECTION_OF : SECTION_OF)[page] || 'Main';
+// the nav item a page belongs to (a team page sits under Home for Admins and PMs)
+const navKeyOf = (page, orgView) => (orgView && page === 'team' ? 'dashboard' : page);
+
+function navSections({ canManage, isAdmin, isPm = false, orgView = false, isLead = false }) {
+  if (orgView) {
+    return [
+      { label: 'Main', items: [
+        { key: 'dashboard', label: 'Home', Icon: IconGrid, show: true },
+        { key: 'projecthub', label: 'Projects', Icon: IconFolder, show: true },
+      ] },
+      { label: 'Across all projects', items: [
+        { key: 'releases', label: 'Releases', Icon: IconPackage, show: true },
+        { key: 'bugs', label: 'Bugs', Icon: IconBug, show: true },
+        { key: 'wbs', label: 'WBS', Icon: IconTree, show: true },
+      ] },
+      { label: 'Insights', items: [
+        { key: 'analytics', label: 'Insights', Icon: IconChart, show: canManage },
+      ] },
+      { label: 'Admin setup', items: [
+        { key: 'users', label: 'People', Icon: IconUsers, show: canManage },
+        { key: 'teams', label: 'Teams & leads', Icon: IconLayers, show: isAdmin },
+        { key: 'brands', label: 'Brands', Icon: IconTag, show: isAdmin },
+      ] },
+      { label: 'Account', items: [
+        { key: 'settings', label: 'Settings', Icon: IconCog, show: true },
+      ] },
+    ]
+      .map((s) => ({ ...s, items: s.items.filter((i) => i.show) }))
+      .filter((s) => s.items.length);
+  }
   return [
     { label: 'Main', items: [
       { key: 'dashboard', label: 'Dashboard', Icon: IconGrid, show: true },
+      { key: 'team', label: 'My team', Icon: IconLayers, show: isLead },
     ] },
     { label: 'Work', items: [
       { key: 'projecthub', label: 'Projects', Icon: IconFolder, show: true },
@@ -100,8 +139,8 @@ export function useNavMode() {
 /* ================================================================== */
 /* AppSidebar                                                          */
 /* ================================================================== */
-export function NavRail({ page, onNavigate, teamName, brand, canManage, isAdmin, isPm = false, collapsed: userCollapsed, onToggleCollapsed, mode = 'full', drawerOpen = false, onCloseDrawer }) {
-  const sections = navSections({ canManage, isAdmin, isPm });
+export function NavRail({ page, onNavigate, teamName, brand, canManage, isAdmin, isPm = false, orgView = false, isLead = false, collapsed: userCollapsed, onToggleCollapsed, mode = 'full', drawerOpen = false, onCloseDrawer }) {
+  const sections = navSections({ canManage, isAdmin, isPm, orgView, isLead });
   const inDrawer = mode === 'drawer';
   // tablets always get the icon rail; the drawer always shows labels
   const collapsed = mode === 'rail' ? true : inDrawer ? false : userCollapsed;
@@ -146,7 +185,7 @@ export function NavRail({ page, onNavigate, teamName, brand, canManage, isAdmin,
             <div className="nav-section">{s.label}</div>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
               {s.items.map((it) => {
-                const active = page === it.key;
+                const active = navKeyOf(page, orgView) === it.key;
                 return (
                   <button
                     key={it.key}
@@ -198,7 +237,7 @@ export function NavRail({ page, onNavigate, teamName, brand, canManage, isAdmin,
 /* AppHeader                                                           */
 /* ================================================================== */
 export function AppHeader({
-  user, page, canSubmit, canManage, canCreateProject = canManage, isAdmin, collapsed, onToggleCollapsed,
+  user, page, canSubmit, canManage, canCreateProject = canManage, isAdmin, orgView = false, collapsed, onToggleCollapsed,
   navMode = 'full', menuOpen = false, onOpenMenu,
   unread, notifOpen, notifications, projects, releases, bugs, searchScopeIds = null, projectsById,
   onToggleNotif, onNotifClick, onMarkAllRead,
@@ -230,9 +269,9 @@ export function AppHeader({
 
       {/* HeaderContextTitle — breadcrumb: section › page (muted) */}
       <nav className="crumb" aria-label="Breadcrumb">
-        <span className="sect">{SECTION_OF[page] || 'Main'}</span>
+        <span className="sect">{sectionOf(page, orgView)}</span>
         <span className="sep">/</span>
-        <span className="page">{PAGE_TITLES[page] || 'Dashboard'}</span>
+        <span className="page">{pageTitle(page, orgView)}</span>
       </nav>
 
       {/* global search */}

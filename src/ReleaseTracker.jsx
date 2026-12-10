@@ -120,7 +120,7 @@ import { BrandsTab } from '@features/brands';
 import { SubmitModal, EditReleaseModal, DetailModal } from '@features/releases';
 import { AuthScreen, SetPasswordScreen, ConfirmResetScreen } from '@features/auth';
 import { BugsPage, BugPage } from '@features/bugs';
-import { DashboardHome, ReleasesPage } from '@features/dashboard';
+import { DashboardHome, ReleasesPage, CompanyHome, TeamPage } from '@features/dashboard';
 import { ProjectHub } from '@features/project-hub';
 import { ReportsSection } from '@features/reports';
 import { NavRail, AppHeader, SettingsPage, useNavMode, AppSkeleton } from '@/shell';
@@ -165,6 +165,7 @@ export default function ReleaseTracker() {
   const hubTab = hubProjectId ? parts[1] || null : null;
   const hubSub = hubProjectId ? parts[2] || null : null;
   const bugId = page === 'bugs' ? parts[0] || null : null;
+  const teamPageId = page === 'team' ? parts[0] || null : null;
   const analyticsMember = page === 'analytics' && parts[0] === 'person' ? parts[1] || null : null;
   const analyticsTab = page === 'analytics' && parts[0] !== 'person' ? parts[0] || null : null;
   const setSelectedId = useCallback((id) => (id ? go(paths.release(id)) : goBack(paths.releases())), [go, goBack]);
@@ -1479,6 +1480,8 @@ export default function ReleaseTracker() {
             canManage={canManage}
             isAdmin={isAdmin}
             isPm={isPmUser}
+            orgView={isExecutive}
+            isLead={isLead}
             collapsed={navCollapsed}
             onToggleCollapsed={toggleNav}
             mode={navMode}
@@ -1494,6 +1497,7 @@ export default function ReleaseTracker() {
               canManage={canManage}
               canCreateProject={canCreate}
               isAdmin={isAdmin}
+              orgView={isExecutive}
               collapsed={navCollapsed}
               onToggleCollapsed={toggleNav}
               navMode={navMode}
@@ -1519,7 +1523,22 @@ export default function ReleaseTracker() {
               onSettings={() => setPage('settings')}
               onSignOut={handleSignOut}
             />
-        {page === 'dashboard' && (
+        {page === 'dashboard' && isExecutive && (
+          <div className="page-area">
+            <CompanyHome
+              projects={scopedProjects}
+              teams={teams}
+              profiles={profiles}
+              canSubmit={canSubmit}
+              onSubmit={() => setShowSubmit(true)}
+              onOpenTeam={(id) => go(paths.team(id))}
+              onOpenProject={(id) => setHubProjectId(id)}
+              onNavigate={setPage}
+            />
+          </div>
+        )}
+
+        {page === 'dashboard' && !isExecutive && (
           <div className="page-area">
             <DashboardHome
               scopeProjectIds={releasesScopeIds}
@@ -1541,6 +1560,21 @@ export default function ReleaseTracker() {
 
         {page !== 'dashboard' && (
           <div className="page-area anim-in">
+            {page === 'team' && canManage && (
+              <TeamPage
+                teamId={teamPageId || myTeamId}
+                teams={teams}
+                projects={scopedProjects}
+                profiles={profiles}
+                isAdmin={isAdmin}
+                canGoUp={isExecutive}
+                onUp={() => setPage('dashboard')}
+                onOpenProject={(id) => setHubProjectId(id)}
+                onOpenPerson={(id) => go(`/analytics/person/${id}`)}
+                onNavigate={setPage}
+              />
+            )}
+
             {page === 'projecthub' && (
               <ProjectHub
                 user={user}
@@ -1575,6 +1609,8 @@ export default function ReleaseTracker() {
                 onCreateProject={handleCreateProject}
                 onUpdateProject={handleUpdateProject}
                 onDeleteProject={handleDeleteProject}
+                onOpenCompany={isExecutive ? () => setPage('dashboard') : null}
+                onOpenTeam={isExecutive || isLead ? (id) => go(isExecutive ? paths.team(id) : '/team') : null}
                 onAddChecklistItem={handleAddChecklistItem}
                 onDeleteChecklistItem={handleDeleteChecklistItem}
                 onOpenRelease={(id) => setSelectedId(id)}

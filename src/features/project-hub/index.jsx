@@ -23,6 +23,7 @@ import { isActiveBug, isActiveStatus, isClosedStatus, formatVersion, isCmsProjec
 import { CmsOverview, CmsTasksTab, CmsJourneyTab, useCmsData } from '@features/cms';
 import { IconPackage, IconBug, IconTree, IconFolder, IconGlobe, IconSmartphone, IconLayers, IconSearch } from '@/icons.jsx';
 import { WbsPage } from '@features/wbs';
+import { Breadcrumb } from '@features/dashboard/home/drilldown.jsx';
 import { ReleaseHistory } from '@features/analytics/ReleaseHistory.jsx';
 import { ProjectMembersSection, ProjectsTab, PROJECTS_FILTERS, EditProjectModal, ManageProjectModal } from '@features/admin';
 import { managesProject, canMoveProjectTeam } from '@shared/permissions.js';
@@ -500,6 +501,8 @@ export function ProjectHub({
   // the project list (the former Manage Projects page)
   isAdmin = false, myTeamId = null, teamsById = {}, checklistItems = [], brands = [], createSignal = 0,
   onCreateProject, onUpdateProject, onDeleteProject, onAddChecklistItem, onDeleteChecklistItem,
+  // the drill-down above a project: Company › Team › Project (when given)
+  onOpenCompany = null, onOpenTeam = null,
 }) {
   // kept here so the search, filters and page survive opening a project and coming back
   const [pickerFilters, setPickerFilters] = useState(PROJECTS_FILTERS);
@@ -721,7 +724,19 @@ export function ProjectHub({
   return (
     <div className="anim-in" style={{ maxWidth: 1460, margin: '0 auto' }}>
       {/* breadcrumb + header */}
-      <button style={{ ...ghostButton, padding: '4px 12px', marginBottom: 16 }} onClick={() => setSel(null)}>← All projects</button>
+      {(() => {
+        const team = teams.find((t) => t.id === project.teamId) || teams.find((t) => t.id === project.cmsTeamId);
+        if (!onOpenCompany && !onOpenTeam) {
+          return <button style={{ ...ghostButton, padding: '4px 12px', marginBottom: 16 }} onClick={() => setSel(null)}>← All projects</button>;
+        }
+        const crumbs = [
+          onOpenCompany && { label: 'Company', onClick: onOpenCompany },
+          team && { label: team.name, onClick: onOpenTeam ? () => onOpenTeam(team.id) : null },
+          !team && onOpenCompany && { label: 'No team', onClick: onOpenTeam ? () => onOpenTeam('none') : null },
+          { label: project.name },
+        ].filter(Boolean);
+        return <div style={{ marginBottom: 16 }}><Breadcrumb items={crumbs} /></div>;
+      })()}
       <PageHeader
         icon={<IconPackage size={18} />}
         title={<span style={{ display: 'inline-flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>

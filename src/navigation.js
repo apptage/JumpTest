@@ -1,6 +1,7 @@
 /** App Router paths for the main workspace (Next.js). */
 export const APP_PAGES = [
   'dashboard',
+  'team',
   'projecthub',
   'releases',
   'bugs',
@@ -38,6 +39,7 @@ export const paths = {
   newRelease: () => '/releases/new',
   projects: () => '/projecthub',
   project: (id, tab, sub) => `/projecthub/${id}${tab && tab !== 'overview' ? `/${tab}` : ''}${sub ? `/${sub}` : ''}`,
+  team: (id) => `/team/${id}`,
   bugs: () => '/bugs',
   bug: (id) => `/bugs/${id}`,
 };
