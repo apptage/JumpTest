@@ -120,7 +120,7 @@ import { BrandsTab } from '@features/brands';
 import { SubmitModal, EditReleaseModal, DetailModal } from '@features/releases';
 import { AuthScreen, SetPasswordScreen, ConfirmResetScreen } from '@features/auth';
 import { BugsPage, BugPage } from '@features/bugs';
-import { DashboardHome, ReleasesPage, CompanyHome, TeamPage } from '@features/dashboard';
+import { DashboardHome, ReleasesPage, CompanyHome, TeamPage, TaskPage } from '@features/dashboard';
 import { ProjectHub } from '@features/project-hub';
 import { ReportsSection } from '@features/reports';
 import { NavRail, AppHeader, SettingsPage, useNavMode, AppSkeleton } from '@/shell';
@@ -166,6 +166,7 @@ export default function ReleaseTracker() {
   const hubSub = hubProjectId ? parts[2] || null : null;
   const bugId = page === 'bugs' ? parts[0] || null : null;
   const teamPageId = page === 'team' ? parts[0] || null : null;
+  const taskPageId = page === 'task' ? parts[0] || null : null;
   const analyticsMember = page === 'analytics' && parts[0] === 'person' ? parts[1] || null : null;
   const analyticsTab = page === 'analytics' && parts[0] !== 'person' ? parts[0] || null : null;
   const setSelectedId = useCallback((id) => (id ? go(paths.release(id)) : goBack(paths.releases())), [go, goBack]);
@@ -1553,6 +1554,7 @@ export default function ReleaseTracker() {
               onSubmit={() => setShowSubmit(true)}
               onOpenRelease={(id) => setSelectedId(id)}
               onOpenProject={(id) => setHubProjectId(id)}
+              onOpenTask={(id) => go(paths.task(id))}
               onNavigate={setPage}
             />
           </div>
@@ -1572,6 +1574,25 @@ export default function ReleaseTracker() {
                 onOpenProject={(id) => setHubProjectId(id)}
                 onOpenPerson={(id) => go(`/analytics/person/${id}`)}
                 onNavigate={setPage}
+              />
+            )}
+
+            {page === 'task' && (
+              <TaskPage
+                taskId={taskPageId}
+                user={user}
+                projectsById={projectsById}
+                profilesById={profilesById}
+                teams={teams}
+                isExecutive={isExecutive}
+                isLead={isLead}
+                canManageProject={canManage}
+                onOpenCompany={() => setPage('dashboard')}
+                onOpenTeam={(id) => go(isExecutive ? paths.team(id) : '/team')}
+                onOpenProject={(id) => setHubProjectId(id)}
+                onOpenPlan={(id) => go(paths.project(id, 'plan'))}
+                onOpenRelease={(id) => setSelectedId(id)}
+                onOpenBug={(id) => go(paths.bug(id))}
               />
             )}
 

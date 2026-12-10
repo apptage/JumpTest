@@ -2,6 +2,7 @@
 export const APP_PAGES = [
   'dashboard',
   'team',
+  'task',
   'projecthub',
   'releases',
   'bugs',
@@ -40,6 +41,7 @@ export const paths = {
   projects: () => '/projecthub',
   project: (id, tab, sub) => `/projecthub/${id}${tab && tab !== 'overview' ? `/${tab}` : ''}${sub ? `/${sub}` : ''}`,
   team: (id) => `/team/${id}`,
+  task: (id) => `/task/${id}`,
   bugs: () => '/bugs',
   bug: (id) => `/bugs/${id}`,
 };

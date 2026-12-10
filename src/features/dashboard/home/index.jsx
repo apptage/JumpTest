@@ -54,7 +54,7 @@ function bugItems(ctx, bugs, onOpenRelease) {
       };
     });
 }
-function taskItems(ctx, tasks, onNavigate) {
+function taskItems(ctx, tasks, onNavigate, onOpenTask) {
   return sortTasks(tasks, ctx.now).map((t) => {
     const project = ctx.projectById[t.projectId]?.name || 'Project';
     const dueTxt = t.due ? `due ${t.due.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}` : 'no due date';
@@ -67,7 +67,7 @@ function taskItems(ctx, tasks, onNavigate) {
       dot: t.priority === 'High' ? 'var(--danger)' : t.priority === 'Medium' ? 'var(--warning)' : 'var(--color-border-primary)',
       pill: { label: t.statusLabel, tone: t.state === 'blocked' ? 'danger' : t.state === 'doing' ? 'warning' : t.state === 'review' ? 'info' : 'neutral' },
       flag: late ? 'Overdue' : dueSoon(t, ctx.now) ? (days <= 1 ? 'Due tomorrow' : `Due in ${days} days`) : null,
-      onClick: () => onNavigate(t.kind === 'cms' ? 'projecthub' : 'wbs'),
+      onClick: () => (t.kind === 'wbs' && onOpenTask ? onOpenTask(t.id.slice(2)) : onNavigate(t.kind === 'cms' ? 'projecthub' : 'wbs')),
     };
   });
 }
@@ -184,7 +184,7 @@ function LeadView({ header, ctx, me, go, onOpenRelease, onOpenProject, onNavigat
   );
 }
 
-function DeveloperView({ header, ctx, me, go, onOpenRelease, onNavigate }) {
+function DeveloperView({ header, ctx, me, go, onOpenRelease, onNavigate, onOpenTask }) {
   const attention = useMemo(() => attentionForDeveloper(ctx, { me }), [ctx, me]);
   const myBugs = ctx.activeBugs.filter((b) => bugOwnerId(ctx, b) === me.id && ['open', 'in_progress', 'disputed'].includes(b.status));
   const blocking = myBugs.filter((b) => isBlockingSeverity(b.severity)).length;
@@ -207,7 +207,7 @@ function DeveloperView({ header, ctx, me, go, onOpenRelease, onNavigate }) {
         </KpiRow>
         <AttentionList items={attention} onAction={go} emptyText="You have no urgent work. Pick up your next task below." />
         <div className="home-2col">
-          <ItemList title="My tasks" subtitle="Overdue and high priority first." items={taskItems(ctx, myTasks, onNavigate)} empty="No tasks assigned to you." onMore={() => onNavigate('wbs')} moreLabel="Open WBS" />
+          <ItemList title="My tasks" subtitle="Overdue and high priority first." items={taskItems(ctx, myTasks, onNavigate, onOpenTask)} empty="No tasks assigned to you." onMore={() => onNavigate('wbs')} moreLabel="Open WBS" />
           <ItemList title="Bugs to fix" subtitle="On builds you submitted. Most severe first." items={bugItems(ctx, myBugs, onOpenRelease)} empty="No open bugs on your builds." onMore={() => onNavigate('bugs')} moreLabel="All bugs" />
         </div>
         <ItemList
@@ -261,7 +261,7 @@ function QaView({ header, ctx, me, go, onOpenRelease, onNavigate }) {
 const HOME_WINDOW_DAYS = 63;
 export function DashboardHome({
   scopeProjectIds = null, releases, bugs, projects, profiles, teams = [], user, teamName, canSubmit,
-  onSubmit, onOpenRelease, onOpenProject, onNavigate,
+  onSubmit, onOpenRelease, onOpenProject, onNavigate, onOpenTask = null,
 }) {
   const fallback = useMemo(() => (releases || bugs ? { releases: releases || [], bugs: bugs || [] } : null), [releases, bugs]);
   const data = useMetricsData({ scopeProjectIds, since: daysAgo(HOME_WINDOW_DAYS), fallback });
@@ -278,7 +278,7 @@ export function DashboardHome({
     if (action.release) onOpenRelease(action.release);
     else if (action.page) onNavigate(action.page);
   };
-  const props = { ctx, me: user, teams, go, onOpenRelease, onOpenProject, onNavigate };
+  const props = { ctx, me: user, teams, go, onOpenRelease, onOpenProject, onNavigate, onOpenTask };
   const tasksLoading = data.loading || (wantsTasks && (wbsQ.isLoading || cmsQ.isLoading));
   const header = (attention) => (
     <HomeHeader user={user} teamName={teamName} canSubmit={canSubmit} onSubmit={onSubmit} onNavigate={onNavigate} attention={attention} loading={tasksLoading} />

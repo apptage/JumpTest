@@ -522,3 +522,5 @@ a:hover { text-decoration: underline; }
 .drill-card:focus-visible, .drill-row:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
 .drill-row { transition: background .15s; }
 .drill-row:hover { background: var(--color-background-secondary); }
+.task-link { color: inherit; text-decoration: none; }
+.task-link:hover { text-decoration: underline; text-underline-offset: 3px; color: var(--brand); }

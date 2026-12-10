@@ -36,25 +36,25 @@ const IconChevron = ({ size = 14, dir = 'down' }) => {
 
 /* ---- nav model: sections in DS order; hidden items are omitted, not disabled ---- */
 export const PAGE_TITLES = {
-  dashboard: 'Dashboard', team: 'Team', projecthub: 'Projects', releases: 'Releases',
+  dashboard: 'Dashboard', team: 'Team', task: 'Task', projecthub: 'Projects', releases: 'Releases',
   bugs: 'Bugs', wbs: 'WBS', analytics: 'Analytics', users: 'Users',
   teams: 'Teams', brands: 'Brands', settings: 'Settings',
 };
 const SECTION_OF = {
-  dashboard: 'Main', team: 'Main', projecthub: 'Work', releases: 'Work', bugs: 'Work', wbs: 'Work',
+  dashboard: 'Main', team: 'Main', task: 'Work', projecthub: 'Work', releases: 'Work', bugs: 'Work', wbs: 'Work',
   analytics: 'Insights', users: 'Admin', teams: 'Admin', brands: 'Admin', settings: 'Account',
 };
 // Admins and Project Managers: the drill-down. Home (Company → Team → Project)
 // first; the cross-project lists, insights and setup below it.
 const ORG_TITLES = { dashboard: 'Home', team: 'Team', analytics: 'Insights', users: 'People', teams: 'Teams & leads' };
 const ORG_SECTION_OF = {
-  dashboard: 'Main', team: 'Main', projecthub: 'Main', releases: 'Across all projects', bugs: 'Across all projects', wbs: 'Across all projects',
+  dashboard: 'Main', team: 'Main', task: 'Main', projecthub: 'Main', releases: 'Across all projects', bugs: 'Across all projects', wbs: 'Across all projects',
   analytics: 'Insights', users: 'Admin setup', teams: 'Admin setup', brands: 'Admin setup', settings: 'Account',
 };
 export const pageTitle = (page, orgView) => (orgView && ORG_TITLES[page]) || PAGE_TITLES[page] || 'Dashboard';
 export const sectionOf = (page, orgView) => (orgView ? ORG_SECTION_OF : SECTION_OF)[page] || 'Main';
 // the nav item a page belongs to (a team page sits under Home for Admins and PMs)
-const navKeyOf = (page, orgView) => (orgView && page === 'team' ? 'dashboard' : page);
+const navKeyOf = (page, orgView) => (page === 'task' ? 'projecthub' : orgView && page === 'team' ? 'dashboard' : page);
 
 function navSections({ canManage, isAdmin, isPm = false, orgView = false, isLead = false }) {
   if (orgView) {

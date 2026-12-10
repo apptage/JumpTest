@@ -4,6 +4,7 @@
    a bulk-migration path only; the Builder is primary. */
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useQuery } from '@tanstack/react-query';
+import Link from 'next/link';
 import * as api from '@/api.js';
 import { parseWbsFile, parseWbsBulk } from '@/wbs.js';
 import { StartWorkButton, TIMER_EVENT, multiWork } from '@features/timer';
@@ -740,7 +741,9 @@ function WbsItemRow({ item, qa, role, canManage, canEdit, profiles, bugs = [], m
       {/* line 1: the full story point (wraps, never cut off) */}
       <div style={{ display: 'flex', alignItems: 'flex-start', gap: 12 }}>
         <span style={{ fontSize: 13, fontWeight: 500, lineHeight: 1.45, flex: 1, minWidth: 0, overflowWrap: 'anywhere' }}>
-          {item.title}
+          {item.type === 'milestone' ? item.title : (
+            <Link href={`/task/${item.id}`} className="task-link" title="Open the task: its time, builds, bugs and history">{item.title}</Link>
+          )}
           {item.type === 'milestone' && <span style={{ marginLeft: 8, fontSize: 12, color: 'var(--color-text-tertiary)' }}>◆</span>}
           {item.devComments && <span title={item.devComments} style={{ marginLeft: 8, fontSize: 12, color: 'var(--color-text-tertiary)' }}>✎</span>}
           {bugs.length > 0 && (

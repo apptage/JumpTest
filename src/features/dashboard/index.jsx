@@ -5,6 +5,7 @@ import { useQuery, keepPreviousData } from '@tanstack/react-query';
 import * as api from '@/api.js';
 export { DashboardHome } from './home/index.jsx';
 export { CompanyHome, TeamPage, Breadcrumb } from './home/drilldown.jsx';
+export { TaskPage } from './home/TaskPage.jsx';
 import { card, inputStyle, ghostButton, primaryButton, StatusBadge, TypeBadge, Avatar, CountBadge } from '@/ui.jsx';
 import { Chevron, StatBig, SkeletonList } from '@shared/dashboard-kit.jsx';
 import { sideHead, StatusAge, EnvBadge, statusSince, relativeTime, PageHeader, Pager, useDebounced, filterInput, filterSelect, pressable } from '@shared/ui-kit.jsx';

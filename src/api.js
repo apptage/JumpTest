@@ -2040,3 +2040,51 @@ export async function countReleases(projectIds) {
   if (error) throw error;
   return count ?? 0;
 }
+
+/* Everything about one WBS task in one call, for the task page (level 4 of the
+   drill-down): the task, the time logged on it and on its bugs, the builds that
+   carried it and its bugs. A log that covers several tasks or bugs counts here
+   for its share only (hours ÷ items), the same as the WBS screen.
+   → { item, logs, bugLogs, releases, bugs } or null when the task is not found. */
+export async function fetchTaskDetail(itemId) {
+  const { data: row, error } = await supabase.from('wbs_items').select('*').eq('id', itemId).maybeSingle();
+  if (error) throw error;
+  if (!row) return null;
+  const item = mapWbsItem(row);
+
+  const logsWhere = async (col, ids) => {
+    if (!ids.length) return [];
+    let { data, error: e } = await supabase.from('time_logs').select(WITH_ITEMS).in(col, ids);
+    if (e && isMissingEmbed(e)) ({ data, error: e } = await supabase.from('time_logs').select('*').in(col, ids));
+    if (e) { if (e.code === '42P01' || e.code === 'PGRST205') return []; throw e; }
+    return data.map(mapTimeLogRow);
+  };
+  const linkIds = async (table, col, ids) => {
+    if (!ids.length) return [];
+    const { data, error: e } = await supabase.from(table).select('time_log_id').in(col, ids);
+    if (e) return []; // the link table isn't there yet
+    return [...new Set(data.map((x) => x.time_log_id))];
+  };
+  const uniq = (list) => Object.values(Object.fromEntries(list.map((l) => [l.id, l])));
+
+  const [relRows, bugRows, directLogs, viaItems] = await Promise.all([
+    supabase.from('release_tasks').select('release_id, releases(*)').eq('task_id', itemId),
+    supabase.from('bugs').select('*').eq('wbs_task_id', itemId).order('created_at', { ascending: false }),
+    logsWhere('wbs_item_id', [itemId]),
+    linkIds('time_log_items', 'wbs_item_id', [itemId]),
+  ]);
+  if (relRows.error) throw relRows.error;
+  if (bugRows.error) throw bugRows.error;
+  const releases = uniq(relRows.data.filter((x) => x.releases).map((x) => mapRelease(x.releases)))
+    .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+  const bugs = bugRows.data.map(mapBug);
+  const bugIds = bugs.map((b) => b.id);
+  const [linkedLogs, directBugLogs, viaBugs] = await Promise.all([
+    logsWhere('id', viaItems),
+    logsWhere('bug_id', bugIds),
+    linkIds('time_log_bugs', 'bug_id', bugIds),
+  ]);
+  const logs = uniq([...directLogs, ...linkedLogs]).filter((l) => l.workType === 'wbs' || l.itemIds.includes(itemId));
+  const bugLogs = uniq([...directBugLogs, ...(await logsWhere('id', viaBugs))]).filter((l) => l.workType === 'bug');
+  return { item, logs, bugLogs, releases, bugs };
+}
