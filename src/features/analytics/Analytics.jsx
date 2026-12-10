@@ -115,7 +115,7 @@ const num = (v, d = 0) => (v == null || Number.isNaN(v) ? '—' : Number(v).toLo
 /* ================================================================== */
 /* tab / onTab and memberId / onMember: the tab and an opened person live in the
    address (/analytics/<tab>, /analytics/person/<id>) when given */
-export function Analytics({ scopeProjectIds = null, projects, releases, bugs, profiles, teams, projectsById, profilesById, isAdmin, onOpenRelease, onOpenHistory, tab: routeTab = null, onTab = null, memberId = null, onMember: onOpenMember = null }) {
+export function Analytics({ scopeProjectIds = null, projects, releases, bugs, profiles, teams, projectsById, profilesById, isAdmin, onOpenRelease, onOpenHistory, tab: routeTab = null, onTab = null, memberId = null, onMember: onOpenMember = null, onBackToInsights = null }) {
   const [localTab, setLocalTab] = useState('overview');
   const tab = onTab ? routeTab || 'overview' : localTab;
   const setTab = onTab || setLocalTab;
@@ -276,8 +276,9 @@ export function Analytics({ scopeProjectIds = null, projects, releases, bugs, pr
 
   return (
     <div className="anim-in">
+      {onBackToInsights && <button style={{ ...ghostButton, padding: '4px 12px', marginBottom: 16 }} onClick={onBackToInsights}>← Insights</button>}
       <PageHeader
-        title="Analytics"
+        title={onBackToInsights ? 'Full analytics' : 'Analytics'}
         icon={<IconChart size={18} />}
         subtitle={isAdmin ? 'How delivery and quality are going across every team — in plain language.' : 'How your team’s delivery and quality are going — in plain language.'}
         actions={<button style={ghostButton} onClick={() => setGlossary((v) => !v)}>{glossary ? 'Hide' : 'How to read this page'}</button>}
