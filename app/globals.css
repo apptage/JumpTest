@@ -731,3 +731,4 @@ a:hover { text-decoration: underline; }
   .rec-side { order: -1; }
   .rec-side-stick { position: static; }
 }
+.ps-filters input[type="date"] { min-height: 32px; height: 32px; padding: 0 8px; font-size: 13px; width: auto; max-width: 160px; }

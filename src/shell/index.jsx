@@ -11,8 +11,9 @@
 import { useState, useEffect, useRef } from 'react';
 import { useQuery, keepPreviousData } from '@tanstack/react-query';
 import * as api from '@/api.js';
-import { card, inputStyle, ghostButton, primaryButton, Logo, Wordmark, Avatar, CountBadge } from '@/ui.jsx';
+import { card, inputStyle, ghostButton, primaryButton, Logo, Wordmark, Avatar, CountBadge, SideBox } from '@/ui.jsx';
 import { PageHeader, sideHead, useDebounced } from '@shared/ui-kit.jsx';
+import { PageHead } from '@shared/layout-kit.jsx';
 import { BrandLogo, BrandMark } from '@/brand.jsx';
 import { HeaderTimer } from '@features/timer';
 import { Pill, KpiTile, Skeleton, SkeletonList } from '@shared/dashboard-kit.jsx';
@@ -366,53 +367,50 @@ export function SettingsPage({ user, team, onSignOut, reports }) {
           : 'Notifications are not available in this browser.'
     );
   }
-  const row = (label, value) => (
-    <div style={{ display: 'flex', justifyContent: 'space-between', padding: '8px 0', borderBottom: '1px solid var(--color-border-primary)' }}>
-      <span style={{ fontSize: 13, color: 'var(--color-text-secondary)' }}>{label}</span>
-      <span style={{ fontSize: 13, fontWeight: 500 }}>{value}</span>
-    </div>
+  const side = (
+    <>
+      <SideBox title="Profile">
+        <dl className="ps-facts">
+          <dt>Name</dt><dd>{user.name}</dd>
+          <dt>Email</dt><dd style={{ overflowWrap: 'anywhere' }}>{user.email}</dd>
+          <dt>Role</dt>
+          <dd><Pill label={user.role} tone={{ Admin: 'info', 'Team Lead': 'warning', 'Project Manager': 'info', QA: 'success', Developer: 'neutral' }[user.role] || 'neutral'} /></dd>
+          <dt>Team</dt><dd>{team ? team.name : <span className="ps-muted">No team</span>}</dd>
+        </dl>
+        <button style={{ ...ghostButton, color: 'var(--danger)', marginTop: 16 }} onClick={onSignOut}>Sign out</button>
+      </SideBox>
+      {pushConfigured && (
+        <SideBox title="Notifications">
+          <p style={{ fontSize: 13, color: 'var(--color-text-secondary)', lineHeight: 1.6, margin: '0 0 12px' }}>
+            Get push notifications on this device for assignments, QA updates, comments and mentions, even when the tab is closed.
+          </p>
+          <button style={{ ...primaryButton(pushBusy) }} disabled={pushBusy} onClick={enablePush}>
+            {pushBusy ? 'Enabling…' : 'Enable push on this device'}
+          </button>
+          {pushMsg && <div style={{ fontSize: 12, color: 'var(--color-text-secondary)', marginTop: 12 }}>{pushMsg}</div>}
+        </SideBox>
+      )}
+      <SideBox title="Time limits">
+        <p style={{ fontSize: 13, color: 'var(--color-text-secondary)', lineHeight: 1.6, margin: 0 }}>
+          A build waiting more than {SLA_HOURS.qa_pending}h for QA, or in QA for more than {SLA_HOURS.qa_in_progress}h, and a bug open
+          longer than {BUG_SLA_DAYS} days, show in amber (close to the limit) or red (over it) across the app.
+          Developers can edit or delete their own builds for {EDIT_WINDOW_HOURS}h after submitting them.
+        </p>
+      </SideBox>
+    </>
   );
   return (
-    <>
-      {/* Reports (Settings → Reports) — passed in by the app so the shell stays data-free */}
-      {reports}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: 16 }}>
-        <div style={{ ...card, padding: 16 }}>
-          <div style={{ ...sideHead, marginBottom: 12 }}>Profile</div>
-          {row('Name', user.name)}
-          {row('Email', user.email)}
-          {row(
-            'Role',
-            <Pill
-              label={user.role}
-              tone={{ Admin: 'info', 'Team Lead': 'warning', 'Project Manager': 'info', QA: 'success', Developer: 'neutral' }[user.role] || 'neutral'}
-            />
-          )}
-          {row('Team', team ? team.name : '—')}
-          <button style={{ ...ghostButton, color: 'var(--danger)', marginTop: 16 }} onClick={onSignOut}>Sign out</button>
+    <div className="rec" style={{ maxWidth: reports ? 1440 : 720 }}>
+      <PageHead title="Settings" context={<span>{user.name} · {user.role}{team ? ` · ${team.name}` : ''}</span>} />
+      {reports ? (
+        <div className="rec-grid">
+          <div className="lk-detail-main">{reports}</div>
+          <aside className="rec-side">{side}</aside>
         </div>
-        {pushConfigured && (
-          <div style={{ ...card, padding: 16 }}>
-            <div style={{ ...sideHead, marginBottom: 12 }}>Notifications</div>
-            <p style={{ fontSize: 13, color: 'var(--color-text-secondary)', lineHeight: 1.6, margin: '0 0 12px' }}>
-              Get push notifications on this device for assignments, QA updates, comments and mentions — even when the tab is closed.
-            </p>
-            <button style={{ ...primaryButton(pushBusy) }} disabled={pushBusy} onClick={enablePush}>
-              {pushBusy ? 'Enabling…' : 'Enable push on this device'}
-            </button>
-            {pushMsg && <div style={{ fontSize: 12, color: 'var(--color-text-secondary)', marginTop: 12 }}>{pushMsg}</div>}
-          </div>
-        )}
-        <div style={{ ...card, padding: 16 }}>
-          <div style={{ ...sideHead, marginBottom: 12 }}>About SLAs</div>
-          <p style={{ fontSize: 13, color: 'var(--color-text-secondary)', lineHeight: 1.6, margin: 0 }}>
-            Releases pending more than {SLA_HOURS.qa_pending}h or in QA beyond {SLA_HOURS.qa_in_progress}h, and bugs open longer
-            than {BUG_SLA_DAYS} days, are flagged with amber (approaching) or red (overdue) indicators across the app.
-            Developers can edit or delete their own releases for {EDIT_WINDOW_HOURS}h after submission.
-          </p>
-        </div>
-      </div>
-    </>
+      ) : (
+        <div className="rec-side">{side}</div>
+      )}
+    </div>
   );
 }
 

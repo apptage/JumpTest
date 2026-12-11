@@ -7,8 +7,9 @@
 import { useState, useMemo } from 'react';
 import * as api from '@/api.js';
 import { WORK_TYPE_LABEL, workText } from '@features/timer/WorkPicker.jsx';
-import { card, primaryButton, ghostButton, inputStyle } from '@/ui.jsx';
-import { Pill } from '@shared/dashboard-kit.jsx';
+import { ghostButton } from '@/ui.jsx';
+import { DataTable } from '@shared/dashboard-kit.jsx';
+import { Section } from '@shared/layout-kit.jsx';
 import { avgDaysBetween, statusSince, filterSelect } from '@shared/ui-kit.jsx';
 import { buildWorkbook, downloadWorkbook } from '@shared/exportXlsx.js';
 import { computeReleaseMetrics } from '@shared/releaseMetrics.js';
@@ -19,7 +20,6 @@ import {
   isActiveBug, isActiveStatus, isClosedStatus, bugSlaLevel, slaLevel, projectTypeLabel, projectPartsLabel, formatVersion,
   STATUS_ORDER, wbsTrackLabel,
 } from '@/constants.js';
-import { IconChart } from '@/icons.jsx';
 
 /* ---------- small formatters ---------- */
 const d = (iso) => (iso ? String(iso).slice(0, 10) : '');
@@ -759,7 +759,7 @@ export function ReportsSection(props) {
   const [f, setF] = useState({ from: '', to: '', team: 'all', role: 'all', resource: 'all' });
   const [busy, setBusy] = useState(null);
   const fSel = filterSelect;
-  const fSelWide = { ...fSel, minWidth: 180, maxWidth: 260 };
+  const fSelWide = { ...fSel, minWidth: 150, maxWidth: 180 };
 
   const resourceOptions = useMemo(
     () =>
@@ -817,74 +817,71 @@ export function ReportsSection(props) {
     }
   }
 
+  const needPerson = f.resource === 'all';
   return (
-    <div style={{ marginBottom: 24 }}>
-      <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap', marginBottom: 12 }}>
-        <div>
-          <div style={{ fontFamily: 'var(--font-display)', fontSize: 16, fontWeight: 700, letterSpacing: 'var(--tracking-tight)', display: 'flex', alignItems: 'center', gap: 8 }}>
-            <IconChart size={17} /> Reports
-          </div>
-          <div style={{ fontSize: 13, color: 'var(--color-text-secondary)', marginTop: 4 }}>
-            Departmental exports as clean Excel workbooks. For <b>Resource Performance</b>, choose a person, leave dates empty for all-time data, then export.
-          </div>
-        </div>
-        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
-          <select
-            style={fSelWide}
-            value={f.resource}
-            onChange={(e) => setFilters({ resource: e.target.value })}
-            title="Resource"
-          >
-            <option value="all">Select resource…</option>
-            {resourceOptions.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.name} ({p.role})
-              </option>
-            ))}
-          </select>
-          {isAdmin && (
-            <select aria-label="Team" style={fSel} value={f.team} onChange={(e) => setFilters({ team: e.target.value })}>
-              <option value="all">All teams</option>
-              {(teams || []).map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
-            </select>
-          )}
-          <select style={fSel} value={f.role} onChange={(e) => setFilters({ role: e.target.value })} title="Role">
-            <option value="all">All roles</option>
-            <option value="Developer">Developer</option>
-            <option value="QA">QA</option>
-            <option value="Team Lead">Team Lead</option>
-          </select>
-          <input style={fSel} type="date" value={f.from} onChange={(e) => setF((s) => ({ ...s, from: e.target.value }))} title="From" />
-          <input style={fSel} type="date" value={f.to} onChange={(e) => setF((s) => ({ ...s, to: e.target.value }))} title="To" />
-          {(f.from || f.to || f.team !== 'all' || f.role !== 'all' || f.resource !== 'all') && (
-            <button
-              style={{ ...ghostButton, minHeight: 36, padding: '0 12px' }}
-              onClick={() => setF({ from: '', to: '', team: 'all', role: 'all', resource: 'all' })}
-            >
-              Reset
-            </button>
-          )}
-        </div>
+    <Section title="Reports" count={REPORTS.length} flush>
+      <div className="ps-muted" style={{ fontSize: 12, padding: '0 16px 8px' }}>
+        Excel workbooks for the department. Leave the dates empty for all time. Resource Performance needs a person.
       </div>
-
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: 16 }}>
-        {REPORTS.map((rep) => (
-          <div key={rep.key} className="mgr-card" style={{ ...card, padding: 16, display: 'flex', flexDirection: 'column', gap: 12 }}>
-            <div style={{ fontSize: 14, fontWeight: 600 }}>{rep.title}</div>
-            <div style={{ fontSize: 13, color: 'var(--color-text-secondary)', lineHeight: 1.5, flex: 1 }}>{rep.desc}</div>
-            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-              {rep.sheets.map((s) => <Pill key={s} label={s} tone="neutral" />)}
-            </div>
-            <button
-              style={{ ...primaryButton(busy === rep.key), display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 8 }}
-              disabled={busy === rep.key || (rep.requiresResource && f.resource === 'all')}
-              onClick={() => run(rep)}
-            >
-              {busy === rep.key ? 'Preparing…' : rep.requiresResource && f.resource === 'all' ? 'Select resource first' : 'Export .xlsx'}
-            </button>
-          </div>
-        ))}
+      <div className="ps-filters" style={{ borderTop: '1px solid var(--color-border-tertiary)' }}>
+        <select aria-label="Person" style={fSelWide} value={f.resource} onChange={(e) => setFilters({ resource: e.target.value })}>
+          <option value="all">Any person…</option>
+          {resourceOptions.map((p) => <option key={p.id} value={p.id}>{p.name} ({p.role})</option>)}
+        </select>
+        {isAdmin && (
+          <select aria-label="Team" style={fSel} value={f.team} onChange={(e) => setFilters({ team: e.target.value })}>
+            <option value="all">All teams</option>
+            {(teams || []).map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+          </select>
+        )}
+        <select aria-label="Role" style={fSel} value={f.role} onChange={(e) => setFilters({ role: e.target.value })}>
+          <option value="all">All roles</option>
+          <option value="Developer">Developer</option>
+          <option value="QA">QA</option>
+          <option value="Team Lead">Team Lead</option>
+        </select>
+        <input aria-label="From" style={{ ...fSel, width: 140 }} type="date" value={f.from} onChange={(e) => setF((s) => ({ ...s, from: e.target.value }))} title="From" />
+        <input aria-label="To" style={{ ...fSel, width: 140 }} type="date" value={f.to} onChange={(e) => setF((s) => ({ ...s, to: e.target.value }))} title="To" />
+        {(f.from || f.to || f.team !== 'all' || f.role !== 'all' || f.resource !== 'all') && (
+          <button style={{ ...ghostButton, minHeight: 32, padding: '0 12px', fontSize: 13 }} onClick={() => setF({ from: '', to: '', team: 'all', role: 'all', resource: 'all' })}>Reset</button>
+        )}
       </div>
-    </div>
+      <DataTable
+        bare
+        rows={REPORTS}
+        rowKey={(r) => r.key}
+        pageSize={50}
+        columns={[
+          {
+            label: 'Report',
+            render: (rep) => (
+              <span style={{ display: 'block', padding: '4px 0', maxWidth: 560 }}>
+                <b style={{ fontWeight: 600, display: 'block' }}>{rep.title}</b>
+                <span style={{ fontSize: 12, color: 'var(--color-text-secondary)', lineHeight: 1.45 }}>{rep.desc}</span>
+              </span>
+            ),
+          },
+          { label: 'Sheets', hide: 'laptop', render: (rep) => <span style={{ fontSize: 12, color: 'var(--color-text-secondary)' }}>{rep.sheets.join(' · ')}</span> },
+          {
+            label: '',
+            align: 'right',
+            render: (rep) => {
+              const blocked = rep.requiresResource && needPerson;
+              return (
+                <button
+                  type="button"
+                  style={{ ...ghostButton, padding: '4px 12px', minHeight: 30, fontSize: 12, whiteSpace: 'nowrap' }}
+                  disabled={busy === rep.key || blocked}
+                  title={blocked ? 'Pick a person above first' : `Download ${rep.title} as an Excel file`}
+                  onClick={() => run(rep)}
+                >
+                  {busy === rep.key ? 'Preparing…' : blocked ? 'Pick a person' : 'Export .xlsx'}
+                </button>
+              );
+            },
+          },
+        ]}
+      />
+    </Section>
   );
 }

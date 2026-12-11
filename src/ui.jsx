@@ -288,6 +288,12 @@ export function ModalShell(props) {
   // outside a page there is no facts column: the facts go first
   if (props.side) return <ModalShell {...props} side={null}>{props.side}{props.children}</ModalShell>;
   if (props.variant === 'section') return <SectionShell {...props} />;
+  // no centred pop-ups for forms: a form opens as a panel from the right, at
+  // least 480px wide, so the page it belongs to stays in view. Only a short
+  // yes/no question (confirmAction, variant 'confirm') stays centred.
+  if (!props.variant || props.variant === 'modal') {
+    return <DialogShell {...props} variant="drawer" maxWidth={Math.max(480, props.maxWidth || 520)} />;
+  }
   return <DialogShell {...props} />;
 }
 
@@ -429,7 +435,7 @@ function DialogShell({ children, onClose, title, subtitle, footer, maxWidth = 52
    Enter never deletes by accident. Deletions get a red confirm button. */
 function ConfirmDialog({ title, message, confirmLabel, cancelLabel = 'Cancel', danger, onDone }) {
   return (
-    <ModalShell onClose={() => onDone(false)} title={title} maxWidth={440} zIndex={90} initialFocus="[data-confirm-cancel]"
+    <ModalShell variant="confirm" onClose={() => onDone(false)} title={title} maxWidth={440} zIndex={90} initialFocus="[data-confirm-cancel]"
       footer={
         <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, flexWrap: 'wrap' }}>
           <button data-confirm-cancel="" style={ghostButton} onClick={() => onDone(false)}>{cancelLabel}</button>
