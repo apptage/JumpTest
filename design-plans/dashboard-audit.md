@@ -452,3 +452,15 @@ To be designed with you when we reach it, for example a WBS item type or track "
   - Assign QA testers to builds.
   - Decide escalations: bug decisions waiting for a Team Lead, plus Insights for their teams.
   - Nothing else: no creating, deleting or moving projects, and no editing plans.
+
+### 7.7 Correction: one Manager for the whole department (11 Dec 2026)
+
+- There is **one Manager**, over every team. Each team is run by its Team Lead.
+- The team-link design in 7.3 (the `team_managers` table, the "Managers" picker on Teams & leads) was dropped.
+- The Manager sees every team. On any team they can:
+  - set the Team Lead;
+  - move Developers and QA between teams;
+  - assign testers;
+  - decide bug closes waiting for a Team Lead.
+- The Manager can do nothing else.
+- Staging: Ahmed Hakim Ali is the Manager, so **Gamma Unit has no Team Lead** until one is set.
