@@ -612,7 +612,7 @@ a:hover { text-decoration: underline; }
 .dt .num { text-align: right; font-variant-numeric: tabular-nums; }
 .dt-sort { background: none; border: none; padding: 0; font: inherit; color: inherit; cursor: pointer; display: inline-flex; align-items: center; gap: 4px; }
 .dt-sort:hover, .dt-sort[aria-pressed="true"] { color: var(--text); }
-@media (max-width: 1180px) { .dt .hide-laptop { display: none; } }
+@media (max-width: 1500px) { .dt .hide-laptop { display: none; } }
 .lk-toolbar .filter-search { flex: 1 1 240px; min-width: 0; }
 @media (max-width: 767px) {
   .lk-toolbar-main .filter-search { flex-basis: 100%; }
