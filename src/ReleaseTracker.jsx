@@ -1783,7 +1783,7 @@ export default function ReleaseTracker() {
             )}
 
             {page === 'wbs' && (
-              <WbsPage user={user} projects={wbsProjects} releases={lr} bugs={lb} profiles={profiles} showToast={showToast} onProjectsChanged={refetchProjects} />
+              <WbsPage standalone user={user} projects={wbsProjects} releases={lr} bugs={lb} profiles={profiles} showToast={showToast} onProjectsChanged={refetchProjects} />
             )}
 
             {/* ONE Analytics page for every stakeholder, scoped by role:

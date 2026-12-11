@@ -10,7 +10,7 @@ import { parseWbsFile, parseWbsBulk } from '@/wbs.js';
 import { StartWorkButton, TIMER_EVENT, multiWork } from '@features/timer';
 import { card, inputStyle, ghostButton, primaryButton, ModalShell, confirmAction } from '@/ui.jsx';
 import { PageHeader, Empty, sideHead, filterSelect, filterInput, ActionMenu, pressable } from '@shared/ui-kit.jsx';
-import { PageToolbar, CountChips, SummaryStrip } from '@shared/layout-kit.jsx';
+import { PageToolbar, CountChips, SummaryStrip, PageHead } from '@shared/layout-kit.jsx';
 import { StatSmall, SubTabs, Pill, SkeletonList } from '@shared/dashboard-kit.jsx';
 import { capPct, computeWorkCompletion, liveBugs, wbsQaStatus } from '@shared/wbsMetrics.js';
 import {
@@ -1062,7 +1062,8 @@ function ModuleCard({ group, timerTasks = [], canTime = null, qaByItem, role, ca
 const NO_ROWS = [];
 /* sub / onSub: inside a project, Bulk add and Import are pages of the plan
    (/projecthub/<id>/plan/bulk, /plan/import); without them they are popups */
-export function WbsPage({ user, projects, profiles = [], showToast, releases: releasesProp, bugs: bugsProp, onProjectsChanged, sub = null, onSub = null }) {
+/* standalone: the /wbs page (its own header); inside a project the project page has one */
+export function WbsPage({ user, projects, profiles = [], showToast, releases: releasesProp, bugs: bugsProp, onProjectsChanged, sub = null, onSub = null, standalone = false }) {
   const [projectId, setProjectId] = useState(projects[0]?.id || '');
   const own = !releasesProp || !bugsProp;
   const relQ = useQuery({ queryKey: ['releases', 'project', projectId], queryFn: () => api.fetchProjectReleases(projectId), enabled: own && !!projectId });
@@ -1418,18 +1419,7 @@ export function WbsPage({ user, projects, profiles = [], showToast, releases: re
     return <WbsBulkModal variant="page" track={track} ongoingSupport={!!project?.ongoingSupport} onCancel={() => setBulkOpen(false)} onConfirm={confirmBulk} />;
   }
 
-  return (
-    <>
-      <datalist id="wbs-platforms">{[...new Set([...trackPlatforms, ...WBS_PLATFORM_TYPES])].map((p) => <option key={p} value={p} />)}</datalist>
-      {own && (relQ.isError || bugQ.isError) && (
-        <div role="alert" style={{ ...card, padding: '12px 16px', marginBottom: 16, display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap', borderColor: 'var(--danger)', color: 'var(--danger)', fontSize: 13 }}>
-          <span style={{ flex: 1, minWidth: 200 }}>Couldn’t load this project’s {relQ.isError ? 'builds' : 'bugs'}, so completion below leaves bugs out.</span>
-          <button style={ghostButton} onClick={() => { relQ.refetch(); bugQ.refetch(); }}>Retry</button>
-        </div>
-      )}
-
-      <PageToolbar
-        actions={canManage && (
+  const headActions = canManage && (
           <>
             {canAdd && (
               <>
@@ -1450,7 +1440,32 @@ export function WbsPage({ user, projects, profiles = [], showToast, releases: re
               ]}
             />
           </>
-        )}
+        );
+
+  return (
+    <>
+      <datalist id="wbs-platforms">{[...new Set([...trackPlatforms, ...WBS_PLATFORM_TYPES])].map((p) => <option key={p} value={p} />)}</datalist>
+      {own && (relQ.isError || bugQ.isError) && (
+        <div role="alert" style={{ ...card, padding: '12px 16px', marginBottom: 16, display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap', borderColor: 'var(--danger)', color: 'var(--danger)', fontSize: 13 }}>
+          <span style={{ flex: 1, minWidth: 200 }}>Couldn’t load this project’s {relQ.isError ? 'builds' : 'bugs'}, so completion below leaves bugs out.</span>
+          <button style={ghostButton} onClick={() => { relQ.refetch(); bugQ.refetch(); }}>Retry</button>
+        </div>
+      )}
+
+      {standalone && (
+        <PageHead
+          title="WBS"
+          context={project ? (
+            <>
+              {project.name}
+              {completion.total > 0 && <> · <strong className="tnum">{completion.pct}%</strong> done · {completion.open} open</>}
+            </>
+          ) : 'No project with a WBS yet'}
+          actions={headActions}
+        />
+      )}
+      <PageToolbar
+        actions={!standalone && headActions}
       >
         <select style={fSel} aria-label="Project" value={projectId} onChange={(e) => setProjectId(e.target.value)}>
           {projects.map((p) => (
