@@ -146,11 +146,13 @@ export function PageHead({ breadcrumb, title, context, actions }) {
   );
 }
 
-/* options: [{ key, label, count? }] */
+/* options: [{ key, label, count?, sep? }]; sep draws a divider before a tab
+   whose list cuts across the ones before it (e.g. Overdue) */
 export function StatusTabs({ label, options, value, onChange }) {
   return (
     <div role="tablist" aria-label={label} className="ps-tabs">
-      {options.map((o) => (
+      {options.map((o) => [
+        o.sep && <span key={`${o.key}-sep`} aria-hidden="true" className="ps-tab-sep" />,
         <button
           key={o.key}
           type="button"
@@ -161,8 +163,8 @@ export function StatusTabs({ label, options, value, onChange }) {
         >
           {o.label}
           {o.count != null && <span className="ps-tab-n tnum">{typeof o.count === 'number' ? o.count.toLocaleString() : o.count}</span>}
-        </button>
-      ))}
+        </button>,
+      ])}
     </div>
   );
 }
