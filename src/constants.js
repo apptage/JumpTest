@@ -529,13 +529,14 @@ export const CMS_STAGE_STATUSES = {
 };
 export const CMS_STAGE_STATUS_ORDER = ['pending', 'in_progress', 'done', 'skipped'];
 
-/* Roles. ('Manager' was retired and merged into Admin — see fixes24.sql.) */
-export const ROLES = ['Developer', 'QA', 'Team Lead', 'Project Manager', 'Admin'];
+/* Roles. A Manager manages the teams an Admin links them to (team_managers). */
+export const ROLES = ['Developer', 'QA', 'Team Lead', 'Manager', 'Project Manager', 'Admin'];
 export const ROLE_COLORS = {
   QA: C.indigo,
   Developer: C.green,
   'Team Lead': C.amber,
   'Project Manager': C.cyan,
+  Manager: C.cyan,
   Admin: C.indigo,
 };
 /* Roles a Team Lead is allowed to assign within their own team. */

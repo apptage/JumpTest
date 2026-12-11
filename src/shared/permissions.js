@@ -40,7 +40,35 @@ export function canMoveProjectTeam(user) {
   return user?.role === 'Admin' || user?.role === PM_ROLE;
 }
 
-/* Sees every project and the whole organisation's numbers (with a team filter). */
+/* A Manager manages one or more teams (team_managers, set by Admins). On those
+   teams they may set the Team Lead, move Developers and QA between their teams,
+   assign testers and decide bug closes waiting for a Team Lead — nothing else.
+   Mirrors 202612170001_team_managers.sql, which is the real guard. */
+export function isTeamManager(user) {
+  return user?.role === 'Manager';
+}
+export function managesTeam(user, teamId) {
+  return isTeamManager(user) && !!teamId && (user.managedTeamIds || []).includes(teamId);
+}
+export function managesTeamProject(user, project) {
+  if (!project) return false;
+  return managesTeam(user, project.teamId) || managesTeam(user, project.cmsTeamId);
+}
+/* assign the QA tester on a build */
+export function canAssignTester(user, project) {
+  return managesProject(user, project) || managesTeamProject(user, project);
+}
+/* approve or reject a developer's proposed bug close (pending_tl) */
+export function canDecideBugClose(user, project) {
+  return managesProject(user, project) || managesTeamProject(user, project);
+}
+/* the Insights pages (numbers are limited to what the person can see) */
+export function canSeeInsights(user) {
+  return isManagerRole(user?.role) || isTeamManager(user);
+}
+
+/* Sees the organisation view (Company home, team filter). A Manager's company
+   is the teams they manage: the database only returns those teams' projects. */
 export function hasOrgScope(user) {
   return user?.role === 'Admin' || user?.role === 'Manager' || user?.role === PM_ROLE;
 }

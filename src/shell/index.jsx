@@ -55,7 +55,7 @@ export const sectionOf = (page, orgView) => (orgView ? ORG_SECTION_OF : SECTION_
 // the nav item a page belongs to (a team page sits under Home for Admins and PMs)
 const navKeyOf = (page, orgView) => (page === 'task' ? 'projecthub' : orgView && page === 'team' ? 'dashboard' : page);
 
-function navSections({ canManage, isAdmin, isPm = false, orgView = false, isLead = false }) {
+function navSections({ canManage, canInsights = canManage, canPeople = canManage, isAdmin, isPm = false, orgView = false, isLead = false }) {
   const t = PAGE_TITLES;
   return [
     { label: 'Main', items: [
@@ -71,10 +71,10 @@ function navSections({ canManage, isAdmin, isPm = false, orgView = false, isLead
       { key: 'bugs', label: t.bugs, Icon: IconBug, show: true },
     ] },
     { label: 'Insights', items: [
-      { key: 'analytics', label: t.analytics, Icon: IconChart, show: canManage },
+      { key: 'analytics', label: t.analytics, Icon: IconChart, show: canInsights },
     ] },
     { label: orgView ? 'Admin setup' : 'Admin', items: [
-      { key: 'users', label: t.users, Icon: IconUsers, show: canManage },
+      { key: 'users', label: t.users, Icon: IconUsers, show: canPeople },
       { key: 'teams', label: t.teams, Icon: IconLayers, show: isAdmin },
       { key: 'brands', label: t.brands, Icon: IconTag, show: isAdmin },
     ] },
@@ -115,8 +115,8 @@ export function useNavMode() {
 /* ================================================================== */
 /* AppSidebar                                                          */
 /* ================================================================== */
-export function NavRail({ page, onNavigate, teamName, brand, canManage, isAdmin, isPm = false, orgView = false, isLead = false, collapsed: userCollapsed, onToggleCollapsed, mode = 'full', drawerOpen = false, onCloseDrawer }) {
-  const sections = navSections({ canManage, isAdmin, isPm, orgView, isLead });
+export function NavRail({ page, onNavigate, teamName, brand, canManage, canInsights = canManage, canPeople = canManage, isAdmin, isPm = false, orgView = false, isLead = false, collapsed: userCollapsed, onToggleCollapsed, mode = 'full', drawerOpen = false, onCloseDrawer }) {
+  const sections = navSections({ canManage, canInsights, canPeople, isAdmin, isPm, orgView, isLead });
   const inDrawer = mode === 'drawer';
   // tablets always get the icon rail; the drawer always shows labels
   const collapsed = mode === 'rail' ? true : inDrawer ? false : userCollapsed;

@@ -128,7 +128,7 @@ import { NavRail, AppHeader, SettingsPage, useNavMode, AppSkeleton } from '@/she
 import { useAppData } from '@shared/useAppData.js';
 import { filterBugs } from '@shared/filters.js';
 import { usePush } from '@/push/usePush.js';
-import { isPm, managesProject, canCreateProjects, canDeleteProjects, hasOrgScope } from '@shared/permissions.js';
+import { isPm, managesProject, canCreateProjects, canDeleteProjects, hasOrgScope, isTeamManager, canAssignTester, canDecideBugClose, canSeeInsights } from '@shared/permissions.js';
 import { unregisterDevice } from '@/push/pushClient.js';
 
 /* ================================================================== */
@@ -1140,7 +1140,8 @@ export default function ReleaseTracker() {
 
   // Team Lead approves or rejects a developer's proposed close (`pending_tl`).
   async function handleBugCloseReview(release, bug, decision) {
-    if (notAuthorized(release, 'manage')) return; // #9 — only this team's lead / admin
+    // this team's lead, a PM or an Admin — or a Manager of the project's team
+    if (!canDecideBugClose(user, projectsById[release.projectId]) && notAuthorized(release, 'manage')) return;
     const ok = await run(async () => {
       if (decision === 'approve') {
         await api.updateBug(bug.id, {
@@ -1325,6 +1326,10 @@ export default function ReleaseTracker() {
   }
 
   /* ---- teams + members (admin / team lead) ---- */
+  async function handleSetTeamManagers(team, managerIds) {
+    const ok = await run(() => api.setTeamManagers(team.id, managerIds, team.managerIds || []), 'Managers updated');
+    if (ok) refetchTeams();
+  }
   async function handleCreateTeam(name) {
     const ok = await run(() => api.createTeam(name), 'Team created');
     if (ok) refetchTeams();
@@ -1437,9 +1442,16 @@ export default function ReleaseTracker() {
   // org-wide numbers and reports with a team filter: Admin, Manager, Project Manager
   const isExecutive = hasOrgScope(user);
   const canManage = isAdmin || isLead || isPmUser; // manages projects (Analytics, Manage)
+  // a Manager: the teams an Admin linked them to (the database returns only those teams' projects)
+  const isTeamMgr = isTeamManager(user);
+  const managedTeamSet = new Set(user.managedTeamIds || []);
+  const canInsights = canSeeInsights(user);
+  // the teams and people an org-wide view covers: everything, or a Manager's teams
+  const viewTeams = isTeamMgr ? teams.filter((t) => managedTeamSet.has(t.id)) : teams;
+  const viewProfiles = isTeamMgr ? profiles.filter((p) => managedTeamSet.has(p.teamId)) : profiles;
   const canCreate = canCreateProjects(user);
   const canDelete = canDeleteProjects(user);
-  const canSeePeople = isAdmin || isLead || isPmUser; // the Users / Team page (PMs: edit details only)
+  const canSeePeople = isAdmin || isLead || isPmUser || isTeamMgr; // the Users / Team page (PMs: edit details only; Managers: their teams)
   const canExportReports = isExecutive || isLead;
   const canSubmit = user.role === 'Developer' || isLead || isAdmin;
   const myTeam = teams.find((t) => t.id === myTeamId) || null;
@@ -1455,12 +1467,15 @@ export default function ReleaseTracker() {
   // manager rights on the selected release (admin everywhere; lead in own team;
   // a PM on their assigned projects)
   const isManagerOfSelected = !!selected && managesProject(user, projectsById[selected.projectId]);
+  // a Manager on their teams' builds: assign the tester, decide proposed bug closes
+  const canAssignQaOfSelected = !!selected && canAssignTester(user, projectsById[selected.projectId]);
+  const canDecideClosesOfSelected = !!selected && canDecideBugClose(user, projectsById[selected.projectId]);
 
   const teamsById = {};
   teams.forEach((t) => (teamsById[t.id] = t));
   // the people and teams someone works with: everyone for org-wide roles, else their own team
-  const myPeople = isExecutive ? profiles : profiles.filter((p) => p.teamId === myTeamId);
-  const myTeams = isExecutive ? teams : teams.filter((t) => t.id === myTeamId);
+  const myPeople = isExecutive ? viewProfiles : profiles.filter((p) => p.teamId === myTeamId);
+  const myTeams = isExecutive ? viewTeams : teams.filter((t) => t.id === myTeamId);
   const visibleProfiles = isAdmin || isPmUser ? profiles : myPeople;
   // the Users page also lists people who left (Admins and Project Managers)
   const usersPageProfiles = isAdmin || isPmUser ? allProfiles : myPeople;
@@ -1470,7 +1485,7 @@ export default function ReleaseTracker() {
     ...myPeople,
     ...allProfiles.filter((p) => p.leftAt)
       .map((p) => ({ ...p, teamId: p.formerTeamId, name: `${p.name} (left)` }))
-      .filter((p) => isExecutive || (p.teamId && p.teamId === myTeamId)),
+      .filter((p) => (isExecutive && !isTeamMgr) || (p.teamId && (p.teamId === myTeamId || managedTeamSet.has(p.teamId)))),
   ];
 
   return (
@@ -1485,6 +1500,8 @@ export default function ReleaseTracker() {
             teamName={isAdmin ? null : myTeam?.name}
             brand={brands.find((b) => b.isDefault) || null}
             canManage={canManage}
+            canInsights={canInsights}
+            canPeople={canSeePeople}
             isAdmin={isAdmin}
             isPm={isPmUser}
             orgView={isExecutive}
@@ -1534,8 +1551,8 @@ export default function ReleaseTracker() {
           <div className="page-area">
             <CompanyHome
               projects={scopedProjects}
-              teams={teams}
-              profiles={profiles}
+              teams={viewTeams}
+              profiles={viewProfiles}
               canSubmit={canSubmit}
               onSubmit={() => setShowSubmit(true)}
               onOpenTeam={(id) => go(paths.team(id))}
@@ -1568,9 +1585,9 @@ export default function ReleaseTracker() {
 
         {page !== 'dashboard' && (
           <div className="page-area anim-in">
-            {page === 'team' && canManage && (
+            {page === 'team' && (canManage || isTeamMgr) && (
               <TeamPage
-                teamId={teamPageId || myTeamId}
+                teamId={teamPageId || myTeamId || viewTeams[0]?.id}
                 teams={teams}
                 projects={scopedProjects}
                 profiles={profiles}
@@ -1674,6 +1691,8 @@ export default function ReleaseTracker() {
                   project={projectsById[selected.projectId]}
                   user={user}
                   isManager={isManagerOfSelected}
+                  canAssignQa={canAssignQaOfSelected}
+                  canDecideCloses={canDecideClosesOfSelected}
                   profiles={profiles}
                   profilesById={profilesById}
                   projectMembers={projectMembers}
@@ -1773,10 +1792,10 @@ export default function ReleaseTracker() {
 
             {/* ONE Analytics page for every stakeholder, scoped by role:
                 Admin / Project Manager → whole org + team filter; Team Lead → their team only. */}
-            {page === 'analytics' && canManage && insightsLevel && (() => {
+            {page === 'analytics' && canInsights && insightsLevel && (() => {
               const common = {
                 scopeProjectIds: releasesScopeIds, projects: scopedProjects, releases: lr, bugs: lb,
-                profiles: myPeople, teams, onFull: () => go('/analytics/overview'),
+                profiles: myPeople, teams: viewTeams, onFull: () => go('/analytics/overview'),
               };
               const openTeam = (id) => go(`/analytics/team/${id}`);
               const openProject = (id) => go(`/analytics/project/${id}`);
@@ -1792,7 +1811,7 @@ export default function ReleaseTracker() {
               return <InsightsHome {...common} onOpenTeam={openTeam} />;
             })()}
 
-            {page === 'analytics' && canManage && !insightsLevel && (
+            {page === 'analytics' && canInsights && !insightsLevel && (
               <Analytics
                 scopeProjectIds={releasesScopeIds}
                 projects={scopedProjects}
@@ -1845,6 +1864,7 @@ export default function ReleaseTracker() {
                   isSubmitting={isSubmitting}
                   onCreateTeam={handleCreateTeam}
                   onDeleteTeam={handleDeleteTeam}
+                  onSetManagers={handleSetTeamManagers}
                 />
               </>
             )}

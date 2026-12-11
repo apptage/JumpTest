@@ -723,6 +723,8 @@ export function DetailModal({
   project,
   user,
   isManager,
+  canAssignQa = isManager,      // also a Manager of the project's team
+  canDecideCloses = isManager,  // also a Manager of the project's team
   profiles,
   profilesById,
   projectMembers,
@@ -922,7 +924,7 @@ export function DetailModal({
           canDelete={canDelete}
           canEdit={canEdit}
           ownerLocked={ownerLocked}
-          isAdmin={isManager}
+          isAdmin={isManager || canAssignQa}
           qaList={qaList}
           profilesById={profilesById}
           isSubmitting={isSubmitting}
@@ -941,6 +943,7 @@ export function DetailModal({
           user={user}
           isQA={isQA}
           isManager={isManager}
+          canDecideCloses={canDecideCloses}
           profiles={profiles}
           projectTeamId={project?.teamId}
           wbsEnabled={!!project?.wbsEnabled}
@@ -1347,6 +1350,7 @@ function BugsTab({
   user,
   isQA,
   isManager = false, // Admin, the project's Team Lead, or its Project Manager
+  canDecideCloses = isManager, // …or a Manager of the project's team
   profiles,
   projectTeamId,
   wbsEnabled,
@@ -1587,7 +1591,7 @@ function BugsTab({
                 onCommentsChanged={refreshCounts}
                 isDev={isDev && !readOnly}
                 isQA={isQA && !readOnly}
-                isManager={isManager && !readOnly}
+                isManager={canDecideCloses && !readOnly}
                 canDelete={!readOnly && (user.role === 'Admin' || bug.createdById === user.id)}
                 isSubmitting={isSubmitting}
                 proposerName={

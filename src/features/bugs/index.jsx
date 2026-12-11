@@ -27,7 +27,7 @@ import {
   SLA_COLORS,
   isActiveBug,
 } from '@/constants.js';
-import { managesProject } from '@shared/permissions.js';
+import { managesProject, canDecideBugClose } from '@shared/permissions.js';
 import { StartWorkButton, canTimeBug } from '@features/timer';
 
 /* Clickable status chip — same look as the Releases page so the platform reads
@@ -432,7 +432,7 @@ function BugCard({
   // Team Leads also develop and submit builds → they get Start / Mark fixed too.
   const isDev = canAct && (user?.role === 'Developer' || user?.role === 'Team Lead' || user?.role === 'Admin');
   const isQA = canAct && (user?.role === 'QA' || isManagerRole);
-  const isManager = canAct && isManagerRole;
+  const isManager = canAct && canDecideBugClose(user, proj); // decides proposed closes
   const canDelete = canAct && (user?.role === 'Admin' || bug.createdById === user?.id);
   const desc = bug.description || '';
   const dot = <span style={{ color: 'var(--color-text-tertiary)' }}>·</span>;
@@ -553,7 +553,7 @@ function BugDetails({ bug, rel, proj, reporter, proposerName, releasesById, user
   const isManagerRole = managesProject(user, proj);
   const isDev = canAct && (user?.role === 'Developer' || user?.role === 'Team Lead' || user?.role === 'Admin');
   const isQA = canAct && (user?.role === 'QA' || isManagerRole);
-  const isManager = canAct && isManagerRole;
+  const isManager = canAct && canDecideBugClose(user, proj); // decides proposed closes
   const canDelete = canAct && (user?.role === 'Admin' || bug.createdById === user?.id);
   const desc = bug.description || '';
   return (
