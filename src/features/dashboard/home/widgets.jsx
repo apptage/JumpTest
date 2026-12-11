@@ -2,24 +2,21 @@
 import { HEALTH_RULES_TEXT } from '@shared/projectHealth.js';
 import { useState, createContext, useContext } from 'react';
 import { card, ghostButton, Avatar } from '@/ui.jsx';
-import { Pill, TONES, AlertIcon, Segmented, KpiTile, SkeletonList } from '@shared/dashboard-kit.jsx';
+import { Pill, TONES, AlertIcon, Segmented, SkeletonList, Skeleton, DataTable } from '@shared/dashboard-kit.jsx';
+import { formatDuration } from '@/constants.js';
 import { ageText } from './metrics.js';
 
 export const panel = { ...card, padding: 24, minWidth: 0 };
 
-/* Panel: every dashboard card. A fixed height per size, so the two cards in a
-   row always match and a card never grows with its content:
-     lg 640px  lists and flows (needs attention, where work waits, health, people)
-     md 480px  item lists (my tasks, bugs to fix, test queue)
-     sm 460px  charts
-   The header stays at the top, a footer ("Show all") stays at the bottom, and
-   only the body scrolls when there's more than fits. See .dash-panel in globals.css. */
-export function Panel({ size = 'lg', head, footer, children, ...rest }) {
+/* Panel: every home card, in the layout-kit look. It grows with what it holds
+   (no fixed heights or inner scroll boxes); long lists page or "Show all".
+   flush: the body has no padding, for tables. */
+export function Panel({ head, footer, children, flush = false, size: _size, ...rest }) {
   return (
-    <section className={`dash-panel ${size}`} style={panel} {...rest}>
+    <section className="lk-panel home-panel" {...rest}>
       {head}
-      <div className="dash-panel-body">{children}</div>
-      {footer && <div className="dash-panel-foot">{footer}</div>}
+      <div style={{ padding: flush ? 0 : '0 16px 16px' }}>{children}</div>
+      {footer && <div style={{ padding: '8px 16px 12px', borderTop: '1px solid var(--color-border-tertiary)' }}>{footer}</div>}
     </section>
   );
 }
@@ -28,11 +25,11 @@ const sub = { fontSize: 12, color: 'var(--color-text-tertiary)', marginTop: 4, l
 const muted = { fontSize: 12, color: 'var(--color-text-tertiary)' };
 const TONE_COLOR = { danger: 'var(--danger)', warning: 'var(--warning)', success: 'var(--success)', info: 'var(--c-indigo)', neutral: 'var(--color-text-tertiary)' };
 
-export function PanelHead({ title, subtitle, right }) {
+export function PanelHead({ title, subtitle, right, count }) {
   return (
-    <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 12, marginBottom: 16, flexWrap: 'wrap' }}>
+    <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 12, padding: '12px 16px', flexWrap: 'wrap' }}>
       <div style={{ minWidth: 0 }}>
-        <h2 style={head}>{title}</h2>
+        <h2 style={head}>{title}{count != null && <span className="tnum" style={{ fontSize: 12, fontWeight: 600, color: 'var(--color-text-tertiary)', marginLeft: 8 }}>{count}</span>}</h2>
         {subtitle && <div style={sub}>{subtitle}</div>}
       </div>
       {right}
@@ -52,12 +49,24 @@ function LinkButton({ children, onClick }) {
 // the shared primary KPI tile (dashboard-kit). While the page's numbers load,
 // tiles show a skeleton instead of a misleading 0.
 export const HomeLoading = createContext(false);
-export function Kpi(props) {
+/* one number in the home strip: value, what it is, and a short line on whether
+   that's good. tone colours the number. */
+export function Kpi({ label, value, caption, tone = 'neutral', onClick, title }) {
   const loading = useContext(HomeLoading);
-  return <KpiTile loading={loading} {...props} />;
+  const Tag = onClick ? 'button' : 'div';
+  const color = loading || tone === 'neutral' || tone === 'success' ? 'var(--text)' : TONE_COLOR[tone];
+  return (
+    <Tag className={`home-kpi${onClick ? ' clickable' : ''}`} onClick={onClick} title={title} type={onClick ? 'button' : undefined}>
+      <span className="home-kpi-top">
+        {loading ? <Skeleton width={40} height={22} /> : <b className="tnum" style={{ color }}>{value}</b>}
+        <span className="home-kpi-label">{label}</span>
+      </span>
+      {caption && <span className="home-kpi-cap" style={{ color: !loading && tone === 'danger' ? 'var(--danger)' : undefined }}>{loading ? ' ' : caption}</span>}
+    </Tag>
+  );
 }
 export function KpiRow({ children }) {
-  return <div className="home-kpis">{children}</div>;
+  return <div className="home-strip">{children}</div>;
 }
 
 /* ---- Needs attention: a to-do list, most urgent first ---- */
@@ -66,7 +75,6 @@ function AttentionListView({ items, onAction, emptyText = 'Nothing needs your at
   const shown = all ? items : items.slice(0, 6);
   return (
     <Panel
-      size="lg"
       aria-label="Needs attention"
       head={<PanelHead
         title="Needs your attention"
@@ -145,7 +153,7 @@ export function FlowRow({ title, flow, onOpen }) {
 }
 function WhereWorkWaitsView({ releaseFlow, bugFlow, onNavigate, subtitle }) {
   return (
-    <Panel size="lg" head={<PanelHead title="Where work is waiting" subtitle={subtitle || 'Items at each step, who acts next, and the longest wait.'} />}>
+    <Panel head={<PanelHead title="Where work is waiting" subtitle={subtitle || 'Items at each step, who acts next, and the longest wait.'} />}>
       <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
         {releaseFlow && <FlowRow title="Builds" flow={releaseFlow} onOpen={() => onNavigate('releases')} />}
         {bugFlow && <FlowRow title="Bugs" flow={bugFlow} onOpen={() => onNavigate('bugs')} />}
@@ -165,7 +173,6 @@ function WeeklyBarsView({ trend, mode, onMode }) {
   const t = TONES[trend.sentence.tone] || TONES.neutral;
   return (
     <Panel
-      size="sm"
       head={<PanelHead
         title={mode === 'bugs' ? 'Are we keeping up with bugs?' : 'Are builds getting through QA?'}
         subtitle="Per week, last 8 weeks"
@@ -211,141 +218,124 @@ function WeeklyBarsView({ trend, mode, onMode }) {
 /* ---- Project health: worst first, with the reason ---- */
 // the one health rule's levels first; the rest only show until it's available
 const HEALTH_ORDER = [['At risk', 'danger'], ['Needs attention', 'warning'], ['Needs fixes', 'warning'], ['In QA', 'info'], ['On track', 'success'], ['Not active', 'neutral'], ['No builds', 'neutral']];
-function ProjectHealthView({ health, onOpenProject, onNavigate, limit = 8, title = 'Project health' }) {
-  const [all, setAll] = useState(false);
+function ProjectHealthView({ health, onOpenProject, onNavigate, title = 'Project health' }) {
   const total = health.rows.length;
-  const rows = all ? health.rows : health.rows.slice(0, limit);
   return (
     <Panel
-      size="lg"
-      head={<PanelHead title={title} subtitle="Projects that need help are listed first, with the reason." right={<LinkButton onClick={() => onNavigate('projecthub')}>Open projects</LinkButton>} />}
-      footer={total > limit && <LinkButton onClick={() => setAll(!all)}>{all ? 'Show fewer' : `Show all ${total} projects`}</LinkButton>}
+      flush
+      head={<PanelHead title={title} count={total} subtitle="Projects that need help first, with the reason." right={<LinkButton onClick={() => onNavigate('projecthub')}>Open projects</LinkButton>} />}
     >
       {total > 0 && (
-        <>
-          <div style={{ display: 'flex', height: 10, borderRadius: 999, overflow: 'hidden', background: 'var(--color-background-secondary)', marginBottom: 8 }}>
+        <div style={{ padding: '0 16px 12px' }}>
+          <div style={{ display: 'flex', height: 8, borderRadius: 999, overflow: 'hidden', background: 'var(--color-background-secondary)', marginBottom: 8 }}>
             {HEALTH_ORDER.map(([label, tone]) => health.tally[label] ? (
-              <span key={label} title={`${label}: ${health.tally[label]}`} style={{ width: `${(health.tally[label] / total) * 100}%`, background: TONE_COLOR[tone], opacity: label === 'No builds' ? 0.4 : 1 }} />
+              <span key={label} title={`${label}: ${health.tally[label]}`} style={{ width: `${(health.tally[label] / total) * 100}%`, background: tone === 'neutral' ? 'var(--c-slate)' : TONE_COLOR[tone], opacity: label === 'No builds' ? 0.4 : 1 }} />
             ) : null)}
           </div>
-          <div title={HEALTH_RULES_TEXT} style={{ display: 'flex', flexWrap: 'wrap', gap: '4px 14px', marginBottom: 16 }}>
+          <div title={HEALTH_RULES_TEXT} style={{ display: 'flex', flexWrap: 'wrap', gap: '4px 14px' }}>
             {HEALTH_ORDER.map(([label, tone]) => health.tally[label] ? (
               <span key={label} style={{ display: 'inline-flex', alignItems: 'center', gap: 8, fontSize: 12, color: 'var(--color-text-secondary)' }}>
-                <span style={{ width: 8, height: 8, borderRadius: 999, background: TONE_COLOR[tone], opacity: label === 'No builds' ? 0.4 : 1 }} />
+                <span style={{ width: 8, height: 8, borderRadius: 999, background: tone === 'neutral' ? 'var(--c-slate)' : TONE_COLOR[tone], opacity: label === 'No builds' ? 0.4 : 1 }} />
                 <b className="tnum" style={{ color: 'var(--color-text-primary)' }}>{health.tally[label]}</b> {label.toLowerCase()}
               </span>
             ) : null)}
           </div>
-        </>
-      )}
-      {total === 0 ? <div style={muted}>No projects yet.</div> : (
-        <div style={{ display: 'flex', flexDirection: 'column' }}>
-          {rows.map((r) => (
-            <button key={r.project.id} className="mgr-row" onClick={() => onOpenProject(r.project.id)}
-              style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '8px 8px', border: 'none', borderBottom: '1px solid var(--color-border-tertiary)', background: 'transparent', textAlign: 'left', cursor: 'pointer', fontFamily: 'inherit', color: 'inherit', borderRadius: 0 }}>
-              <span style={{ flex: 1, minWidth: 0 }}>
-                <span style={{ display: 'block', fontSize: 13, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{r.project.name}</span>
-                <span title={r.reason} style={{ display: 'block', fontSize: 12, color: 'var(--color-text-tertiary)', marginTop: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{r.reason}</span>
-              </span>
-              <Pill label={r.status.label} tone={r.status.tone} />
-            </button>
-          ))}
         </div>
       )}
+      <DataTable
+        bare
+        rows={health.rows}
+        rowKey={(r) => r.project.id}
+        pageSize={10}
+        onRowClick={(r) => onOpenProject(r.project.id)}
+        empty="No projects yet."
+        columns={[
+          { label: 'Project', sort: (r) => r.project.name.toLowerCase(), render: (r) => <b style={{ fontWeight: 600 }}>{r.project.name}</b> },
+          { label: 'Health', sort: (r) => HEALTH_ORDER.findIndex(([l]) => l === r.status.label), render: (r) => <Pill label={r.status.label} tone={r.status.tone} /> },
+          { label: 'Why', render: (r) => <span style={{ fontSize: 12, color: 'var(--color-text-secondary)' }}>{r.reason}</span> },
+        ]}
+      />
     </Panel>
   );
 }
 
 /* ---- People and workload ---- */
-function PeopleWorkloadView({ rows, title = 'Team Workload Overview', subtitle, teamsById, limit = 8, onNavigate }) {
-  const [all, setAll] = useState(false);
-  const shown = all ? rows : rows.slice(0, limit);
-  const th = { fontSize: 12, fontWeight: 600, color: 'var(--color-text-tertiary)', textAlign: 'right', padding: '0 0 8px 12px', whiteSpace: 'nowrap' };
-  const td = { fontSize: 13, textAlign: 'right', padding: '8px 0 8px 12px', borderTop: '1px solid var(--color-border-tertiary)' };
+function PeopleWorkloadView({ rows, title = 'Team workload', subtitle, teamsById, onNavigate, hoursById = null }) {
   const n = (v, bad) => <span className="tnum" style={{ color: v ? (bad ? 'var(--danger)' : 'var(--color-text-primary)') : 'var(--color-text-tertiary)', fontWeight: v && bad ? 600 : 400 }}>{v || '–'}</span>;
+  const rank = { overloaded: 0, heavy: 1, normal: 2, light: 3, available: 4 };
   return (
     <Panel
-      size="lg"
+      flush
       head={<PanelHead
         title={title}
-        subtitle={subtitle || 'Team members ranked by pending workload. Overview of team members\' pending builds, bugs, QA send-backs, reviews and active tasks to help managers identify outstanding work and resource availability.'}
-        right={onNavigate && <LinkButton onClick={() => onNavigate('users')}>All users</LinkButton>}
+        count={rows.length}
+        subtitle={subtitle || 'Pending work per person, compared with the typical person on the team.'}
+        right={onNavigate && <LinkButton onClick={() => onNavigate('users')}>All people</LinkButton>}
       />}
-      footer={rows.length > limit && <LinkButton onClick={() => setAll(!all)}>{all ? 'Show fewer' : `Show all ${rows.length} people`}</LinkButton>}
     >
-      {rows.length === 0 ? <div style={muted}>No team members with work yet.</div> : (
-        <div style={{ overflowX: 'auto' }}>
-          <table style={{ width: '100%', borderCollapse: 'collapse' }}>
-            <thead>
-              <tr>
-                <th style={{ ...th, textAlign: 'left', paddingLeft: 0 }}>Person</th>
-                <th style={th} title="Their builds waiting for or in QA">Builds in QA</th>
-                <th style={th} title="Open bugs on their builds">Bugs to fix</th>
-                <th style={th} title="Builds they must test">Reviews</th>
-                <th style={th} title="WBS / CMS tasks in progress">Tasks</th>
-                <th style={th} title="Tasks past their due date">Overdue</th>
-                <th style={th} title="Pending work compared with the typical person here">Workload Status</th>
-              </tr>
-            </thead>
-            <tbody>
-              {shown.map((w) => (
-                <tr key={w.person.id}>
-                  <td style={{ ...td, textAlign: 'left', paddingLeft: 0 }}>
-                    <span style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
-                      <Avatar name={w.person.name} size={26} />
-                      <span style={{ minWidth: 0 }}>
-                        <span style={{ display: 'block', fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: 170 }}>{w.person.name}</span>
-                        <span style={{ display: 'block', fontSize: 12, color: 'var(--color-text-tertiary)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: 170 }}>
-                          {w.person.role}{teamsById && w.person.teamId && teamsById[w.person.teamId] ? ` · ${teamsById[w.person.teamId].name}` : ''}
-                        </span>
-                      </span>
-                    </span>
-                  </td>
-                  <td style={td}>{n(w.inQa)}{w.sentBack ? <span style={{ fontSize: 12, color: 'var(--danger)' }}> +{w.sentBack} back</span> : null}</td>
-                  <td style={td}>{n(w.bugsToFix, w.blocking > 0)}</td>
-                  <td style={td}>{n(w.reviews + w.retests)}</td>
-                  <td style={td}>{n(w.tasksActive)}</td>
-                  <td style={td}>{n(w.overdue, true)}</td>
-                  <td style={td}><Pill label={w.level.label} tone={w.level.tone} /></td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
+      <DataTable
+        bare
+        rows={rows}
+        rowKey={(w) => w.person.id}
+        pageSize={12}
+        empty="No team members with work yet."
+        columns={[
+          { label: 'Person', sort: (w) => w.person.name.toLowerCase(), render: (w) => (
+            <span style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
+              <Avatar name={w.person.name} size={26} />
+              <span style={{ minWidth: 0 }}>
+                <span style={{ display: 'block', fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: 200 }}>{w.person.name}</span>
+                <span style={{ display: 'block', fontSize: 12, color: 'var(--color-text-secondary)', whiteSpace: 'nowrap' }}>
+                  {w.person.role}{teamsById && w.person.teamId && teamsById[w.person.teamId] ? ` · ${teamsById[w.person.teamId].name}` : ''}
+                </span>
+              </span>
+            </span>
+          ) },
+          { label: 'Tasks', align: 'right', sort: (w) => w.tasksActive, render: (w) => n(w.tasksActive), thStyle: { whiteSpace: 'nowrap' } },
+          { label: 'Overdue', align: 'right', sort: (w) => w.overdue, render: (w) => n(w.overdue, true) },
+          { label: 'Builds in QA', align: 'right', hide: 'phone', sort: (w) => w.inQa, render: (w) => <span style={{ whiteSpace: 'nowrap' }}>{n(w.inQa)}{w.sentBack ? <span style={{ fontSize: 12, color: 'var(--danger)' }}> +{w.sentBack} sent back</span> : null}</span>, thStyle: { whiteSpace: 'nowrap' } },
+          { label: 'Bugs to fix', align: 'right', sort: (w) => w.bugsToFix, render: (w) => <span style={{ whiteSpace: 'nowrap' }}>{n(w.bugsToFix, w.blocking > 0)}{w.blocking ? <span style={{ fontSize: 12, color: 'var(--danger)' }}> ({w.blocking} blocking)</span> : null}</span>, thStyle: { whiteSpace: 'nowrap' } },
+          { label: 'To test', align: 'right', hide: 'laptop', sort: (w) => w.reviews + w.retests, render: (w) => <span title={`${w.reviews} builds · ${w.retests} re-tests`}>{n(w.reviews + w.retests)}</span>, thStyle: { whiteSpace: 'nowrap' } },
+          ...(hoursById ? [{ label: 'This week', align: 'right', sort: (w) => hoursById[w.person.id] || 0, render: (w) => (hoursById[w.person.id] ? <b className="tnum">{formatDuration(hoursById[w.person.id])}</b> : <span style={{ color: 'var(--warning)', fontSize: 12 }}>nothing logged</span>), thStyle: { whiteSpace: 'nowrap' } }] : []),
+          { label: 'Pending work', sort: (w) => rank[w.level.key] ?? 9, render: (w) => <Pill label={w.level.label} tone={w.level.tone} /> },
+        ]}
+      />
     </Panel>
   );
 }
 
 /* ---- Simple item list (tasks, bugs, builds) ---- */
-function ItemListView({ title, subtitle, items, empty, onMore, moreLabel, limit = 6 }) {
-  const [all, setAll] = useState(false);
-  const shown = all ? items : items.slice(0, limit);
+function ItemListView({ title, subtitle, items, empty, onMore, moreLabel, columns = null }) {
   return (
     <Panel
-      size="md"
-      head={<PanelHead title={title} subtitle={subtitle} right={onMore && <LinkButton onClick={onMore}>{moreLabel || 'View all'}</LinkButton>} />}
-      footer={items.length > limit && <LinkButton onClick={() => setAll(!all)}>{all ? 'Show fewer' : `Show all ${items.length}`}</LinkButton>}
+      flush
+      head={<PanelHead title={title} count={items.length} subtitle={subtitle} right={onMore && <LinkButton onClick={onMore}>{moreLabel || 'View all'}</LinkButton>} />}
     >
       {items.length === 0 ? (
-        <div style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '8px 0' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '0 16px 16px' }}>
           <AlertIcon level="ok" size={18} /><span style={{ fontSize: 13, color: 'var(--color-text-secondary)' }}>{empty}</span>
         </div>
       ) : (
-        <div style={{ display: 'flex', flexDirection: 'column' }}>
-          {shown.map((it) => (
-            <button key={it.key} className="mgr-row" onClick={it.onClick} disabled={!it.onClick}
-              style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '8px 8px', border: 'none', borderBottom: '1px solid var(--color-border-tertiary)', background: 'transparent', textAlign: 'left', cursor: it.onClick ? 'pointer' : 'default', fontFamily: 'inherit', color: 'inherit', borderRadius: 0 }}>
-              {it.dot && <span style={{ width: 8, height: 8, borderRadius: 999, background: it.dot, flexShrink: 0 }} />}
-              <span style={{ flex: 1, minWidth: 0 }}>
-                <span style={{ display: 'block', fontSize: 13, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{it.title}</span>
-                <span style={{ display: 'block', fontSize: 12, color: 'var(--color-text-tertiary)', marginTop: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{it.meta}</span>
+        <DataTable
+          bare
+          rows={items}
+          rowKey={(it) => it.key}
+          pageSize={10}
+          onRowClick={(it) => it.onClick && it.onClick()}
+          columns={columns || [
+            { label: 'Item', render: (it) => (
+              <span style={{ display: 'flex', alignItems: 'flex-start', gap: 8, minWidth: 0 }}>
+                {it.dot && <span aria-hidden="true" style={{ width: 8, height: 8, borderRadius: 999, background: it.dot, flexShrink: 0, marginTop: 5 }} />}
+                <span style={{ minWidth: 0 }}>
+                  <span style={{ display: 'block', fontWeight: 600 }}>{it.title}</span>
+                  <span style={{ display: 'block', fontSize: 12, color: 'var(--color-text-secondary)', marginTop: 1 }}>{it.meta}</span>
+                </span>
               </span>
-              {it.flag && <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--danger)', whiteSpace: 'nowrap' }}>{it.flag}</span>}
-              {it.pill && <Pill label={it.pill.label} tone={it.pill.tone} />}
-            </button>
-          ))}
-        </div>
+            ) },
+            { label: 'When', render: (it) => (it.flag ? <span style={{ fontSize: 12, fontWeight: 600, color: it.flag === 'Overdue' ? 'var(--danger)' : 'var(--warning)', whiteSpace: 'nowrap' }}>{it.flag}</span> : <span style={muted}>—</span>) },
+            { label: 'Status', render: (it) => (it.pill ? <Pill label={it.pill.label} tone={it.pill.tone} /> : null) },
+          ]}
+        />
       )}
     </Panel>
   );
@@ -355,8 +345,8 @@ function ItemListView({ title, subtitle, items, empty, onMore, moreLabel, limit 
    instead of an empty state ("Nothing needs your attention") that isn't true yet. */
 function LoadingPanel({ title, size }) {
   return (
-    <Panel size={size} aria-busy="true" head={<PanelHead title={title} />}>
-      <SkeletonList rows={size === 'sm' ? 3 : 5} height={52} />
+    <Panel aria-busy="true" head={<PanelHead title={title} />}>
+      <SkeletonList rows={size === 'sm' ? 3 : 5} height={40} />
     </Panel>
   );
 }
@@ -367,5 +357,5 @@ export const AttentionList = withLoading(AttentionListView, () => 'Needs your at
 export const WhereWorkWaits = withLoading(WhereWorkWaitsView, () => 'Where work is waiting');
 export const WeeklyBars = withLoading(WeeklyBarsView, (p) => (p.mode === 'bugs' ? 'Are we keeping up with bugs?' : 'Are builds getting through QA?'), 'sm');
 export const ProjectHealth = withLoading(ProjectHealthView, (p) => p.title || 'Project health');
-export const PeopleWorkload = withLoading(PeopleWorkloadView, (p) => p.title || 'Team Workload Overview');
+export const PeopleWorkload = withLoading(PeopleWorkloadView, (p) => p.title || 'Team workload');
 export const ItemList = withLoading(ItemListView, (p) => p.title, 'md');

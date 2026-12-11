@@ -10,9 +10,10 @@ import { useProjectHealth } from '@shared/useProjectHealth.js';
 import { useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import * as api from '@/api.js';
-import { ghostButton, primaryButton, Avatar } from '@/ui.jsx';
+import { ghostButton, primaryButton } from '@/ui.jsx';
+import { PageToolbar } from '@shared/layout-kit.jsx';
 import { greeting, statusSince } from '@shared/ui-kit.jsx';
-import { SEVERITIES, BUG_STATUSES, slaLevel, isBlockingSeverity, hasCms } from '@/constants.js';
+import { SEVERITIES, BUG_STATUSES, slaLevel, isBlockingSeverity, hasCms, formatDuration } from '@/constants.js';
 import { IconPackage, IconUpload } from '@/icons.jsx';
 import {
   buildContext, normaliseTasks, sortTasks, isOverdue, dueSoon, releaseFlow, bugFlow, weeklyTrend,
@@ -90,6 +91,18 @@ function releaseItems(ctx, releases, onOpenRelease, { showQa = true } = {}) {
     });
 }
 
+/* time logged in the last 7 days for these people: { [id]: hours } (null = not available) */
+function useWeekHours(ids) {
+  const key = [...ids].sort().join(',');
+  const q = useQuery({ queryKey: ['metrics', 'teamTime', key], queryFn: () => api.fetchUserTimeTotals(ids), enabled: ids.length > 0, staleTime: 60_000 });
+  return useMemo(() => {
+    if (!q.data) return { ready: !ids.length || q.isError || q.data === null, byId: null, total: null };
+    const byId = Object.fromEntries(ids.map((id) => [id, q.data[id]?.hoursWeek || 0]));
+    return { ready: true, byId, total: Object.values(byId).reduce((a, b) => a + b, 0) };
+  }, [q.data, q.isError]); // eslint-disable-line react-hooks/exhaustive-deps
+}
+const hoursText = (h) => (!h.ready ? '…' : h.total == null ? '—' : formatDuration(h.total));
+
 /* ---------- role views ---------- */
 function LeadView({ header, ctx, me, go, onOpenRelease, onOpenProject, onNavigate }) {
   const team = useMemo(() => ctx.profiles.filter((p) => p.teamId && p.teamId === me.teamId), [ctx, me.teamId]);
@@ -107,25 +120,32 @@ function LeadView({ header, ctx, me, go, onOpenRelease, onOpenProject, onNavigat
   const overdueQa = rf.stages.reduce((n, s) => n + s.overdue, 0);
   const blocking = ctx.activeBugs.filter((b) => isBlockingSeverity(b.severity)).length;
   const overdueTasks = ctx.tasks.filter((t) => isOverdue(t, ctx.now)).length;
+  const activeTasks = ctx.tasks.filter((t) => t.state === 'doing').length;
+  const blockedTasks = ctx.tasks.filter((t) => t.state === 'blocked').length;
+  const sentBack = ctx.activeReleases.filter((r) => r.status === 'sent_back').length;
+  const retests = ctx.activeBugs.filter((b) => b.status === 'fixed').length;
+  const hours = useWeekHours(useMemo(() => team.map((p) => p.id), [team]));
+  const quiet = hours.byId ? team.filter((p) => !hours.byId[p.id]).length : null;
   return (
     <>
       {header(attention)}
       <>
+        {/* the team's plan and time first, then what waits on QA */}
         <KpiRow>
-          <Kpi label="Decisions waiting for you" value={decisions.length} caption={decisions.length ? 'Bug closures to approve or reject' : 'You are all caught up'} tone={decisions.length ? 'danger' : 'success'} onClick={() => onNavigate('bugs')} />
-          <Kpi label="Team builds in QA" value={waiting} caption={overdueQa ? `${overdueQa} past the QA time limit` : 'All within the QA time limit'} tone={overdueQa ? 'warning' : 'success'} onClick={() => onNavigate('releases')} />
-          <Kpi label="Open bugs" value={ctx.activeBugs.length} caption={blocking ? `${blocking} blocking approval` : 'None blocking'} tone={blocking ? 'danger' : 'success'} onClick={() => onNavigate('bugs')} />
-          <Kpi label="Overdue tasks" value={overdueTasks} caption={overdueTasks ? 'Past their estimated date' : 'Everything on schedule'} tone={overdueTasks ? 'warning' : 'success'} onClick={() => onNavigate('wbs')} />
-          <Kpi label="First-time pass rate" value={pass.pct == null ? '–' : `${pass.pct}%`} caption={passCaption(pass)} title={PASS_TIP} tone={passTone(pass)} onClick={() => onNavigate('analytics')} />
+          <Kpi label="tasks in progress" value={activeTasks} caption={blockedTasks ? `${blockedTasks} blocked` : 'None blocked'} tone={blockedTasks ? 'warning' : 'neutral'} onClick={() => onNavigate('wbs')} />
+          <Kpi label="overdue tasks" value={overdueTasks} caption={overdueTasks ? 'Past their estimated date' : 'Everything on schedule'} tone={overdueTasks ? 'warning' : 'success'} onClick={() => onNavigate('wbs')} />
+          <Kpi label="logged this week" value={hoursText(hours)} caption={quiet == null ? 'By your team, last 7 days' : quiet ? `${plural(quiet, 'person', 'people')} logged nothing` : 'Everyone logged time'} tone={quiet ? 'warning' : 'neutral'} />
+          <Kpi label="decisions for you" value={decisions.length} caption={decisions.length ? 'Bug closures to approve or reject' : 'You are all caught up'} tone={decisions.length ? 'danger' : 'success'} onClick={() => onNavigate('bugs')} />
+          <Kpi label="builds in QA" value={waiting} caption={[overdueQa ? `${overdueQa} past the QA time limit` : 'All within the time limit', sentBack && `${sentBack} sent back`].filter(Boolean).join(' · ')} tone={overdueQa || sentBack ? 'warning' : 'success'} onClick={() => onNavigate('releases')} />
+          <Kpi label="open bugs" value={ctx.activeBugs.length} caption={[blocking ? `${blocking} blocking approval` : 'None blocking', retests && `${retests} to re-test`].filter(Boolean).join(' · ')} tone={blocking ? 'danger' : 'success'} onClick={() => onNavigate('bugs')} />
+          <Kpi label="first-time pass" value={pass.pct == null ? '–' : `${pass.pct}%`} caption={passCaption(pass)} title={PASS_TIP} tone={passTone(pass)} onClick={() => onNavigate('analytics')} />
         </KpiRow>
         <div className="home-2col">
+          <ProjectHealth health={health} onOpenProject={onOpenProject} onNavigate={onNavigate} title="Your team's projects" />
           <AttentionList items={attention} onAction={go} />
-          <PeopleWorkload rows={people} title="Team Workload Overview" subtitle="Team members ranked by pending workload, compared with the typical person on your team, to help you see outstanding work and who is available for assignment." />
         </div>
-        <div className="home-2col">
-          <WhereWorkWaits releaseFlow={rf} bugFlow={bf} onNavigate={onNavigate} />
-          <ProjectHealth health={health} onOpenProject={onOpenProject} onNavigate={onNavigate} title="Your projects" />
-        </div>
+        <PeopleWorkload rows={people} title="Your team" hoursById={hours.byId} subtitle="Pending work per person against the typical person on your team, and the time each logged in the last 7 days." />
+        <WhereWorkWaits releaseFlow={rf} bugFlow={bf} onNavigate={onNavigate} />
         <div className="home-2col">
           <WeeklyBars trend={trend} mode="bugs" />
           <WeeklyBars trend={trendBuilds} mode="builds" />
@@ -146,20 +166,26 @@ function DeveloperView({ header, ctx, me, go, onOpenRelease, onNavigate, onOpenT
   const inQa = myBuilds.filter((r) => ['qa_pending', 'qa_in_progress', 'qa_done'].includes(r.status));
   const sentBack = myBuilds.filter((r) => r.status === 'sent_back').length;
   const pass = passRate30(ctx, ctx.releases.filter((r) => r.submittedById === me.id));
+  const doing = myTasks.filter((t) => t.state === 'doing').length;
+  const blockedTasks = myTasks.filter((t) => t.state === 'blocked').length;
+  const hours = useWeekHours(useMemo(() => [me.id], [me.id]));
   return (
     <>
       {header(attention)}
       <>
+        {/* my tasks and my time first, then bugs and builds */}
         <KpiRow>
-          <Kpi label="Bugs to fix" value={myBugs.length} caption={blocking ? `${blocking} blocking your builds` : myBugs.length ? 'None blocking approval' : 'No bugs on your builds'} tone={blocking ? 'danger' : myBugs.length ? 'warning' : 'success'} onClick={() => onNavigate('bugs')} />
-          <Kpi label="My open tasks" value={myTasks.length} caption={overdue ? `${overdue} overdue` : myTasks.length ? 'None overdue' : 'Nothing assigned to you'} tone={overdue ? 'danger' : 'neutral'} onClick={() => onNavigate('wbs')} />
-          <Kpi label="My builds in QA" value={inQa.length} caption={sentBack ? `${sentBack} sent back to you` : inQa.length ? 'Waiting on QA, nothing for you to do' : 'Nothing in QA'} tone={sentBack ? 'danger' : 'neutral'} onClick={() => onNavigate('releases')} />
-          <Kpi label="My first-time pass rate" value={pass.pct == null ? '–' : `${pass.pct}%`} caption={passCaption(pass)} tone={passTone(pass)} />
+          <Kpi label="my open tasks" value={myTasks.length} caption={[overdue ? `${overdue} overdue` : myTasks.length ? 'None overdue' : 'Nothing assigned to you', doing && `${doing} in progress`, blockedTasks && `${blockedTasks} blocked`].filter(Boolean).join(' · ')} tone={overdue ? 'danger' : 'neutral'} onClick={() => onNavigate('wbs')} />
+          <Kpi label="logged this week" value={hoursText(hours)} caption="Your time, last 7 days" />
+          <Kpi label="bugs to fix" value={myBugs.length} caption={blocking ? `${blocking} blocking your builds` : myBugs.length ? 'None blocking approval' : 'No bugs on your builds'} tone={blocking ? 'danger' : myBugs.length ? 'warning' : 'success'} onClick={() => onNavigate('bugs')} />
+          <Kpi label="builds in QA" value={inQa.length} caption={inQa.length ? 'Waiting on QA' : 'Nothing in QA'} onClick={() => onNavigate('releases')} />
+          <Kpi label="sent back to you" value={sentBack} caption={sentBack ? 'Fix and submit again' : 'Nothing sent back'} tone={sentBack ? 'danger' : 'success'} onClick={() => onNavigate('releases')} />
+          <Kpi label="first-time pass" value={pass.pct == null ? '–' : `${pass.pct}%`} caption={passCaption(pass)} title={PASS_TIP} tone={passTone(pass)} />
         </KpiRow>
-        <AttentionList items={attention} onAction={go} emptyText="You have no urgent work. Pick up your next task below." />
+        <ItemList title="My tasks" subtitle="Overdue and high priority first." items={taskItems(ctx, myTasks, onNavigate, onOpenTask)} empty="No tasks assigned to you." onMore={() => onNavigate('wbs')} moreLabel="Open WBS" />
         <div className="home-2col">
-          <ItemList title="My tasks" subtitle="Overdue and high priority first." items={taskItems(ctx, myTasks, onNavigate, onOpenTask)} empty="No tasks assigned to you." onMore={() => onNavigate('wbs')} moreLabel="Open WBS" />
           <ItemList title="Bugs to fix" subtitle="On builds you submitted. Most severe first." items={bugItems(ctx, myBugs, onOpenRelease)} empty="No open bugs on your builds." onMore={() => onNavigate('bugs')} moreLabel="All bugs" />
+          <AttentionList items={attention} onAction={go} emptyText="You have no urgent work. Pick up your next task above." />
         </div>
         <ItemList
           title="My builds"
@@ -184,22 +210,29 @@ function QaView({ header, ctx, me, go, onOpenRelease, onNavigate }) {
   const tested7 = ctx.releases.filter((r) => r.assignedQa === me.id && r.qaCompletedAt && ageDays(r.qaCompletedAt, ctx.now) < 7).length;
   const bf = bugFlow(ctx);
   const rf = releaseFlow(ctx);
+  const sentBack7 = ctx.releases.filter((r) => r.assignedQa === me.id && r.status === 'sent_back' && r.qaCompletedAt && ageDays(r.qaCompletedAt, ctx.now) < 7).length;
+  const blocking = ctx.activeBugs.filter((b) => isBlockingSeverity(b.severity) && ctx.releaseById[b.releaseId]?.assignedQa === me.id).length;
+  const hours = useWeekHours(useMemo(() => [me.id], [me.id]));
   return (
     <>
       {header(attention)}
       <>
         <KpiRow>
-          <Kpi label="Assigned to me" value={mine.length} caption={overdue ? `${overdue} past the QA time limit` : mine.length ? 'All within the time limit' : 'Nothing assigned'} tone={overdue ? 'danger' : 'neutral'} onClick={() => onNavigate('releases')} />
-          <Kpi label="Fixes to re-test" value={retest.length} caption="Developers say these are fixed" tone={retest.length ? 'warning' : 'success'} onClick={() => onNavigate('bugs')} />
-          <Kpi label="Waiting for a tester" value={unassigned.length} caption="Builds nobody has picked up" tone={unassigned.length ? 'warning' : 'success'} onClick={() => onNavigate('releases')} />
-          <Kpi label="Tested this week" value={tested7} caption="Builds you finished in the last 7 days" tone="neutral" />
+          <Kpi label="assigned to me" value={mine.length} caption={overdue ? `${overdue} past the QA time limit` : mine.length ? 'All within the time limit' : 'Nothing assigned'} tone={overdue ? 'danger' : 'neutral'} onClick={() => onNavigate('releases')} />
+          <Kpi label="fixes to re-test" value={retest.length} caption="Developers say these are fixed" tone={retest.length ? 'warning' : 'success'} onClick={() => onNavigate('bugs')} />
+          <Kpi label="waiting for a tester" value={unassigned.length} caption="Builds nobody has picked up" tone={unassigned.length ? 'warning' : 'success'} onClick={() => onNavigate('releases')} />
+          <Kpi label="blocking bugs" value={blocking} caption="Open on builds you test" tone={blocking ? 'danger' : 'success'} onClick={() => onNavigate('bugs')} />
+          <Kpi label="tested this week" value={tested7} caption={sentBack7 ? `${sentBack7} sent back` : 'Builds you finished, last 7 days'} />
+          <Kpi label="logged this week" value={hoursText(hours)} caption="Your time, last 7 days" />
         </KpiRow>
-        <AttentionList items={attention} onAction={go} emptyText="Your queue is clear." />
         <div className="home-2col">
           <ItemList title="My test queue" subtitle="Oldest first." items={releaseItems(ctx, [...mine, ...unassigned], onOpenRelease)} empty="No builds waiting for testing." onMore={() => onNavigate('releases')} />
           <ItemList title="Bugs to re-test" subtitle="Verify the fix or reopen the bug." items={bugItems(ctx, retest, onOpenRelease)} empty="No fixes waiting for re-test." onMore={() => onNavigate('bugs')} />
         </div>
-        <WhereWorkWaits releaseFlow={rf} bugFlow={bf} onNavigate={onNavigate} />
+        <div className="home-2col">
+          <AttentionList items={attention} onAction={go} emptyText="Your queue is clear." />
+          <WhereWorkWaits releaseFlow={rf} bugFlow={bf} onNavigate={onNavigate} />
+        </div>
       </>
     </>
   );
@@ -255,23 +288,9 @@ function HomeHeader({ user, teamName, canSubmit, onSubmit, onNavigate, attention
       ? `${plural(urgent, 'urgent item')}${total - urgent ? ` and ${plural(total - urgent, 'other item')}` : ''} ${total === 1 ? 'needs' : 'need'} your attention.`
       : `${plural(total, 'item')} ${total === 1 ? 'needs' : 'need'} your attention. Nothing urgent.`;
   return (
-      <header className="glass" style={{ padding: '16px 24px', display: 'flex', alignItems: 'center', gap: 16, flexWrap: 'wrap' }}>
-        <Avatar name={user?.name} size={44} />
-        <div style={{ flex: 1, minWidth: 220 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
-            <h1 style={{ fontFamily: 'var(--font-display)', fontSize: 20, fontWeight: 800, margin: 0, letterSpacing: '-0.02em' }}>
-              {greeting()}, {firstName}
-            </h1>
-            <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--color-text-secondary)', background: 'var(--color-background-secondary)', border: '1px solid var(--color-border-tertiary)', padding: '2px 8px', borderRadius: 999 }}>
-              {ROLE_LABEL[user?.role] || user?.role}{teamName ? ` · ${teamName}` : ''}
-            </span>
-          </div>
-          <p style={{ fontSize: 13, margin: '4px 0 0', color: urgent ? 'var(--danger)' : 'var(--color-text-secondary)', fontWeight: urgent ? 600 : 400 }}>
-            {/* no "nothing needs your attention" until the numbers are in */}
-            {loading ? <span style={{ color: 'var(--color-text-tertiary)', fontWeight: 400 }}>Checking what needs your attention…</span> : summary}
-          </p>
-        </div>
-        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+    <div>
+      <PageToolbar
+        actions={<>
           <button style={{ ...ghostButton, display: 'inline-flex', alignItems: 'center', gap: 8 }} onClick={() => onNavigate('releases')}>
             <IconPackage size={15} /> All builds
           </button>
@@ -280,7 +299,23 @@ function HomeHeader({ user, teamName, canSubmit, onSubmit, onNavigate, attention
               <IconUpload size={15} /> Submit a build
             </button>
           )}
+        </>}
+      >
+        <div style={{ minWidth: 0 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '4px 12px', flexWrap: 'wrap' }}>
+            <h1 style={{ fontFamily: 'var(--font-display)', fontSize: 20, fontWeight: 700, margin: 0, lineHeight: 1.3 }}>
+              {greeting()}, {firstName}
+            </h1>
+            <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--color-text-secondary)' }}>
+              {ROLE_LABEL[user?.role] || user?.role}{teamName ? ` · ${teamName}` : ''}
+            </span>
+          </div>
+          <p style={{ fontSize: 13, margin: '2px 0 0', color: urgent ? 'var(--danger)' : 'var(--color-text-secondary)', fontWeight: urgent ? 600 : 400 }}>
+            {/* no "nothing needs your attention" until the numbers are in */}
+            {loading ? <span style={{ color: 'var(--color-text-tertiary)', fontWeight: 400 }}>Checking what needs your attention…</span> : summary}
+          </p>
         </div>
-      </header>
+      </PageToolbar>
+    </div>
   );
 }
