@@ -1,3 +1,5 @@
+import { useEffect } from 'react';
+import { createPortal } from 'react-dom';
 /* The page layout every screen uses (design-plans/ui-revamp-plan.md):
      PageToolbar  — the top row: breadcrumb or filters on the left, actions right.
                     No title card: the app header names the page (on phones too).
@@ -119,5 +121,99 @@ export function DetailPage({ breadcrumb, title, badges, meta, actions, side, chi
         {side && <aside className="lk-detail-side">{side}</aside>}
       </div>
     </div>
+  );
+}
+
+/* ===== Page system (design-plans/dashboard-redesign-plan.md §13) =====
+   PageHead    — one compact header on every page: title · context · actions
+   StatusTabs  — counts that split a list (never big number boxes)
+   ListPanel   — the list card: tabs row, filter row, then the table
+   FilterRow   — search, 2–3 filters, result count, in one row
+   SidePanel   — a 480px panel on the right for a quick look or edit (no modals) */
+
+export function PageHead({ breadcrumb, title, context, actions }) {
+  return (
+    <header className="ps-head">
+      <div className="ps-head-main">
+        {breadcrumb && <Breadcrumb items={breadcrumb} />}
+        <div className="ps-head-row">
+          <h1>{title}</h1>
+          {context && <div className="ps-head-ctx">{context}</div>}
+        </div>
+      </div>
+      {actions && <div className="ps-head-actions">{actions}</div>}
+    </header>
+  );
+}
+
+/* options: [{ key, label, count? }] */
+export function StatusTabs({ label, options, value, onChange }) {
+  return (
+    <div role="tablist" aria-label={label} className="ps-tabs">
+      {options.map((o) => (
+        <button
+          key={o.key}
+          type="button"
+          role="tab"
+          aria-selected={value === o.key}
+          className="ps-tab"
+          onClick={() => onChange(o.key)}
+        >
+          {o.label}
+          {o.count != null && <span className="ps-tab-n tnum">{typeof o.count === 'number' ? o.count.toLocaleString() : o.count}</span>}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+export function FilterRow({ search, children, count }) {
+  return (
+    <div className="ps-filters">
+      {search && (
+        <label className="ps-search">
+          <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>
+          <input type="search" value={search.value} placeholder={search.placeholder || 'Search…'} aria-label={search.placeholder || 'Search'} onChange={(e) => search.onChange(e.target.value)} />
+        </label>
+      )}
+      {children}
+      {count != null && <span className="ps-count tnum">{count}</span>}
+    </div>
+  );
+}
+
+export function ListPanel({ tabs, filters, children, footer }) {
+  return (
+    <section className="ps-list">
+      {tabs}
+      {filters}
+      <div className="ps-list-body">{children}</div>
+      {footer && <div className="ps-list-foot">{footer}</div>}
+    </section>
+  );
+}
+
+export function SidePanel({ open, title, subtitle, onClose, footer, children }) {
+  useEffect(() => {
+    if (!open) return undefined;
+    const onKey = (e) => { if (e.key === 'Escape') onClose?.(); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open, onClose]);
+  if (!open || typeof document === 'undefined') return null;
+  // in a portal: page containers animate with transform, which would trap a fixed panel
+  return createPortal(
+    <aside className="ps-side" aria-label={typeof title === 'string' ? title : 'Details'}>
+      <header className="ps-side-head">
+        <div style={{ minWidth: 0, flex: 1 }}>
+          <h2>{title}</h2>
+          {subtitle && <div className="ps-side-sub">{subtitle}</div>}
+        </div>
+        <button type="button" className="ps-side-x" aria-label="Close" onClick={onClose}>×</button>
+      </header>
+      <div className="ps-side-body">{children}</div>
+      {footer && <footer className="ps-side-foot">{footer}</footer>}
+    </aside>,
+    document.body,
   );
 }

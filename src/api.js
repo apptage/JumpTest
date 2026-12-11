@@ -1731,14 +1731,15 @@ export async function fetchReleaseStatusCounts({ projectIds = null, project, pla
   return { scopeTotal: all.count ?? 0, byStatus: Object.fromEntries(statuses.map((s, i) => [s, each[i].count ?? 0])) };
 }
 
-// open bugs on each of these releases (a page's worth)
+// bugs not yet verified on each of these releases (a page's worth): the same
+// meaning of "open" as the open-bug total in the Builds header
 export async function fetchOpenBugCountsByRelease(releaseIds) {
   if (!releaseIds.length) return {};
   const data = await selectEvery(() => supabase
     .from('bugs')
     .select('id, release_id')
     .in('release_id', releaseIds)
-    .eq('status', 'open')
+    .not('status', 'in', `(${CLOSED_BUG_STATUSES.join(',')})`)
     .order('id'));
   const out = {};
   data.forEach((b) => { out[b.release_id] = (out[b.release_id] || 0) + 1; });

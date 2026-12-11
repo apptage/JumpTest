@@ -5,6 +5,7 @@ import { useQuery } from '@tanstack/react-query';
 import { usePathname, useRouter } from 'next/navigation';
 import { pageFromPathname, pathForPage, routeParts, paths } from './navigation.js';
 import { supabase } from './supabaseClient.js';
+import { useUrlParam } from '@shared/useUrlParam.js';
 import * as api from './api.js';
 import {
   STATUSES,
@@ -200,10 +201,13 @@ export default function ReleaseTracker() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [toast, setToast] = useState(null);
 
-  const [projectFilter, setProjectFilter] = useState('all');
-  const [platformFilter, setPlatformFilter] = useState('all');
-  const [typeFilter, setTypeFilter] = useState('all');
-  const [statusFilter, setStatusFilter] = useState('all');
+  const urlKey = pathname + (typeof window === 'undefined' ? '' : window.location.search);
+  // Builds list filters live in the address (/releases?status=qa_pending&project=…)
+  // so a number on Home can open the exact list behind it
+  const [projectFilter, setProjectFilter] = useUrlParam('project', 'all', urlKey);
+  const [platformFilter, setPlatformFilter] = useUrlParam('platform', 'all', urlKey);
+  const [typeFilter, setTypeFilter] = useUrlParam('type', 'all', urlKey);
+  const [statusFilter, setStatusFilter] = useUrlParam('status', 'all', urlKey);
 
   const [editingRelease, setEditingRelease] = useState(null);
   const [newProjectTick, setNewProjectTick] = useState(0); // the header's "New project" opens the form on Projects

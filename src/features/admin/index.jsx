@@ -6,12 +6,13 @@ import * as api from '@/api.js';
 import { useMetricsData } from '@shared/useMetricsData.js';
 import { card, inputStyle, labelStyle, ghostButton, primaryButton, Avatar, ModalShell, confirmAction } from '@/ui.jsx';
 import { Field, Pager, filterSelect, filterInput, ActionMenu, onTabListKeyDown } from '@shared/ui-kit.jsx';
-import { StatSmall, Pill, passColor, SkeletonCards, SkeletonList, Skeleton } from '@shared/dashboard-kit.jsx';
+import { StatSmall, Pill, passColor, SkeletonCards, SkeletonList, Skeleton, DataTable } from '@shared/dashboard-kit.jsx';
 import { computeProjectSummaries, computeUserSummaries, projectSummaryFromCounts } from '@shared/releaseMetrics.js';
 import { computeProjectWbsHealth, liveBugs } from '@shared/wbsMetrics.js';
 import { useProjectHealth } from '@shared/useProjectHealth.js';
 import { HEALTH_RULES_TEXT, HEALTH_LEVELS, HEALTH_ORDER } from '@shared/projectHealth.js';
-import { PageToolbar, CountChips } from '@shared/layout-kit.jsx';
+import { PageToolbar, CountChips, PageHead, StatusTabs, ListPanel, FilterRow, SidePanel } from '@shared/layout-kit.jsx';
+import { useUrlParam } from '@shared/useUrlParam.js';
 import {
   ALLOWED_EMAIL_DOMAIN,
   ROLES,
@@ -326,7 +327,7 @@ function CreateUserForm({ teams, isSubmitting, onCreateUser }) {
 /* Edit a person's name and login email (Users / Team members). Who may edit whom
    is canEditUserDetails(); the database and the admin-update-user function
    check the same rule. */
-function EditUserModal({ person, isSelf, onClose, onSaved, showToast }) {
+function EditUserModal({ person, isSelf, onClose, onSaved, showToast, variant }) {
   const [name, setName] = useState(person.name || '');
   const [email, setEmail] = useState(person.email || '');
   const [saving, setSaving] = useState(false);
@@ -353,6 +354,7 @@ function EditUserModal({ person, isSelf, onClose, onSaved, showToast }) {
 
   return (
     <ModalShell
+      variant={variant}
       onClose={onClose}
       title="Edit user details"
       subtitle={`${person.name} · ${person.role}`}
@@ -409,7 +411,6 @@ export function UsersTab({
     enabled: !releases,
   });
   const [busyId, setBusyId] = useState(null);
-  const [editing, setEditing] = useState(null);
   // hours per person come from the database (user_time_totals); until that
   // migration is applied, every log is downloaded and summed as before
   const [timeLogs, setTimeLogs] = useState({ list: [], totals: null, loading: true });
@@ -504,239 +505,227 @@ export function UsersTab({
     }
   }
 
-  const selStyle = { ...inputStyle, width: 'auto', padding: '8px 8px', fontSize: 12 };
+  const selStyle = { ...inputStyle, width: '100%', padding: '8px 8px', fontSize: 13 };
 
+  // role tab and team filter live in the address (/users?role=QA&team=…)
   const [q, setQ] = useState('');
-  const [roleFilter, setRoleFilter] = useState('all');
-  const [teamFilter, setTeamFilter] = useState('all');
-  const [statusFilter, setStatusFilter] = useState('current'); // current | left | all
-  const [visible, setVisible] = useState(15);
+  const [roleTab, setRoleTab] = useUrlParam('role', 'all');
+  const [teamFilter, setTeamFilter] = useUrlParam('team', 'all');
+  const [openId, setOpenId] = useState(null);
+  const [editingDetails, setEditingDetails] = useState(false);
   const canMarkLeft = (p) => p.id !== currentUser.id && (isAdmin || (viewerIsPm && p.role !== 'Admin'));
-  const leftCount = profiles.filter((p) => p.leftAt).length;
   const current = profiles.filter((p) => !p.leftAt);
-  const fSel = filterSelect;
-
-  const term = q.trim().toLowerCase();
-  const filteredUsers = profiles.filter(
-    (p) =>
-      (statusFilter === 'all' || (statusFilter === 'left' ? !!p.leftAt : !p.leftAt)) &&
-      (p.name.toLowerCase().includes(term) ||
-        (p.email || '').toLowerCase().includes(term)) &&
-      (roleFilter === 'all' || p.role === roleFilter) &&
-      (teamFilter === 'all' ||
-        (teamFilter === 'none' ? !p.teamId : p.teamId === teamFilter || (!!p.leftAt && p.formerTeamId === teamFilter)))
-  );
-  const pageUsers = filteredUsers.slice(0, visible);
-
+  const leftPeople = profiles.filter((p) => p.leftAt);
   const roleCount = (r) => current.filter((p) => p.role === r).length;
 
-  return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-      {/* KPI header — role distribution */}
-      <div className="stat-row" style={{ marginBottom: 4 }}>
-        <StatSmall label="Total" value={current.length} />
-        <StatSmall label="Admins" value={roleCount('Admin')} />
-        <StatSmall label="Team Leads" value={roleCount('Team Lead')} />
-        <StatSmall label="Project Managers" value={roleCount(PM_ROLE)} />
-        <StatSmall label="QA" value={roleCount('QA')} />
-        <StatSmall label="Developers" value={roleCount('Developer')} />
-        {leftCount > 0 && <StatSmall label="Left" value={leftCount} />}
-      </div>
+  // tabs: every current person once, by role; people who left on their own tab
+  const ROLE_TABS = [['Developer', 'Developers'], ['QA', 'QA'], ['Team Lead', 'Team Leads'], [PM_ROLE, 'Project Managers'], ['Manager', 'Manager'], ['Admin', 'Admins']];
+  const tabs = [
+    { key: 'all', label: 'All', count: current.length },
+    ...ROLE_TABS.filter(([r]) => roleCount(r) > 0 || roleTab === r).map(([r, label]) => ({ key: r, label, count: roleCount(r) })),
+    ...(leftPeople.length ? [{ key: 'left', label: 'Left', count: leftPeople.length }] : []),
+  ];
 
-      {isAdmin && (
-        <CreateUserForm teams={teams} isSubmitting={isSubmitting} onCreateUser={onCreateUser} />
-      )}
+  const term = q.trim().toLowerCase();
+  const inTeam = (p) => teamFilter === 'all' || (teamFilter === 'none' ? !p.teamId : p.teamId === teamFilter || (!!p.leftAt && p.formerTeamId === teamFilter));
+  const rows = (roleTab === 'left' ? leftPeople : current.filter((p) => roleTab === 'all' || p.role === roleTab))
+    .filter((p) => inTeam(p) && (!term || p.name.toLowerCase().includes(term) || (p.email || '').toLowerCase().includes(term)));
 
-      {/* search + filters */}
-      <div style={{ display: 'flex', gap: 8, marginBottom: 4, flexWrap: 'wrap' }}>
-        <input aria-label="Search people"
-          style={{ ...inputStyle, flex: '1 1 180px', width: 'auto' }}
-          value={q}
-          placeholder="Search by name or email…"
-          onChange={(e) => {
-            setQ(e.target.value);
-            setVisible(15);
-          }}
-        />
-        <select aria-label="Role" style={fSel} value={roleFilter} onChange={(e) => setRoleFilter(e.target.value)}>
-          <option value="all">All roles</option>
-          {ROLES.map((r) => (
-            <option key={r} value={r}>
-              {r}
-            </option>
-          ))}
-        </select>
-        {(isAdmin || viewerIsPm) && (
-          <select aria-label="Team" style={fSel} value={teamFilter} onChange={(e) => setTeamFilter(e.target.value)}>
-            <option value="all">All teams</option>
-            <option value="none">No team</option>
-            {teams.map((t) => (
-              <option key={t.id} value={t.id}>
-                {t.name}
-              </option>
-            ))}
-          </select>
-        )}
-        <select aria-label="Status" style={fSel} value={statusFilter} onChange={(e) => { setStatusFilter(e.target.value); setVisible(15); }}>
-          <option value="current">Current people</option>
-          <option value="left">Left{leftCount ? ` (${leftCount})` : ''}</option>
-          <option value="all">Everyone</option>
-        </select>
-        <span
-          style={{
-            fontSize: 12,
-            color: 'var(--color-text-secondary)',
-            alignSelf: 'center',
-          }}
-        >
-          {filteredUsers.length} user{filteredUsers.length === 1 ? '' : 's'}
+  const fmtH = (h) => (timeLogs.loading ? '…' : formatDuration(h));
+  const teamName = (p) => (p.teamId ? teamsById[p.teamId]?.name : p.leftAt && p.formerTeamId ? `was ${teamsById[p.formerTeamId]?.name || '—'}` : null);
+  const roleTone = (r) => ({ Admin: 'info', Manager: 'info', 'Team Lead': 'warning', [PM_ROLE]: 'info', QA: 'success' }[r] || 'neutral');
+
+  const columns = [
+    {
+      label: 'Person',
+      sort: (p) => p.name.toLowerCase(),
+      render: (p) => (
+        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
+          <Avatar name={p.name} size={26} />
+          <span className="ps-cell-2" style={{ maxWidth: 260 }}>
+            <span>{p.name}{p.id === currentUser.id && <span style={{ fontWeight: 400, color: 'var(--color-text-tertiary)' }}> (you)</span>}</span>
+            <span>{p.email}</span>
+          </span>
         </span>
-      </div>
+      ),
+    },
+    { label: 'Role', sort: (p) => p.role, render: (p) => (p.leftAt ? <Pill label={`Left · ${p.role}`} tone="neutral" /> : <Pill label={p.role} tone={roleTone(p.role)} />) },
+    { label: 'Team', sort: (p) => teamName(p) || '', render: (p) => teamName(p) || <span className="ps-muted">—</span> },
+    { label: 'Projects', align: 'right', sort: (p) => summaries[p.id]?.projectCount ?? 0, render: (p) => summaries[p.id]?.projectCount ?? 0 },
+    {
+      label: 'Builds',
+      align: 'right',
+      title: 'Builds submitted (QA: builds reviewed)',
+      sort: (p) => (p.role === 'QA' ? summaries[p.id]?.reviewed : summaries[p.id]?.builds) ?? 0,
+      render: (p) => {
+        const s = summaries[p.id];
+        if (!s) return '—';
+        return <span title={p.role === 'QA' ? 'Builds reviewed' : 'Builds submitted'}>{p.role === 'QA' ? s.reviewed : s.builds}</span>;
+      },
+    },
+    {
+      label: 'Open work',
+      align: 'right',
+      sort: (p) => (p.role === 'QA' ? summaries[p.id]?.pendingReviews : summaries[p.id]?.openBugsOnBuilds) ?? 0,
+      render: (p) => {
+        const s = summaries[p.id];
+        if (!s) return '—';
+        const n = p.role === 'QA' ? s.pendingReviews : s.openBugsOnBuilds;
+        const what = p.role === 'QA' ? 'reviews pending' : 'open bugs on their builds';
+        return n ? <span title={`${n} ${what}`} style={{ fontWeight: 600, color: p.role === 'QA' ? 'var(--tone-warning-fg)' : 'var(--danger)' }}>{n}</span> : <span className="ps-muted" title={`No ${what}`}>0</span>;
+      },
+    },
+    {
+      label: 'Pass rate',
+      align: 'right',
+      hide: 'laptop',
+      sort: (p) => summaries[p.id]?.passRate ?? -1,
+      render: (p) => {
+        const r = summaries[p.id]?.passRate;
+        return r == null || p.role === 'QA' ? <span className="ps-muted">—</span> : <span style={{ color: passColor(r), fontWeight: 600 }}>{r}%</span>;
+      },
+    },
+    { label: 'Last 7 days', align: 'right', sort: (p) => summaries[p.id]?.hoursWeek ?? 0, render: (p) => fmtH(summaries[p.id]?.hoursWeek || 0) },
+    { label: 'Time logged', align: 'right', hide: 'laptop', sort: (p) => summaries[p.id]?.hours ?? 0, render: (p) => fmtH(summaries[p.id]?.hours || 0) },
+  ];
 
-      {/* member cards — responsive grid */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: 12, marginTop: 12 }}>
-      {pageUsers.map((p) => {
+  const open = openId ? profiles.find((p) => p.id === openId) : null;
+  const closePanel = () => { setOpenId(null); setEditingDetails(false); };
+
+  return (
+    <div className="anim-in">
+      <PageHead
+        title="People"
+        context={<><strong className="tnum">{current.length}</strong> people · {teams.length} teams{leftPeople.length ? ` · ${leftPeople.length} left` : ''}</>}
+      />
+
+      {isAdmin && <div style={{ marginBottom: 12 }}><CreateUserForm teams={teams} isSubmitting={isSubmitting} onCreateUser={onCreateUser} /></div>}
+
+      <ListPanel
+        tabs={<StatusTabs label="Role" options={tabs} value={roleTab} onChange={setRoleTab} />}
+        filters={(
+          <FilterRow search={{ value: q, onChange: setQ, placeholder: 'Search by name or email…' }} count={`${rows.length} ${rows.length === 1 ? 'person' : 'people'}`}>
+            {(isAdmin || viewerIsPm || viewerIsManager) && (
+              <select aria-label="Team" style={filterSelect} value={teamFilter} onChange={(e) => setTeamFilter(e.target.value)}>
+                <option value="all">All teams</option>
+                <option value="none">No team</option>
+                {teams.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+              </select>
+            )}
+          </FilterRow>
+        )}
+        footer={(
+          <span style={{ fontSize: 12, color: 'var(--color-text-secondary)' }}>
+            {viewerIsPm
+              ? 'You can edit anyone’s name and email except an admin’s. Ask an admin to change roles or teams, or to add or remove people.'
+              : isAdmin
+              ? 'New sign-ups join as Developer. Open a person to set their team and role; one Team Lead per team. Project Managers manage every project and have no team.'
+              : viewerIsManager
+              ? 'Open a person to move Developers and QA between teams, or to change roles between Developer, QA and Team Lead.'
+              : 'Open a person to edit your Developers’ and QA’s names and emails, or set them between Developer and QA.'}
+          </span>
+        )}
+      >
+        <DataTable
+          bare
+          columns={columns}
+          rows={rows}
+          rowKey={(p) => p.id}
+          pageSize={25}
+          defaultSort={{ label: 'Person', dir: 1 }}
+          onRowClick={(p) => { setOpenId(p.id); setEditingDetails(false); }}
+          empty={term || teamFilter !== 'all' ? 'No one matches these filters.' : 'No one here yet.'}
+        />
+      </ListPanel>
+
+      {open && (() => {
+        const p = open;
         const isSelf = p.id === currentUser.id;
-        // a team lead may only adjust Developers/QA in their own team
-        // the Manager: Developers, QA and Team Leads on a team
         const leadLocked = viewerIsManager
           ? !managerCanEdit(p)
           : !isAdmin && (viewerIsPm || p.role === 'Admin' || p.role === 'Team Lead' || p.role === PM_ROLE);
-        // Admins move anyone; the Manager moves Developers and QA between teams
         const canMoveTeam = isAdmin || (managerCanEdit(p) && (p.role === 'Developer' || p.role === 'QA'));
         const roleDisabled = isSelf || leadLocked || busyId === p.id;
         const canEdit = canEditUserDetails(currentUser, p);
-        const roleTone = { Admin: 'info', 'Team Lead': 'warning', [PM_ROLE]: 'info', QA: 'success' }[p.role] || 'neutral';
-        const fieldLbl = { display: 'block', fontSize: 11, fontWeight: 600, color: 'var(--color-text-tertiary)', marginBottom: 4, textTransform: 'uppercase', letterSpacing: '0.06em' };
+        const s = summaries[p.id];
+        const isQa = p.role === 'QA';
         return (
-          <div key={p.id} className="mgr-card" style={{ ...card, padding: 16, display: 'flex', flexDirection: 'column', gap: 12 }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-              <Avatar name={p.name} size={40} />
-              <div style={{ flex: 1, minWidth: 0 }}>
-                <div style={{ fontSize: 14, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                  {p.name}
-                  {isSelf && <span style={{ fontSize: 12, fontWeight: 400, color: 'var(--color-text-secondary)', marginLeft: 8 }}>(you)</span>}
+          <SidePanel
+            open
+            title={p.name}
+            subtitle={<>{p.email}{p.leftAt ? ` · left on ${new Date(p.leftAt).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })}` : ''}</>}
+            onClose={closePanel}
+            footer={(canMarkLeft(p) || isAdmin) && (
+              <>
+                {isAdmin && (
+                  <button onClick={() => removeUser(p)} disabled={isSelf || busyId === p.id} style={{ ...ghostButton, color: isSelf ? 'var(--color-text-secondary)' : 'var(--danger)', opacity: isSelf ? 0.5 : 1, marginRight: 'auto' }}>
+                    Remove
+                  </button>
+                )}
+                {canMarkLeft(p) && (
+                  <button onClick={() => setLeft(p, !p.leftAt)} disabled={busyId === p.id} title={p.leftAt ? 'Let them sign in again' : 'They resigned: block sign-in, keep their history'} style={ghostButton}>
+                    {p.leftAt ? 'Restore' : 'Mark as left'}
+                  </button>
+                )}
+              </>
+            )}
+          >
+            {!p.leftAt && (
+              <div>
+                <div className="ps-sec-t">Team and role</div>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+                  <label style={{ display: 'block', minWidth: 0, fontSize: 12, color: 'var(--color-text-secondary)' }}>
+                    Team
+                    {canMoveTeam ? (
+                      <select style={{ ...selStyle, marginTop: 4 }} value={p.teamId || ''} disabled={busyId === p.id || p.role === PM_ROLE}
+                        title={p.role === PM_ROLE ? 'Project Managers manage every project and have no team' : 'Team'}
+                        onChange={(e) => patch(p.id, { team_id: e.target.value || null })}>
+                        {isAdmin && <option value="">No team</option>}
+                        {teamOptions.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+                      </select>
+                    ) : <div style={{ fontSize: 13, color: 'var(--text)', minHeight: 36, display: 'flex', alignItems: 'center' }}>{p.teamId ? teamsById[p.teamId]?.name : '—'}</div>}
+                  </label>
+                  <label style={{ display: 'block', minWidth: 0, fontSize: 12, color: 'var(--color-text-secondary)' }}>
+                    Role
+                    <select style={{ ...selStyle, marginTop: 4 }} value={p.role} disabled={roleDisabled}
+                      title={leadLocked ? (viewerIsManager ? 'Only Developers, QA and Team Leads on a team' : 'Only an admin can change this role') : 'Role'}
+                      onChange={(e) => patch(p.id, { role: e.target.value })}>
+                      {(roleOptions.includes(p.role) ? roleOptions : [p.role, ...roleOptions]).map((r) => <option key={r} value={r}>{r}</option>)}
+                    </select>
+                  </label>
                 </div>
-                <div style={{ fontSize: 12, color: 'var(--color-text-secondary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{p.email}</div>
-              </div>
-              {p.leftAt ? <Pill label="Left" tone="neutral" /> : <Pill label={p.role} tone={roleTone} />}
-            </div>
-            {p.leftAt && (
-              <div style={{ fontSize: 12, color: 'var(--color-text-secondary)', marginTop: -4 }}>
-                {p.role} · left on {new Date(p.leftAt).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })}
-                {p.formerTeamId && teamsById[p.formerTeamId] ? ` · was on ${teamsById[p.formerTeamId].name}` : ''}
               </div>
             )}
 
-            <UserSummary s={summaries[p.id]} role={p.role} hoursLoading={timeLogs.loading} />
+            {s && (
+              <div>
+                <div className="ps-sec-t">Work</div>
+                <dl className="ps-facts">
+                  <dt>Projects</dt><dd className="tnum">{s.projectCount}</dd>
+                  {isQa ? <><dt>Builds reviewed</dt><dd className="tnum">{s.reviewed}</dd></> : <><dt>Builds submitted</dt><dd className="tnum">{s.builds}</dd></>}
+                  {isQa
+                    ? <><dt>Bugs filed</dt><dd className="tnum">{s.bugsFiled}</dd><dt>Reviews pending</dt><dd className="tnum">{s.pendingReviews}</dd></>
+                    : <><dt>Open bugs on builds</dt><dd className="tnum" style={{ color: s.openBugsOnBuilds ? 'var(--danger)' : undefined }}>{s.openBugsOnBuilds}</dd>
+                      <dt>First-time pass</dt><dd className="tnum">{s.passRate == null ? '—' : `${s.passRate}%`}</dd></>}
+                  <dt>Time, last 7 days</dt><dd className="tnum">{fmtH(s.hoursWeek)}</dd>
+                  <dt>Time, all</dt><dd className="tnum">{fmtH(s.hours)}</dd>
+                </dl>
+              </div>
+            )}
 
-            {!p.leftAt && <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
-              {canMoveTeam ? (
-                <label style={{ display: 'block', minWidth: 0 }}>
-                  <span style={fieldLbl}>Team</span>
-                  <select
-                    style={{ ...selStyle, width: '100%' }}
-                    value={p.teamId || ''}
-                    disabled={busyId === p.id || p.role === PM_ROLE}
-                    title={p.role === PM_ROLE ? 'Project Managers manage every project and have no team' : 'Team'}
-                    onChange={(e) => patch(p.id, { team_id: e.target.value || null })}
-                  >
-                    {isAdmin && <option value="">No team</option>}
-                    {teamOptions.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
-                  </select>
-                </label>
-              ) : (
-                <div style={{ minWidth: 0 }}>
-                  <span style={fieldLbl}>Team</span>
-                  <div style={{ fontSize: 13, minHeight: 32, display: 'flex', alignItems: 'center' }}>{p.teamId ? teamsById[p.teamId]?.name : '—'}</div>
-                </div>
-              )}
-              <label style={{ display: 'block', minWidth: 0 }}>
-                <span style={fieldLbl}>Role</span>
-                <select
-                  style={{ ...selStyle, width: '100%' }}
-                  value={p.role}
-                  disabled={roleDisabled}
-                  onChange={(e) => patch(p.id, { role: e.target.value })}
-                  title={leadLocked ? (viewerIsManager ? 'Only Developers, QA and Team Leads on a team' : 'Only an admin can change this role') : 'Role'}
-                >
-                  {/* keep the current role visible even if outside a lead's options */}
-                  {(roleOptions.includes(p.role) ? roleOptions : [p.role, ...roleOptions]).map((r) => (
-                    <option key={r} value={r}>{r}</option>
-                  ))}
-                </select>
-              </label>
-            </div>}
-
-            {(canEdit || isAdmin || canMarkLeft(p)) && (
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
             {canEdit && !p.leftAt && (
-              <button
-                onClick={() => setEditing(p)}
-                disabled={busyId === p.id}
-                style={{ ...ghostButton, padding: '8px 12px', minHeight: 0, fontSize: 12 }}
-              >
-                Edit details
-              </button>
+              editingDetails ? (
+                <EditUserModal variant="section" person={p} isSelf={isSelf} showToast={showToast} onSaved={refetchProfiles} onClose={() => setEditingDetails(false)} />
+              ) : (
+                <div>
+                  <div className="ps-sec-t">Name and sign-in email</div>
+                  <button type="button" style={ghostButton} onClick={() => setEditingDetails(true)}>Edit details</button>
+                </div>
+              )
             )}
-            {canMarkLeft(p) && (
-              <button
-                onClick={() => setLeft(p, !p.leftAt)}
-                disabled={busyId === p.id}
-                title={p.leftAt ? 'Let them sign in again' : 'They resigned: block sign-in, keep their history'}
-                style={{ ...ghostButton, padding: '8px 12px', minHeight: 0, fontSize: 12 }}
-              >
-                {p.leftAt ? 'Restore' : 'Mark as left'}
-              </button>
-            )}
-            {isAdmin && (
-              <button
-                onClick={() => removeUser(p)}
-                disabled={isSelf || busyId === p.id}
-                style={{
-                  ...ghostButton, padding: '8px 12px', minHeight: 0, fontSize: 12,
-                  color: isSelf ? 'var(--color-text-secondary)' : 'var(--danger)',
-                  opacity: isSelf ? 0.5 : 1, cursor: isSelf ? 'default' : 'pointer',
-                }}
-              >
-                Remove
-              </button>
-            )}
-            </div>
-            )}
-          </div>
+          </SidePanel>
         );
-      })}
-      </div>
-      {filteredUsers.length === 0 && (
-        <div style={{ fontSize: 13, color: 'var(--color-text-tertiary)', padding: '8px 2px' }}>
-          No users match.
-        </div>
-      )}
-      {visible < filteredUsers.length && (
-        <button
-          style={{ ...ghostButton, width: '100%', marginTop: 4 }}
-          onClick={() => setVisible((v) => v + 15)}
-        >
-          Load more ({filteredUsers.length - visible} left)
-        </button>
-      )}
-      <div style={{ fontSize: 12, color: 'var(--color-text-secondary)', marginTop: 8, lineHeight: 1.5 }}>
-        {viewerIsPm
-          ? 'You can edit anyone’s name and email except an admin’s. Ask an admin to change roles or teams, or to add or remove people.'
-          : isAdmin
-          ? 'New sign-ups join as Developer. Set each user’s team and role here; one Team Lead per team. Project Managers manage every project and have no team.'
-          : 'You can edit your Developers’ and QA’s names and emails, and set them between Developer and QA. Ask an admin to add or remove people.'}
-      </div>
-      {editing && (
-        <EditUserModal
-          person={editing}
-          isSelf={editing.id === currentUser.id}
-          showToast={showToast}
-          onSaved={refetchProfiles}
-          onClose={() => setEditing(null)}
-        />
-      )}
+      })()}
     </div>
   );
 }
@@ -1193,44 +1182,6 @@ function BrandSelect({ brands, value, onChange }) {
 /* Bird's-eye strip on each user tile: projects, hours logged and one role
    metric, with secondary KPIs underneath. QA is measured on reviews and bugs
    filed; everyone else on the builds they submitted. */
-function UserSummary({ s, role, hoursLoading }) {
-  if (!s) return null;
-  const isQa = role === 'QA';
-  const cell = (label, value, color) => (
-    <div style={{ flex: 1, minWidth: 0, padding: '8px 12px', borderRadius: 10, background: 'var(--color-background-secondary)' }}>
-      <div style={{ fontFamily: 'var(--font-display)', fontSize: 16, fontWeight: 700, color: color || 'var(--color-text-primary)' }}>{value}</div>
-      <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--color-text-secondary)', marginTop: 1, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{label}</div>
-    </div>
-  );
-  const fmtH = (h) => (hoursLoading ? '…' : formatDuration(h));
-  const extras = isQa
-    ? [
-        [`${s.bugsFiled}`, `bug${s.bugsFiled === 1 ? '' : 's'} filed`],
-        [`${s.pendingReviews}`, 'pending review' + (s.pendingReviews === 1 ? '' : 's'), s.pendingReviews ? 'var(--warning)' : null],
-      ]
-    : [
-        [`${s.openBugsOnBuilds}`, `open bug${s.openBugsOnBuilds === 1 ? '' : 's'} on builds`, s.openBugsOnBuilds ? 'var(--danger)' : null],
-        [s.passRate == null ? '—' : `${s.passRate}%`, 'pass rate', s.passRate == null ? null : passColor(s.passRate)],
-      ];
-  extras.push([fmtH(s.hoursWeek), 'last 7 days']);
-  return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-      <div style={{ display: 'flex', gap: 8 }}>
-        {cell(`Project${s.projectCount === 1 ? '' : 's'}`, s.projectCount)}
-        {cell('Time logged', fmtH(s.hours))}
-        {isQa ? cell('Builds reviewed', s.reviewed) : cell('Builds submitted', s.builds)}
-      </div>
-      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '2px 10px', fontSize: 12, color: 'var(--color-text-secondary)' }}>
-        {extras.map(([v, label, color]) => (
-          <span key={label} style={{ whiteSpace: 'nowrap' }}>
-            <b style={{ fontWeight: 600, color: color || 'var(--color-text-primary)' }}>{v}</b> {label}
-          </span>
-        ))}
-      </div>
-    </div>
-  );
-}
-
 const EMPTY_SUMMARY = { builds: 0, latest: null, openBugs: 0, resolvedBugs: 0 };
 
 /* The Projects list: one row per project, the same numbers the project page

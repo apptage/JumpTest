@@ -649,3 +649,67 @@ a:hover { text-decoration: underline; }
 .home-kpi-label { font-size: 13px; font-weight: 600; color: var(--color-text-secondary); }
 .home-kpi-cap { font-size: 12px; color: var(--color-text-tertiary); line-height: 1.4; }
 .home-2col { align-items: start; }
+
+/* ===== Page system (layout-kit: PageHead, StatusTabs, ListPanel, FilterRow, SidePanel)
+   One header, one list card and one side panel on every page
+   (design-plans/dashboard-redesign-plan.md §13). ===== */
+.ps-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; min-height: 44px; margin-bottom: 12px; }
+.ps-head-main { min-width: 0; flex: 1 1 0; display: flex; flex-direction: column; gap: 2px; }
+.ps-head-row { display: flex; align-items: baseline; gap: 12px; min-width: 0; }
+.ps-head h1 { margin: 0; font-family: var(--font-display); font-size: 20px; font-weight: 700; line-height: 1.3; letter-spacing: -0.01em; color: var(--title-navy); white-space: nowrap; }
+.ps-head-ctx { font-size: 13px; color: var(--color-text-secondary); min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ps-head-ctx strong { color: var(--text); font-weight: 600; }
+.ps-head-actions { display: flex; align-items: center; gap: 8px; flex: none; }
+@media (max-width: 767px) {
+  .ps-head { flex-wrap: wrap; align-items: center; }
+  .ps-head-row { flex-wrap: wrap; row-gap: 2px; }
+  .ps-head-ctx { white-space: normal; }
+}
+
+.ps-list { background: var(--card); border: 1px solid var(--border); border-radius: var(--r-card); box-shadow: var(--shadow-premium); overflow: clip; min-width: 0; }
+.ps-list-body { min-width: 0; }
+.ps-list-foot { border-top: 1px solid var(--color-border-tertiary); padding: 8px 16px; }
+.ps-list-foot:empty { display: none; }
+
+.ps-tabs { display: flex; gap: 2px; padding: 0 8px; border-bottom: 1px solid var(--color-border-tertiary); overflow-x: auto; scrollbar-width: none; }
+.ps-tabs::-webkit-scrollbar { display: none; }
+.ps-tab { display: inline-flex; align-items: center; gap: 6px; height: 42px; padding: 0 10px; border: 0; border-bottom: 2px solid transparent; margin-bottom: -1px; background: none; font: inherit; font-size: 13px; color: var(--color-text-secondary); cursor: pointer; white-space: nowrap; }
+.ps-tab:hover { color: var(--text); }
+.ps-tab[aria-selected="true"] { color: var(--title-navy); font-weight: 600; border-bottom-color: var(--accent); }
+.ps-tab-n { font-size: 12px; font-weight: 500; color: var(--color-text-tertiary); }
+.ps-tab[aria-selected="true"] .ps-tab-n { color: var(--color-text-secondary); }
+.ps-tab:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+
+.ps-filters { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 8px 16px; border-bottom: 1px solid var(--color-border-tertiary); }
+.ps-filters select { min-height: 32px; height: 32px; padding: 0 28px 0 10px; font-size: 13px; width: auto; max-width: 220px; }
+.ps-search { flex: 1 1 200px; max-width: 360px; min-width: 160px; display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--input-bg); color: var(--color-text-tertiary); }
+.ps-search input { border: 0; outline: 0; background: none; font: inherit; font-size: 13px; color: var(--text); width: 100%; min-width: 0; padding: 0; }
+.ps-search:focus-within { border-color: var(--color-text-tertiary); }
+.ps-count { margin-left: auto; font-size: 12px; color: var(--color-text-secondary); white-space: nowrap; }
+@media (pointer: coarse) { .ps-filters select, .ps-search { min-height: 44px; height: 44px; } .ps-tab { height: 48px; } }
+
+/* a list table inside .ps-list: 40px rows, sticky header, first column anchored */
+.ps-list .dt th { position: sticky; top: 0; z-index: 1; height: 36px; padding: 0 12px; }
+.ps-list .dt td { height: 40px; padding: 4px 12px; }
+.ps-list .dt th:first-child, .ps-list .dt td:first-child { padding-left: 16px; }
+.ps-list .dt th:last-child, .ps-list .dt td:last-child { padding-right: 16px; }
+.ps-list .dt tbody tr.sel td { background: var(--accent-muted); }
+.ps-cell-2 { display: flex; flex-direction: column; min-width: 0; line-height: 1.3; }
+.ps-cell-2 > :first-child { font-weight: 600; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ps-cell-2 > :last-child:not(:first-child) { font-size: 12px; color: var(--color-text-tertiary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ps-muted { color: var(--color-text-tertiary); }
+.ps-pager { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 12px; color: var(--color-text-secondary); }
+
+.ps-side { position: fixed; top: 0; right: 0; bottom: 0; width: 480px; max-width: 100vw; background: var(--card); border-left: 1px solid var(--border); box-shadow: -12px 0 32px rgba(18,19,23,0.12); z-index: 60; display: flex; flex-direction: column; animation: ps-side-in .18s var(--ease); }
+@keyframes ps-side-in { from { transform: translateX(24px); opacity: 0; } to { transform: none; opacity: 1; } }
+.ps-side-head { display: flex; align-items: flex-start; gap: 12px; padding: 16px; border-bottom: 1px solid var(--color-border-tertiary); }
+.ps-side-head h2 { margin: 0; font-family: var(--font-display); font-size: 16px; font-weight: 700; color: var(--title-navy); }
+.ps-side-sub { font-size: 12px; color: var(--color-text-secondary); margin-top: 2px; }
+.ps-side-x { border: 0; background: none; font-size: 22px; line-height: 1; padding: 2px 6px; border-radius: 6px; cursor: pointer; color: var(--color-text-secondary); }
+.ps-side-x:hover { background: var(--color-background-secondary); color: var(--text); }
+.ps-side-body { flex: 1; overflow-y: auto; padding: 16px; display: flex; flex-direction: column; gap: 16px; }
+.ps-side-foot { display: flex; justify-content: flex-end; gap: 8px; padding: 12px 16px; border-top: 1px solid var(--color-border-tertiary); }
+.ps-facts { display: grid; grid-template-columns: minmax(110px, auto) minmax(0, 1fr); gap: 8px 16px; margin: 0; font-size: 13px; }
+.ps-facts dt { color: var(--color-text-tertiary); }
+.ps-facts dd { margin: 0; color: var(--text); min-width: 0; }
+.ps-sec-t { font-size: 12px; font-weight: 600; color: var(--color-text-secondary); margin: 0 0 8px; letter-spacing: .2px; }

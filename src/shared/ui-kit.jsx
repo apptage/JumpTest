@@ -49,28 +49,23 @@ export function Empty({ children }) {
 export const filterSelect = { ...inputStyle, width: 'auto', minHeight: 36, padding: '0 12px', fontSize: 13 };
 export const filterInput = { ...inputStyle, width: '100%', minHeight: 36, padding: '0 12px', fontSize: 13 };
 
-export function PageHeader({ title, subtitle, icon, actions, toolbar }) {
+/* The one page header (same look as layout-kit PageHead): title, a context
+   line and actions. `icon` is accepted for old callers and not drawn: the
+   page system has no icon tiles (design-plans/dashboard-redesign-plan.md §13). */
+export function PageHeader({ title, subtitle, actions, toolbar }) {
   return (
-    <header className="glass" style={{ padding: '16px 24px', marginBottom: 16 }}>
-      <div style={{ display: 'flex', alignItems: 'flex-start', gap: 16, flexWrap: 'wrap' }}>
-        {icon && (
-          <span style={{
-            display: 'inline-grid', placeItems: 'center', width: 40, height: 40, borderRadius: 12, flexShrink: 0,
-            background: 'var(--accent-soft)', color: 'var(--text)', marginTop: 2,
-          }}>{icon}</span>
-        )}
-        <div style={{ flex: 1, minWidth: 200 }}>
-          <h1 style={{ fontFamily: 'var(--font-display)', fontSize: 'var(--text-page-title)', fontWeight: 800, margin: 0, letterSpacing: '-0.02em', lineHeight: 1.15 }}>
-            {title}
-          </h1>
-          {subtitle && (
-            <p style={{ fontFamily: 'var(--font-body)', fontSize: 13, color: 'var(--color-text-secondary)', margin: '4px 0 0' }}>{subtitle}</p>
-          )}
+    <>
+      <header className="ps-head">
+        <div className="ps-head-main">
+          <div className="ps-head-row">
+            <h1>{title}</h1>
+            {subtitle && <div className="ps-head-ctx">{subtitle}</div>}
+          </div>
         </div>
-        {actions && <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>{actions}</div>}
-      </div>
-      {toolbar && <div style={{ marginTop: 16 }}>{toolbar}</div>}
-    </header>
+        {actions && <div className="ps-head-actions">{actions}</div>}
+      </header>
+      {toolbar && <div style={{ marginBottom: 12 }}>{toolbar}</div>}
+    </>
   );
 }
 
@@ -279,7 +274,7 @@ export function useDebounced(value, ms = 300) {
 }
 
 /* Page controls for a server-paged list. page is 0-based. */
-export function Pager({ page, pageSize, total, onPage, busy = false, noun = 'items' }) {
+export function Pager({ page, pageSize, total, onPage, busy = false, noun = 'items', inline = false }) {
   if (!total) return null;
   const pages = Math.max(1, Math.ceil(total / pageSize));
   const first = page * pageSize + 1;
@@ -290,7 +285,7 @@ export function Pager({ page, pageSize, total, onPage, busy = false, noun = 'ite
     background: 'var(--card)', border: '1px solid var(--border)', color: 'var(--color-text-primary)',
   });
   return (
-    <nav aria-label="Pagination" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap', marginTop: 16, fontSize: 13, color: 'var(--color-text-secondary)' }}>
+    <nav aria-label="Pagination" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap', marginTop: inline ? 0 : 16, fontSize: inline ? 12 : 13, color: 'var(--color-text-secondary)' }}>
       <span className="tnum">
         {first.toLocaleString()}–{last.toLocaleString()} of {total.toLocaleString()} {noun}
         {busy && <span style={{ color: 'var(--color-text-tertiary)' }}> · loading…</span>}

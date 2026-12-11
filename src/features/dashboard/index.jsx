@@ -1,4 +1,4 @@
-/* The Builds list (ReleasesPage: filter bar + release cards). The home pages
+/* The Builds list (ReleasesPage: status tabs, one filter row, a table). The home pages
    live in ./home and are re-exported from here. */
 import { useState, useEffect, useMemo } from 'react';
 import { useQuery, keepPreviousData } from '@tanstack/react-query';
@@ -6,51 +6,23 @@ import * as api from '@/api.js';
 export { DashboardHome } from './home/index.jsx';
 export { CompanyHome, TeamPage, Breadcrumb } from './home/drilldown.jsx';
 export { TaskPage } from './home/TaskPage.jsx';
-import { card, ghostButton, primaryButton, StatusBadge, TypeBadge, Avatar, CountBadge } from '@/ui.jsx';
-import { SkeletonList } from '@shared/dashboard-kit.jsx';
-import { StatusAge, EnvBadge, PageHeader, Pager, useDebounced, filterInput, filterSelect, pressable } from '@shared/ui-kit.jsx';
+import { ghostButton, primaryButton, StatusBadge } from '@/ui.jsx';
+import { SkeletonList, DataTable } from '@shared/dashboard-kit.jsx';
+import { PageHead, StatusTabs, ListPanel, FilterRow } from '@shared/layout-kit.jsx';
+import { Pager, useDebounced, filterSelect, statusSince } from '@shared/ui-kit.jsx';
 import {
   STATUSES,
-  STATUS_ORDER,
+  SLA_HOURS,
+  slaLevel,
+  humanizeSince,
   RELEASE_TYPES,
   RELEASE_TYPE_ORDER,
   RELEASE_PLATFORMS,
   formatVersion,
 } from '@/constants.js';
 import {
-  IconFolder,
-  IconPackage, IconSearch, IconUpload,
+  IconUpload,
 } from '@/icons.jsx';
-
-/* Map each release status onto a house soft-pill tone (dashboard-kit TONES). */
-const STATUS_TONE = {
-  qa_pending: 'warning',
-  qa_in_progress: 'info',
-  qa_done: 'info',
-  approved: 'success',
-  sent_back: 'danger',
-  closed: 'neutral',
-};
-
-/* Clickable summary chip — doubles as a status quick-filter. */
-function StatChip({ label, value, color, active, onClick }) {
-  return (
-    <button
-      onClick={onClick}
-      style={{
-        display: 'inline-flex', alignItems: 'center', gap: 8, padding: '8px 12px', borderRadius: 12,
-        cursor: 'pointer', fontFamily: 'inherit', boxShadow: 'var(--shadow-sm)',
-        background: active ? 'var(--brand)' : 'var(--color-background-primary)',
-        color: active ? '#fff' : 'var(--color-text-primary)',
-        border: `1px solid ${active ? 'var(--brand)' : 'var(--color-border-tertiary)'}`,
-      }}
-    >
-      <span style={{ width: 8, height: 8, borderRadius: 999, background: active ? '#fff' : color, flexShrink: 0 }} />
-      <span style={{ fontSize: 13, fontWeight: 600 }}>{label}</span>
-      <span className="tnum" style={{ fontSize: 13, fontWeight: 700, color: active ? '#fff' : 'var(--color-text-secondary)' }}>{value}</span>
-    </button>
-  );
-}
 
 /* ================================================================== */
 /* ReleasesPage — the dedicated "Releases" section (its own sidebar     */
@@ -90,7 +62,7 @@ export function ReleasesPage({
   });
   const countsQ = useQuery({
     queryKey: ['releases', 'statusCounts', scopeKey, projectFilter, platformFilter, typeFilter],
-    queryFn: () => api.fetchReleaseStatusCounts({ ...ctx, statuses: CHIP_STATUSES }),
+    queryFn: () => api.fetchReleaseStatusCounts({ ...ctx, statuses: [...CHIP_STATUSES, 'closed'] }),
     placeholderData: keepPreviousData,
   });
   const rows = listQ.data?.rows || [];
@@ -118,16 +90,67 @@ export function ReleasesPage({
   const fmt = (n) => (n == null ? '…' : n.toLocaleString());
   const loadingFirst = listQ.isPending;
 
+  // "All" lists every build that isn't closed, so its count is the sum of the
+  // status tabs after it (counts add up); closed builds have their own tab
+  const liveCount = countsQ.data ? CHIP_STATUSES.reduce((n, k) => n + (counts[k] || 0), 0) : null;
+  const tabs = [
+    { key: 'all', label: 'All', count: liveCount ?? '…' },
+    ...CHIP_STATUSES.map((k) => ({ key: k, label: TAB_LABEL[k] || STATUSES[k].label, count: counts[k] ?? '…' })),
+    { key: 'closed', label: 'Closed', count: counts.closed ?? '…' },
+  ];
+
+  const columns = [
+    {
+      label: 'Build',
+      render: (r) => {
+        const p = projectsById[r.projectId];
+        return (
+          <span className="ps-cell-2" style={{ maxWidth: 320 }}>
+            <span title={(r.qaNote || r.releaseNotes || '').split('\n')[0] || undefined}>
+              {p?.name || 'Project'} <span className="tnum" style={{ fontWeight: 500, color: 'var(--color-text-secondary)' }}>{formatVersion(r.version)}</span>
+            </span>
+            <span>{RELEASE_TYPES[r.releaseType]?.label || r.releaseType} · {r.platform} · {r.environment || 'Production'}</span>
+          </span>
+        );
+      },
+    },
+    { label: 'Status', render: (r) => <StatusBadge status={r.status} /> },
+    { label: 'QA time limit', render: (r) => <QaClock release={r} /> },
+    {
+      label: 'Tester',
+      hide: 'laptop',
+      render: (r) => (r.assignedQa
+        ? <span>{profilesById[r.assignedQa]?.name || 'Tester'}</span>
+        : ['qa_pending', 'qa_in_progress'].includes(r.status)
+          ? <span style={{ color: 'var(--tone-warning-fg)' }}>! No tester</span>
+          : <span className="ps-muted">—</span>),
+    },
+    {
+      label: 'Open bugs',
+      align: 'right',
+      render: (r) => {
+        const n = openBugCountByRelease[r.id] || 0;
+        return n ? <span style={{ fontWeight: 600, color: 'var(--danger)' }}>{n}</span> : <span className="ps-muted">0</span>;
+      },
+    },
+    {
+      label: 'Submitted',
+      render: (r) => (
+        <span className="ps-cell-2">
+          <span style={{ fontWeight: 500 }}>{r.submittedBy}</span>
+          <span>{r.date}</span>
+        </span>
+      ),
+    },
+  ];
+
+  const emptyText = scopedCount === 0 ? 'No builds yet. Builds appear here when someone submits one.' : 'No builds match these filters. Try another tab or clear the search.';
+
   return (
     <div className="anim-in">
-      {/* PageHeaderBar (glass) */}
-      <PageHeader
+      <PageHead
         title="Builds"
-        icon={<IconPackage size={18} />}
-        subtitle={<>
-          Every build across your projects · <strong style={{ color: 'var(--color-text-primary)' }}>{fmt(scopedCount)}</strong> total
-          {openBugTotal > 0 && <> · <strong style={{ color: 'var(--danger)' }}>{openBugTotal}</strong> open bug{openBugTotal === 1 ? '' : 's'}</>}
-        </>}
+        context={<><strong className="tnum">{fmt(liveCount)}</strong> builds in play{counts.closed ? <> · {counts.closed} closed</> : null}{openBugTotal > 0 && <> · <strong className="tnum" style={{ color: 'var(--danger)' }}>{openBugTotal}</strong> open bugs</>}</>}
         actions={canSubmit && (
           <button style={{ ...primaryButton(false), display: 'inline-flex', alignItems: 'center', gap: 8 }} onClick={onSubmit}>
             <IconUpload size={15} /> Submit a build
@@ -135,241 +158,80 @@ export function ReleasesPage({
         )}
       />
 
-      {/* status summary chips (click to filter by status) */}
-      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 16 }}>
-        {chips.map(([key, label, color]) => (
-          <StatChip
-            key={key}
-            label={label}
-            color={color}
-            value={fmt(key === 'all' ? scopedCount : counts[key])}
-            active={statusFilter === key}
-            onClick={() => onStatus(key)}
-          />
-        ))}
-      </div>
-
-      {/* toolbar (the shared .filter-bar): search, dropdown filters, count */}
-      <div className="filter-bar">
-        <div className="filter-search" style={{ position: 'relative' }}>
-          <span style={{ position: 'absolute', left: 11, top: '50%', transform: 'translateY(-50%)', color: 'var(--color-text-tertiary)', pointerEvents: 'none', display: 'inline-flex' }}>
-            <IconSearch size={15} />
-          </span>
-          <input
-            type="search"
-            value={q}
-            placeholder="Search version, project, notes…"
-            aria-label="Search releases"
-            onChange={(e) => setQ(e.target.value)}
-            style={{ ...filterInput, paddingLeft: 34 }}
-          />
-        </div>
-        <FilterBar
-          projects={projects}
-          projectFilter={projectFilter}
-          platformFilter={platformFilter}
-          typeFilter={typeFilter}
-          statusFilter={statusFilter}
-          onProject={onProject}
-          onPlatform={onPlatform}
-          onType={onType}
-          onStatus={onStatus}
-          count={loadingFirst ? null : total}
-        />
-      </div>
-
-      {/* list */}
-      {listQ.isError ? (
-        <div style={{ ...card, padding: 48, textAlign: 'center' }}>
-          <div style={{ fontSize: 14, fontWeight: 600, marginBottom: 4 }}>Couldn’t load releases</div>
-          <div style={{ fontSize: 13, color: 'var(--color-text-tertiary)', marginBottom: 12 }}>{listQ.error?.message}</div>
-          <button style={ghostButton} onClick={() => listQ.refetch()}>Try again</button>
-        </div>
-      ) : loadingFirst ? (
-        <SkeletonList rows={5} height={72} card label="Loading releases" />
-      ) : rows.length === 0 ? (
-        <div style={{ ...card, padding: 48, textAlign: 'center' }}>
-          <div style={{ display: 'inline-flex', marginBottom: 12, color: 'var(--color-text-tertiary)' }}><IconPackage size={30} /></div>
-          <div style={{ fontSize: 14, fontWeight: 600, marginBottom: 4 }}>
-            {scopedCount === 0 ? 'No releases yet' : 'No releases match your filters'}
+      <ListPanel
+        tabs={<StatusTabs label="Build status" options={tabs} value={statusFilter} onChange={onStatus} />}
+        filters={(
+          <FilterRow search={{ value: q, onChange: setQ, placeholder: 'Search version, project, notes…' }} count={loadingFirst ? null : `${total.toLocaleString()} build${total === 1 ? '' : 's'}`}>
+            <FilterBar
+              projects={projects}
+              projectFilter={projectFilter}
+              platformFilter={platformFilter}
+              typeFilter={typeFilter}
+              onProject={onProject}
+              onPlatform={onPlatform}
+              onType={onType}
+            />
+          </FilterRow>
+        )}
+        footer={!listQ.isError && !loadingFirst && total > 0 && (
+          <Pager inline page={page} pageSize={RELEASES_PAGE_SIZE} total={total} onPage={setPage} busy={listQ.isFetching} noun={total === 1 ? 'build' : 'builds'} />
+        )}
+      >
+        {listQ.isError ? (
+          <div style={{ padding: 32, textAlign: 'center' }}>
+            <div style={{ fontSize: 14, fontWeight: 600, marginBottom: 4 }}>Couldn’t load builds</div>
+            <div style={{ fontSize: 13, color: 'var(--color-text-tertiary)', marginBottom: 12 }}>{listQ.error?.message}</div>
+            <button style={ghostButton} onClick={() => listQ.refetch()}>Try again</button>
           </div>
-          <div style={{ fontSize: 13, color: 'var(--color-text-tertiary)' }}>
-            {scopedCount === 0 ? 'Submit your first build to get started.' : 'Try clearing a filter or the search box.'}
+        ) : loadingFirst ? (
+          <div style={{ padding: 12 }}><SkeletonList rows={8} height={36} label="Loading builds" /></div>
+        ) : (
+          <div style={{ opacity: listQ.isPlaceholderData ? 0.6 : 1, transition: 'opacity .15s' }}>
+            <DataTable bare columns={columns} rows={rows} rowKey={(r) => r.id} pageSize={RELEASES_PAGE_SIZE} onRowClick={(r) => onOpen(r.id, r)} empty={emptyText} />
           </div>
-        </div>
-      ) : (
-        <>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 12, opacity: listQ.isPlaceholderData ? 0.6 : 1, transition: 'opacity .15s' }}>
-            {rows.map((r) => (
-              <ReleaseCard
-                key={r.id}
-                release={r}
-                project={projectsById[r.projectId]}
-                openBugs={openBugCountByRelease[r.id] || 0}
-                assignedName={r.assignedQa ? profilesById[r.assignedQa]?.name : null}
-                onClick={() => onOpen(r.id, r)}
-              />
-            ))}
-          </div>
-          <Pager page={page} pageSize={RELEASES_PAGE_SIZE} total={total} onPage={setPage} busy={listQ.isFetching} noun={total === 1 ? 'release' : 'releases'} />
-        </>
-      )}
+        )}
+      </ListPanel>
     </div>
   );
 }
 
-export function FilterBar({
-  projects,
-  projectFilter,
-  platformFilter,
-  typeFilter,
-  statusFilter,
-  onProject,
-  onPlatform,
-  onType,
-  onStatus,
-  count,
-}) {
+const TAB_LABEL = {
+  closed: 'Closed', qa_pending: 'Waiting for QA', qa_in_progress: 'In QA', qa_done: 'Waiting for sign-off', approved: 'Approved', sent_back: 'Sent back' };
+const QA_STEP = { qa_pending: 'to start', qa_in_progress: 'to finish', qa_done: 'to sign off' };
+
+/* How the build stands against the QA time limit (SLA_HOURS) in words:
+   "▲ Over by 11d", "! 4h left to start", "20h left to start"; other statuses
+   show how long they have been in that status. */
+function QaClock({ release }) {
+  const since = statusSince(release);
+  const limit = SLA_HOURS[release.status];
+  if (!limit || !since) return <span className="ps-muted">{humanizeSince(since)} in this status</span>;
+  const elapsedMs = Date.now() - new Date(since).getTime();
+  const leftMs = limit * 3_600_000 - elapsedMs;
+  const short = (ms) => humanizeSince(new Date(Date.now() - ms).toISOString());
+  const level = slaLevel(release.status, since);
+  if (level === 'over') return <span style={{ color: 'var(--danger)', fontWeight: 600 }}>▲ Over by {short(-leftMs)}</span>;
+  if (level === 'warn') return <span style={{ color: 'var(--tone-warning-fg)', fontWeight: 600 }}>! {short(leftMs)} left {QA_STEP[release.status]}</span>;
+  return <span>{short(leftMs)} left {QA_STEP[release.status]}</span>;
+}
+
+export function FilterBar({ projects, projectFilter, platformFilter, typeFilter, onProject, onPlatform, onType }) {
   const s = filterSelect;
-  // children join the parent .filter-bar row
+  // children join the parent filter row
   return (
-    <div style={{ display: 'contents' }}>
+    <>
       <select aria-label="Project" style={s} value={projectFilter} onChange={(e) => onProject(e.target.value)}>
         <option value="all">All projects</option>
-        {projects.map((p) => (
-          <option key={p.id} value={p.id}>
-            {p.name}
-          </option>
-        ))}
+        {projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
       </select>
       <select aria-label="Platform" style={s} value={platformFilter} onChange={(e) => onPlatform(e.target.value)}>
         <option value="all">All platforms</option>
-        {RELEASE_PLATFORMS.map((pl) => (
-          <option key={pl} value={pl}>
-            {pl}
-          </option>
-        ))}
+        {RELEASE_PLATFORMS.map((pl) => <option key={pl} value={pl}>{pl}</option>)}
       </select>
-      <select aria-label="Release type" style={s} value={typeFilter} onChange={(e) => onType(e.target.value)}>
+      <select aria-label="Build type" style={s} value={typeFilter} onChange={(e) => onType(e.target.value)}>
         <option value="all">All types</option>
-        {RELEASE_TYPE_ORDER.map((t) => (
-          <option key={t} value={t}>
-            {RELEASE_TYPES[t].label}
-          </option>
-        ))}
+        {RELEASE_TYPE_ORDER.map((t) => <option key={t} value={t}>{RELEASE_TYPES[t].label}</option>)}
       </select>
-      <select aria-label="Status" style={s} value={statusFilter} onChange={(e) => onStatus(e.target.value)}>
-        <option value="all">All statuses</option>
-        {STATUS_ORDER.map((st) => (
-          <option key={st} value={st}>
-            {STATUSES[st].label}
-          </option>
-        ))}
-      </select>
-      {count != null && (
-        <span className="filter-count">
-          {count.toLocaleString()} release{count === 1 ? '' : 's'}
-        </span>
-      )}
-    </div>
+    </>
   );
 }
-
-/* ================================================================== */
-/* Release card                                                       */
-/* ================================================================== */
-
-export function ReleaseCard({ release, project, openBugs, assignedName, onClick }) {
-  const [hover, setHover] = useState(false);
-  const notesPreview = (release.releaseNotes || '').split('\n')[0].trim();
-  return (
-    <div
-      {...pressable(onClick, `Open build ${formatVersion(release.version)}${project ? ` · ${project.name}` : ''}`)}
-      onMouseEnter={() => setHover(true)}
-      onMouseLeave={() => setHover(false)}
-      onFocus={() => setHover(true)}
-      onBlur={() => setHover(false)}
-      style={{
-        ...card,
-        padding: 16,
-        cursor: 'pointer',
-        borderColor: hover ? 'var(--brand)' : 'var(--color-border-tertiary)',
-        transform: hover ? 'translateY(-2px)' : 'none',
-        boxShadow: hover ? '0 6px 16px -6px rgba(15,23,42,0.18)' : 'none',
-        transition: 'border-color .12s ease, transform .15s ease, box-shadow .15s ease',
-      }}
-    >
-      <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
-        <TypeBadge type={release.releaseType} />
-        <span className="tnum" style={{ fontSize: 14, fontWeight: 600 }}>
-          {formatVersion(release.version)}
-        </span>
-        <StatusBadge status={release.status} />
-        <StatusAge release={release} />
-        {project && (
-          <span
-            style={{
-              fontSize: 12,
-              fontWeight: 500,
-              color: 'var(--color-text-secondary)',
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: 4,
-            }}
-          >
-            <IconFolder size={13} />
-            {project.name}
-          </span>
-        )}
-        <span
-          style={{
-            fontSize: 12,
-            fontWeight: 600,
-            color: 'var(--color-text-secondary)',
-            background: 'var(--color-background-secondary)',
-            border: '1px solid var(--color-border-tertiary)',
-            padding: '1px 8px',
-            borderRadius: 999,
-          }}
-        >
-          {release.platform}
-        </span>
-        <EnvBadge environment={release.environment} />
-        {openBugs > 0 && (
-          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-            <CountBadge count={openBugs} />
-            <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--danger)' }}>
-              open bug{openBugs === 1 ? '' : 's'}
-            </span>
-          </span>
-        )}
-        <span style={{ fontSize: 12, fontWeight: 500, color: 'var(--color-text-tertiary)' }}>
-          {assignedName ? `QA: ${assignedName}` : 'Unassigned'}
-        </span>
-
-        <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 8 }}>
-          <Avatar name={release.submittedBy} size={28} />
-          <div style={{ lineHeight: 1.2, textAlign: 'right' }}>
-            <div style={{ fontSize: 12, fontWeight: 600 }}>{release.submittedBy}</div>
-            <div style={{ fontSize: 12, color: 'var(--color-text-secondary)' }}>
-              {release.submittedByRole} · {release.date}
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* always exactly one line under the header (QA note, else the release
-          notes, else a placeholder) so every build card is the same height */}
-      <div
-        className="clamp-1"
-        title={release.qaNote || notesPreview || undefined}
-        style={{ marginTop: 8, fontSize: 12, lineHeight: 1.45, color: notesPreview || release.qaNote ? 'var(--color-text-secondary)' : 'var(--color-text-tertiary)' }}
-      >
-        {release.qaNote ? (
-          <><span style={{ fontWeight: 600, color: 'var(--color-text-primary)' }}>QA note: </span>{release.qaNote}</>
-        ) : notesPreview || 'No release notes'}
-      </div>
-    </div>
-  );
-}
-
