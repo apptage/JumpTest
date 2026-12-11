@@ -6,7 +6,7 @@ import * as api from '@/api.js';
 import { useMetricsData } from '@shared/useMetricsData.js';
 import { card, inputStyle, labelStyle, ghostButton, primaryButton, Avatar, ModalShell, confirmAction } from '@/ui.jsx';
 import { Field, Pager, filterSelect, ActionMenu, onTabListKeyDown } from '@shared/ui-kit.jsx';
-import { StatSmall, Pill, passColor, SkeletonCards, SkeletonList, Skeleton, DataTable } from '@shared/dashboard-kit.jsx';
+import { Pill, passColor, SkeletonCards, SkeletonList, Skeleton, DataTable } from '@shared/dashboard-kit.jsx';
 import { computeProjectSummaries, computeUserSummaries, projectSummaryFromCounts } from '@shared/releaseMetrics.js';
 import { computeProjectWbsHealth, liveBugs } from '@shared/wbsMetrics.js';
 import { useProjectHealth } from '@shared/useProjectHealth.js';
@@ -90,96 +90,82 @@ export function TeamsTab({ teams, profiles, projects, isSubmitting, onCreateTeam
     setName('');
   }
   const noLeadCount = teams.filter((t) => !leadOf(t.id)).length;
+  const assigned = profiles.filter((p) => p.teamId && !p.leftAt).length;
+  const num = (n, tone) => <b className="tnum" style={{ fontWeight: 600, color: n && tone ? tone : n ? undefined : 'var(--color-text-tertiary)' }}>{n}</b>;
+  const columns = [
+    { label: 'Team', sort: (t) => t.name.toLowerCase(), render: (t) => <strong style={{ fontWeight: 600 }}>{t.name}</strong> },
+    {
+      label: 'Team Lead',
+      sort: (t) => leadOf(t.id)?.name || '',
+      render: (t) => {
+        const lead = leadOf(t.id);
+        return lead ? lead.name : <span style={{ color: 'var(--danger)', fontWeight: 600 }} title="Set a Team Lead on the People page">! No Team Lead</span>;
+      },
+    },
+    { label: 'Developers', align: 'right', sort: (t) => members(t.id).filter((p) => p.role === 'Developer').length, render: (t) => num(members(t.id).filter((p) => p.role === 'Developer').length) },
+    { label: 'QA', align: 'right', sort: (t) => members(t.id).filter((p) => p.role === 'QA').length, render: (t) => num(members(t.id).filter((p) => p.role === 'QA').length) },
+    { label: 'Projects', align: 'right', sort: (t) => projCount(t.id), render: (t) => num(projCount(t.id)) },
+    {
+      label: 'Active',
+      align: 'right',
+      sort: (t) => (known ? activeOf(projects.filter((p) => p.teamId === t.id)) : 0),
+      render: (t) => (known ? num(activeOf(projects.filter((p) => p.teamId === t.id)), 'var(--success)') : '…'),
+    },
+    {
+      label: 'Not active',
+      align: 'right',
+      sort: (t) => (known ? notActiveOf(projects.filter((p) => p.teamId === t.id)) : 0),
+      render: (t) => (known ? num(notActiveOf(projects.filter((p) => p.teamId === t.id))) : '…'),
+    },
+    {
+      label: '',
+      align: 'right',
+      render: (t) => (
+        <button
+          type="button"
+          onClick={(e) => { e.stopPropagation(); onDeleteTeam(t.id); }}
+          disabled={isSubmitting}
+          style={{ ...ghostButton, padding: '4px 12px', minHeight: 0, fontSize: 12, color: 'var(--danger)' }}
+        >
+          Delete
+        </button>
+      ),
+    },
+  ];
+  const ctx = (
+    <>
+      {teams.length} team{teams.length === 1 ? '' : 's'} · {assigned} people in a team · {teamProjects.length} projects
+      {noLeadCount > 0 && <> · <span style={{ color: 'var(--danger)', fontWeight: 600 }}>{noLeadCount} without a Team Lead</span></>}
+    </>
+  );
   return (
     <div>
-      {/* KPI header — house hierarchy */}
-      <div className="stat-row" style={{ marginBottom: 16 }}>
-        <StatSmall label="Teams" value={teams.length} />
-        <StatSmall label="People assigned" value={profiles.filter((p) => p.teamId).length} />
-        <StatSmall label="Projects" value={teamProjects.length} />
-        <StatSmall label="Active projects" value={known ? activeOf(teamProjects) : '…'} color="var(--success)" />
-        <StatSmall label="Not active" value={known ? notActiveOf(teamProjects) : '…'} />
-        <StatSmall
-          label="Without a lead"
-          value={noLeadCount}
-          color={noLeadCount ? 'var(--danger)' : 'var(--success)'}
-        />
-      </div>
-
-      <div style={{ display: 'flex', gap: 8, marginBottom: 16 }}>
-        <input aria-label="New team name"
-          style={{ ...inputStyle, flex: 1 }}
-          value={name}
-          placeholder="New team name (e.g. Team B)"
-          onChange={(e) => setName(e.target.value)}
-          onKeyDown={(e) => e.key === 'Enter' && add()}
-        />
-        <button style={primaryButton(!name.trim() || isSubmitting)} disabled={!name.trim() || isSubmitting} onClick={add}>
-          Add team
-        </button>
-      </div>
-
-      {teams.length === 0 ? (
-        <div style={{ fontSize: 13, color: 'var(--color-text-tertiary)' }}>No teams yet.</div>
-      ) : (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-          {teams.map((t) => {
-            const lead = leadOf(t.id);
-            return (
-              <div
-                key={t.id}
-                className="mgr-row"
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: 12,
-                  padding: '12px 12px',
-                  background: 'var(--color-background-secondary)',
-                  border: '0.5px solid var(--color-border-primary)',
-                  borderRadius: 10,
-                }}
-              >
-                <div style={{ flex: 1, minWidth: 0 }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                    <span style={{ fontSize: 14, fontWeight: 600 }}>{t.name}</span>
-                    {lead ? (
-                      <Pill label={`Lead: ${lead.name}`} tone="success" />
-                    ) : (
-                      <Pill label="No team lead" tone="danger" />
-                    )}
-                  </div>
-                  <div style={{ fontSize: 12, color: 'var(--color-text-secondary)', marginTop: 4 }}>
-                    {members(t.id).length} member{members(t.id).length === 1 ? '' : 's'} · {projCount(t.id)} project
-                    {projCount(t.id) === 1 ? '' : 's'}
-                    {known && projCount(t.id) > 0 && (() => {
-                      const list = projects.filter((p) => p.teamId === t.id);
-                      return (
-                        <span title="Not active: nothing in QA, no task in progress and no activity for 30 days">
-                          {' · '}<b className="tnum" style={{ color: 'var(--success)' }}>{activeOf(list)}</b> active
-                          {' · '}<b className="tnum" style={{ color: 'var(--color-text-primary)' }}>{notActiveOf(list)}</b> not active
-                        </span>
-                      );
-                    })()}
-                  </div>
-                </div>
-                <button
-                  onClick={() => onDeleteTeam(t.id)}
-                  disabled={isSubmitting}
-                  style={{ ...ghostButton, padding: '8px 12px', fontSize: 12, color: 'var(--c-red)', borderColor: tint('var(--c-red)', 27) }}
-                >
-                  Delete
-                </button>
-              </div>
-            );
-          })}
-        </div>
-      )}
-      <div style={{ fontSize: 12, color: 'var(--color-text-secondary)', marginTop: 12, lineHeight: 1.5 }}>
-        Assign each team a Team Lead on the People page. Team Leads manage their own
-        team's projects and members; Developers and QA only see their team's work.
-        The Manager oversees every team: they can set Team Leads, move Developers and
-        QA between teams, assign testers and decide bug closes.
-      </div>
+      <PageHead
+        title="Teams"
+        context={ctx}
+        actions={(
+          <form style={{ display: 'flex', gap: 8 }} onSubmit={(e) => { e.preventDefault(); add(); }}>
+            <input aria-label="New team name"
+              style={{ ...inputStyle, width: 220, minHeight: 36 }}
+              value={name}
+              placeholder="New team name"
+              onChange={(e) => setName(e.target.value)}
+            />
+            <button type="submit" style={primaryButton(!name.trim() || isSubmitting)} disabled={!name.trim() || isSubmitting}>
+              Add team
+            </button>
+          </form>
+        )}
+      />
+      <ListPanel
+        footer={(
+          <span className="ps-muted" style={{ fontSize: 12 }}>
+            Set each team’s Team Lead on the People page. Team Leads run their own team’s projects; the Manager oversees every team.
+          </span>
+        )}
+      >
+        <DataTable bare columns={columns} rows={teams} rowKey={(t) => t.id} pageSize={50} empty="No teams yet. Add the first one above." />
+      </ListPanel>
     </div>
   );
 }

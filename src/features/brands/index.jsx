@@ -4,7 +4,8 @@
 import { useState, useEffect } from 'react';
 import * as api from '@/api.js';
 import { card, inputStyle, labelStyle, ghostButton, primaryButton, ModalShell, confirmAction } from '@/ui.jsx';
-import { Pill, StatSmall } from '@shared/dashboard-kit.jsx';
+import { Pill } from '@shared/dashboard-kit.jsx';
+import { PageHead } from '@shared/layout-kit.jsx';
 import { IconPlus } from '@/icons.jsx';
 
 const ACCEPT = 'image/png,image/jpeg,image/webp,image/svg+xml';
@@ -180,20 +181,18 @@ export function BrandsTab({ brands, projects, userId, showToast, onChanged, onPr
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-      <div className="stat-row">
-        <StatSmall label="Brands" value={brands.length} />
-        <StatSmall label="Projects with their own brand" value={projects.length - usingDefault} />
-        <StatSmall label="Projects on the default brand" value={usingDefault} />
-      </div>
-
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
-        <span style={{ fontSize: 13, color: 'var(--color-text-secondary)' }}>
-          Choose a project’s brand under Manage Projects. The default also appears on the sidebar and sign-in page.
-        </span>
-        <button style={{ ...primaryButton(false), display: 'inline-flex', alignItems: 'center', gap: 8 }} onClick={() => setForm('new')}>
-          <IconPlus size={14} /> New brand
-        </button>
-      </div>
+      <PageHead
+        title="Brands"
+        context={`${brands.length} brand${brands.length === 1 ? '' : 's'} · ${projects.length - usingDefault} project${projects.length - usingDefault === 1 ? '' : 's'} with their own · ${usingDefault} on the default`}
+        actions={(
+          <button style={{ ...primaryButton(false), display: 'inline-flex', alignItems: 'center', gap: 8 }} onClick={() => setForm('new')}>
+            <IconPlus size={14} /> New brand
+          </button>
+        )}
+      />
+      <span style={{ fontSize: 13, color: 'var(--color-text-secondary)', marginTop: -8 }}>
+        Pick a project’s brand in its settings. The default brand also shows on the sidebar and the sign-in page.
+      </span>
 
       {brands.length === 0 ? (
         <div style={{ ...card, padding: 32, textAlign: 'center', fontSize: 13, color: 'var(--color-text-tertiary)' }}>
