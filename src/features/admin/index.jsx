@@ -5,13 +5,13 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import * as api from '@/api.js';
 import { useMetricsData } from '@shared/useMetricsData.js';
 import { card, inputStyle, labelStyle, ghostButton, primaryButton, Avatar, ModalShell, confirmAction } from '@/ui.jsx';
-import { Field, Pager, filterSelect, filterInput, ActionMenu, onTabListKeyDown } from '@shared/ui-kit.jsx';
+import { Field, Pager, filterSelect, ActionMenu, onTabListKeyDown } from '@shared/ui-kit.jsx';
 import { StatSmall, Pill, passColor, SkeletonCards, SkeletonList, Skeleton, DataTable } from '@shared/dashboard-kit.jsx';
 import { computeProjectSummaries, computeUserSummaries, projectSummaryFromCounts } from '@shared/releaseMetrics.js';
 import { computeProjectWbsHealth, liveBugs } from '@shared/wbsMetrics.js';
 import { useProjectHealth } from '@shared/useProjectHealth.js';
 import { HEALTH_RULES_TEXT, HEALTH_LEVELS, HEALTH_ORDER } from '@shared/projectHealth.js';
-import { PageToolbar, CountChips, PageHead, StatusTabs, ListPanel, FilterRow, SidePanel } from '@shared/layout-kit.jsx';
+import { PageHead, StatusTabs, ListPanel, FilterRow, SidePanel } from '@shared/layout-kit.jsx';
 import { useUrlParam } from '@shared/useUrlParam.js';
 import {
   ALLOWED_EMAIL_DOMAIN,
@@ -26,7 +26,7 @@ import {
   cmsKindLabel, tint,
   PROJECT_PARTS, PROJECT_PART_LABELS, projectParts, partsLabel, typeFromParts, hasCms, hasWbs, isCmsProject, projectInTeam, formatDuration } from '@/constants.js';
 import { managesProject, PM_ROLE, canMoveProjectTeam, canDeleteProjects, canDeleteProject, canEditUserDetails } from '@shared/permissions.js';
-import { IconGlobe, IconPlus, IconSmartphone, IconLayers, IconSearch, IconList, IconGrid } from '@/icons.jsx';
+import { IconGlobe, IconPlus, IconSmartphone, IconLayers, IconList, IconGrid } from '@/icons.jsx';
 
 /* the CMS kind picker shown next to Type when the project is a CMS project */
 function CmsKindSelect({ value, onChange }) {
@@ -969,38 +969,41 @@ export function ProjectsTab({
   }
 
   const clear = () => onFilters({ ...PROJECTS_FILTERS, sort: f.sort });
-  const toolbar = (
-    <PageToolbar
-      actions={<>
-        <div role="group" aria-label="Show projects as" className="seg">
-          {[['list', 'List', IconList], ['grid', 'Grid', IconGrid]].map(([k, l, Ico]) => (
-            <button key={k} type="button" aria-pressed={view === k} className={view === k ? 'on' : undefined} onClick={() => setView(k)} title={`${l} view`}>
-              <Ico size={15} />{l}
-            </button>
-          ))}
-        </div>
-        {canCreate && (
-          <button style={creating ? ghostButton : primaryButton(false)} onClick={() => setCreating((v) => !v)}>
-            {creating ? 'Cancel' : '+ New project'}
+  const headActions = (
+    <>
+      <div role="group" aria-label="Show projects as" className="seg">
+        {[['list', 'List', IconList], ['grid', 'Grid', IconGrid]].map(([k, l, Ico]) => (
+          <button key={k} type="button" aria-pressed={view === k} className={view === k ? 'on' : undefined} onClick={() => setView(k)} title={`${l} view`}>
+            <Ico size={15} />{l}
           </button>
-        )}
-      </>}
+        ))}
+      </div>
+      {canCreate && (
+        <button style={creating ? ghostButton : primaryButton(false)} onClick={() => setCreating((v) => !v)}>
+          {creating ? 'Cancel' : '+ New project'}
+        </button>
+      )}
+    </>
+  );
+  const headCtx = ordering ? '…' : (
+    <>{filtered ? `${total} of ${projects.length}` : projects.length} project{projects.length === 1 ? '' : 's'} · {totalBuilds} builds submitted</>
+  );
+  const healthTabs = (
+    <StatusTabs
+      label="Project health"
+      value={f.health || 'all'}
+      onChange={(k) => setF('health', k)}
+      options={[
+        { key: 'all', label: 'All', count: healthCounts.all },
+        ...HEALTH_ORDER.map((k) => ({ key: k, label: HEALTH_LEVELS[k].label, count: healthQ.loading ? '…' : healthCounts[k] })),
+      ]}
+    />
+  );
+  const filterRow = (
+    <FilterRow
+      search={{ value: f.q, onChange: (v) => setF('q', v), placeholder: showTeam ? 'Search projects or teams…' : 'Search projects…' }}
+      count={ordering ? null : `${total} project${total === 1 ? '' : 's'}`}
     >
-      <label className="filter-search" style={{ position: 'relative', display: 'block' }}>
-        <span style={{ position: 'absolute', left: 11, top: '50%', transform: 'translateY(-50%)', color: 'var(--color-text-tertiary)', display: 'inline-flex', pointerEvents: 'none' }}><IconSearch size={15} /></span>
-        <input
-          type="search"
-          style={{ ...filterInput, paddingLeft: 34 }}
-          value={f.q}
-          aria-label="Search projects"
-          placeholder={showTeam ? 'Search projects or teams…' : 'Search projects…'}
-          onChange={(e) => setF('q', e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' && total === 1 && pageRows[0] && onOpen) onOpen(pageRows[0].p.id);
-            if (e.key === 'Escape') setF('q', '');
-          }}
-        />
-      </label>
       {showTeam && (
         <select style={fSel} aria-label="Team" value={f.team} onChange={(e) => setF('team', e.target.value)}>
           <option value="all">All teams</option>
@@ -1023,32 +1026,12 @@ export function ProjectsTab({
         </select>
       )}
       {filtered && <button style={{ ...ghostButton, minHeight: 36, padding: '0 12px', fontSize: 13 }} title="Clear the search and filters" onClick={clear}>Clear</button>}
-    </PageToolbar>
+    </FilterRow>
   );
 
   return (
     <div>
-      {toolbar}
-
-      {/* health: counts that filter, plus what the list adds up to */}
-      <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginBottom: 12 }}>
-        <CountChips
-          label="Filter by health"
-          value={f.health || 'all'}
-          onChange={(k) => setF('health', k)}
-          keepEmpty
-          options={[
-            { key: 'all', label: 'All projects', count: healthCounts.all },
-            ...HEALTH_ORDER.map((k) => ({ key: k, label: HEALTH_LEVELS[k].label, count: healthQ.loading ? null : healthCounts[k], color: HEALTH_DOT[k] })),
-          ]}
-        />
-        <span style={{ marginLeft: 'auto', fontSize: 12, color: 'var(--color-text-secondary)' }} title={HEALTH_RULES_TEXT}>
-          {ordering ? <Skeleton width={110} height={12} style={{ display: 'inline-block' }} /> : <>
-            <b className="tnum" style={{ color: 'var(--text)' }}>{filtered ? `${total} of ${projects.length}` : projects.length}</b> project{projects.length === 1 ? '' : 's'}
-            {' · '}<b className="tnum" style={{ color: 'var(--text)' }}>{totalBuilds}</b> builds submitted
-          </>}
-        </span>
-      </div>
+      <PageHead title="Projects" context={headCtx} actions={headActions} />
 
       {/* create form (on demand) */}
       {creating && canCreate && (
@@ -1108,10 +1091,11 @@ export function ProjectsTab({
         </div>
       )}
 
+      <ListPanel tabs={healthTabs} filters={filterRow} footer={!ordering && total > 0 && <Pager inline page={page} pageSize={PROJECTS_PAGE_SIZE} total={total} onPage={setPage} busy={countsQ.isFetching} noun={total === 1 ? 'project' : 'projects'} />}>
       {ordering ? (
-        view === 'grid' ? <SkeletonCards count={6} height={480} /> : <SkeletonList rows={8} height={48} />
+        view === 'grid' ? <div style={{ padding: 16 }}><SkeletonCards count={6} height={480} /></div> : <div style={{ padding: 12 }}><SkeletonList rows={8} height={48} /></div>
       ) : total === 0 ? (
-        <div style={{ ...card, padding: 24, textAlign: 'center', fontSize: 13, color: 'var(--color-text-tertiary)' }}>
+        <div style={{ padding: 24, textAlign: 'center', fontSize: 13, color: 'var(--color-text-tertiary)' }}>
           {projects.length === 0
             ? canCreate ? 'No projects yet. Create your first one with “+ New project”.' : 'You’re not a member of any project yet.'
             : <>No projects match. <button style={{ ...ghostButton, marginLeft: 8, padding: '4px 12px', minHeight: 0, fontSize: 12 }} onClick={clear}>Clear filters</button></>}
@@ -1142,9 +1126,10 @@ export function ProjectsTab({
               };
             });
             return view === 'grid' ? (
-              <ProjectsGrid rows={rows} wbsLoading={wbsQ.isPending} isSubmitting={isSubmitting} onOpen={onOpen} onSettings={onSettings} onDelete={onDeleteProject} />
+              <div style={{ padding: 16 }}><ProjectsGrid rows={rows} wbsLoading={wbsQ.isPending} isSubmitting={isSubmitting} onOpen={onOpen} onSettings={onSettings} onDelete={onDeleteProject} /></div>
             ) : (
               <ProjectsTable
+                bare
                 rows={rows}
                 wbsLoading={wbsQ.isPending}
                 showTeam={showTeam}
@@ -1157,9 +1142,9 @@ export function ProjectsTab({
               />
             );
           })()}
-          <Pager page={page} pageSize={PROJECTS_PAGE_SIZE} total={total} onPage={setPage} busy={countsQ.isFetching} noun={total === 1 ? 'project' : 'projects'} />
         </>
       )}
+      </ListPanel>
     </div>
   );
 }
@@ -1209,7 +1194,7 @@ const HEALTH_DOT = { at_risk: 'var(--danger)', attention: 'var(--warning)', on_t
 const sub = { fontSize: 12, color: 'var(--color-text-secondary)', marginTop: 2, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' };
 const muted = { color: 'var(--color-text-tertiary)' };
 
-function ProjectsTable({ rows, wbsLoading, showTeam, sort, onSort, isSubmitting, onOpen, onSettings, onDelete }) {
+function ProjectsTable({ bare = false, rows, wbsLoading, showTeam, sort, onSort, isSubmitting, onOpen, onSettings, onDelete }) {
   const head = (label, key, cls) => (
     <th className={cls} aria-sort={key && sort === key ? (key === 'name' ? 'ascending' : 'descending') : undefined}>
       {key ? (
@@ -1220,7 +1205,7 @@ function ProjectsTable({ rows, wbsLoading, showTeam, sort, onSort, isSubmitting,
     </th>
   );
   return (
-    <div style={{ ...card, padding: 0, overflow: 'clip' }}>
+    <div style={bare ? undefined : { ...card, padding: 0, overflow: 'clip' }}>
       <div style={{ overflowX: 'auto' }}>
         <table className="dt">
           <thead>
@@ -1268,7 +1253,7 @@ function ProjectTableRow({ r, wbsLoading, showTeam, isSubmitting, onOpen, onSett
 
   return (
     <tr className={open ? 'clickable' : undefined} onClick={open || undefined}>
-      <td style={{ minWidth: 200, maxWidth: 320 }}>
+      <td style={{ minWidth: 170, maxWidth: 230 }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
           <span aria-hidden="true" style={{ width: 28, height: 28, borderRadius: 8, flexShrink: 0, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', color: 'var(--text)', background: 'var(--accent-soft)' }}>
             {isCms ? <IconLayers size={14} /> : isWeb ? <IconGlobe size={14} /> : <IconSmartphone size={14} />}
@@ -1282,7 +1267,7 @@ function ProjectTableRow({ r, wbsLoading, showTeam, isSubmitting, onOpen, onSett
         </div>
       </td>
       {showTeam && (
-        <td className="hide-phone" style={{ maxWidth: 180 }}>
+        <td className="hide-phone" style={{ maxWidth: 150 }}>
           <div style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{r.teamName || <span style={muted}>No team</span>}</div>
           <div style={sub} title={lead.length ? `Unit lead: ${lead.map((x) => x.name).join(', ')}` : 'No unit lead'}>Lead {lead.length ? lead.map((x) => x.name).join(', ') : '—'}</div>
         </td>
@@ -1327,11 +1312,11 @@ function ProjectTableRow({ r, wbsLoading, showTeam, isSubmitting, onOpen, onSett
           </>
         ) : <><span style={muted}>No WBS yet</span><div style={sub}>{n(r.checklist, 'checklist item')}</div></>}
       </td>
-      <td className="num hide-phone" style={{ whiteSpace: 'nowrap' }}>
+      <td className="num hide-phone" style={{ whiteSpace: 'nowrap', maxWidth: 190 }}>
         <div>{loading ? '…' : isCms ? <span style={muted}>—</span> : s.builds}</div>
         {!isCms && (
-          <div style={{ ...sub, display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 6 }} title={qa ? `Latest build ${formatVersion(s.latest.version)}: ${qa.label}` : 'No builds yet'}>
-            {loading ? '' : qa ? <><span aria-hidden="true" style={{ width: 7, height: 7, borderRadius: 999, background: qa.color }} />{formatVersion(s.latest.version)} · {qa.label}</> : 'No builds yet'}
+          <div style={{ ...sub, display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 6, overflow: 'hidden', textOverflow: 'ellipsis' }} title={qa ? `Latest build ${formatVersion(s.latest.version)}: ${qa.label}` : 'No builds yet'}>
+            {loading ? '' : qa ? <><span aria-hidden="true" style={{ width: 7, height: 7, borderRadius: 999, background: qa.color, flexShrink: 0 }} /><span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{formatVersion(s.latest.version)} · {qa.label}</span></> : 'No builds yet'}
           </div>
         )}
       </td>
