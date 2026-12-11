@@ -61,9 +61,10 @@ export function canAssignTester(user, project) {
 export function canDecideBugClose(user, project) {
   return managesProject(user, project) || managesTeamProject(user, project);
 }
-/* the Insights pages (numbers are limited to what the person can see) */
+/* the Insights page, for every role: Manager, Admin and Project Manager see the
+   department, a Team Lead their team, a Developer or QA their own builds and bugs */
 export function canSeeInsights(user) {
-  return isManagerRole(user?.role) || isTeamManager(user);
+  return !!user?.role;
 }
 
 /* Sees the organisation view (Company home, team filter). */

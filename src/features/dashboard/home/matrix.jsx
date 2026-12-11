@@ -9,6 +9,7 @@ import { useState, Fragment } from 'react';
 import { SidePanel } from '@shared/layout-kit.jsx';
 import { ghostButton, primaryButton } from '@/ui.jsx';
 import { greeting } from '@shared/ui-kit.jsx';
+import { Breadcrumb } from '@shared/layout-kit.jsx';
 
 const GLYPH = { risk: '▲', warn: '!', good: '✓', neutral: '○' };
 export const PERIODS = [7, 30, 90];
@@ -26,13 +27,15 @@ export function St({ k = 'neutral', children }) {
 /* one cell: { k, word, fig, unit, sub, meter (0–100) } */
 export const C = (k, word, fig, unit, sub, meter = 0) => ({ k, word, fig, unit, sub, meter });
 
-export function HomeHead({ user, who, summary, controls, actions, loading }) {
+/* title: a page name instead of the greeting (Insights); crumbs: where you are */
+export function HomeHead({ user, title, crumbs, who, summary, controls, actions, loading }) {
   const first = (user?.name || '').split(/[\s_]+/)[0] || 'there';
   return (
     <header className="hm-head">
       <div className="hm-head-main">
+        {crumbs?.length > 1 && <Breadcrumb items={crumbs} />}
         <div className="hm-head-row">
-          <h1>{greeting()}, {first}</h1>
+          <h1>{title || `${greeting()}, ${first}`}</h1>
           <span className="hm-who">{who}</span>
         </div>
         <p className="hm-sum">{loading ? <span className="hm-muted">Counting…</span> : summary}</p>
@@ -59,10 +62,10 @@ export function TeamSelect({ teams, value, onChange }) {
 export function ScopeFixed({ children }) {
   return <span className="hm-ctl hm-ctl-fixed" title="Your scope is set by your role"><small>Scope</small>{children}</span>;
 }
-export function PeriodSeg({ value, onChange }) {
+export function PeriodSeg({ value, onChange, options = PERIODS, title = 'The period counts builds approved, tested and bugs verified. Open work is always now.' }) {
   return (
-    <span className="hm-seg" role="group" aria-label="Period" title="The period counts builds approved, tested and bugs verified. Open work is always now.">
-      {PERIODS.map((d) => (
+    <span className="hm-seg" role="group" aria-label="Period" title={title}>
+      {options.map((d) => (
         <button key={d} type="button" aria-pressed={value === d} onClick={() => onChange(d)}>{d} days</button>
       ))}
     </span>

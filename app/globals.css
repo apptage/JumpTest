@@ -849,6 +849,33 @@ a:hover { text-decoration: underline; }
 .hm-bar-v { text-align: right; font-variant-numeric: tabular-nums; }
 .hm-note { background: var(--color-background-secondary); border-radius: 10px; padding: 10px 12px; font-size: 12px; color: var(--color-text-secondary); line-height: 1.5; }
 
+.hm-head .lk-crumbs { margin-bottom: 2px; }
+
+/* Insights: the trend row and a person's work, on the home's matrix parts */
+.ins-trend { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.ins-trend > .ins-chart { padding: 10px 16px 8px; border-left: 1px solid var(--color-border-tertiary); }
+.ins-trend > .ins-chart:first-child { border-left: 0; }
+.ins-trend > .hm-skl { margin: 16px; }
+.ins-trend-ft { grid-column: 1 / -1; margin: 0; padding: 6px 16px; font-size: 12px; color: var(--color-text-tertiary); border-top: 1px solid var(--color-border-tertiary); }
+.ins-chart { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.ins-chart-hd { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; font-size: 12px; color: var(--color-text-secondary); }
+.ins-chart-hd b { font-size: 16px; font-weight: 700; color: var(--text); }
+.ins-chart svg { width: 100%; height: 44px; display: block; }
+.ins-bar { fill: var(--tone-neutral-fg); opacity: 0.45; }
+.ins-bar-now { fill: var(--accent); }
+.ins-bar-none { fill: var(--color-border-tertiary); }
+.ins-chart g:hover .ins-bar, .ins-chart g:hover .ins-bar-now { opacity: 1; fill: var(--accent); }
+.ins-chart-ft { display: flex; justify-content: space-between; gap: 8px; font-size: 11px; color: var(--color-text-tertiary); white-space: nowrap; }
+.ins-chart-ft span:nth-child(2) { overflow: hidden; text-overflow: ellipsis; color: var(--color-text-secondary); }
+.hm-panel-body .ins-chart { padding: 10px 12px; border: 1px solid var(--color-border-tertiary); border-radius: 10px; }
+.ins-work { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; align-items: start; }
+@media (max-width: 1023px) {
+  .ins-trend { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .ins-trend > .ins-chart:nth-child(3) { border-left: 0; }
+  .ins-trend > .ins-chart:nth-child(n+3) { border-top: 1px solid var(--color-border-tertiary); }
+  .ins-work { grid-template-columns: 1fr; }
+}
+
 @media (max-width: 1279px) { .hm-mx { grid-template-columns: 168px repeat(var(--cols), minmax(140px, 1fr)); } }
 @media (max-width: 1023px) {
   .hm-strip { grid-template-columns: 1fr; }

@@ -114,8 +114,7 @@ import {
   relativeTime,
   TagChip, TooltipLayer } from '@shared/ui-kit.jsx';
 import { WbsPage } from '@features/wbs';
-import { Analytics } from '@features/analytics/Analytics.jsx';
-import { InsightsHome, InsightsTeam, InsightsProject } from '@features/analytics/InsightsDrill.jsx';
+import { InsightsPage } from '@features/analytics/Insights.jsx';
 import { ProjectsTab, UsersTab, TeamsTab } from '@features/admin';
 import { TimerProvider } from '@features/timer';
 import { BrandsTab } from '@features/brands';
@@ -171,11 +170,10 @@ export default function ReleaseTracker() {
   const taskPageId = page === 'task' ? parts[0] || null : null;
   const analyticsMember = page === 'analytics' && parts[0] === 'person' ? parts[1] || null : null;
   // Insights drill-down: /analytics (company) → /analytics/team/<id> → /analytics/project/<id>
-  // → /analytics/person/<id>; the full analytics page is /analytics/<tab>
+  // → /analytics/person/<id>; any other /analytics/<x> is the top level
   const insightsLevel = page !== 'analytics' ? null
     : !parts[0] ? 'home' : parts[0] === 'team' ? 'team' : parts[0] === 'project' ? 'project' : null;
   const insightsId = insightsLevel === 'team' || insightsLevel === 'project' ? parts[1] || null : null;
-  const analyticsTab = page === 'analytics' && parts[0] !== 'person' ? parts[0] || null : null;
   const setSelectedId = useCallback((id) => (id ? go(paths.release(id)) : goBack(paths.releases())), [go, goBack]);
   const setShowSubmit = useCallback((v) => (v ? go(paths.newRelease()) : goBack(paths.releases())), [go, goBack]);
   const setHubProjectId = useCallback((id) => go(id ? paths.project(id) : paths.projects()), [go]);
@@ -1775,45 +1773,19 @@ export default function ReleaseTracker() {
               <WbsPage standalone user={user} projects={wbsProjects} releases={lr} bugs={lb} profiles={profiles} showToast={showToast} onProjectsChanged={refetchProjects} />
             )}
 
-            {/* ONE Analytics page for every stakeholder, scoped by role:
-                Admin / Project Manager → whole org + team filter; Team Lead → their team only. */}
-            {page === 'analytics' && canInsights && insightsLevel && (() => {
-              const common = {
-                scopeProjectIds: releasesScopeIds, projects: scopedProjects, releases: lr, bugs: lb,
-                profiles: myPeople, teams, onFull: () => go('/analytics/overview'),
-              };
-              const openTeam = (id) => go(`/analytics/team/${id}`);
-              const openProject = (id) => go(`/analytics/project/${id}`);
-              const openPerson = (id) => go(`/analytics/person/${id}`);
-              if (insightsLevel === 'project') {
-                return <InsightsProject {...common} projectId={insightsId} projectsById={projectsById} profilesById={profilesById} isExecutive={isExecutive}
-                  onUp={() => go('/analytics')} onOpenTeam={isExecutive ? openTeam : () => go('/analytics')} onOpenPerson={openPerson} onOpenProjectPage={(id) => setHubProjectId(id)} />;
-              }
-              if (insightsLevel === 'team' || !isExecutive) {
-                return <InsightsTeam {...common} teamId={insightsLevel === 'team' && isExecutive ? insightsId : myTeamId} canGoUp={isExecutive}
-                  onUp={() => go('/analytics')} onOpenProject={openProject} onOpenPerson={openPerson} />;
-              }
-              return <InsightsHome {...common} onOpenTeam={openTeam} />;
-            })()}
-
-            {page === 'analytics' && canInsights && !insightsLevel && (
-              <Analytics
-                scopeProjectIds={releasesScopeIds}
-                projects={scopedProjects}
-                releases={lr}
-                bugs={lb}
-                profiles={myPeople}
+            {/* ONE Insights page for every role, on the home's Team matrix:
+                /analytics → /analytics/team/<id> → /analytics/project/<id> · /analytics/person/<id>.
+                Old /analytics/<tab> links land on the top level. */}
+            {page === 'analytics' && canInsights && (
+              <InsightsPage
+                user={user}
                 teams={myTeams}
-                projectsById={projectsById}
-                profilesById={profilesById}
-                isAdmin={isExecutive}
-                onOpenRelease={(id) => setSelectedId(id)}
-                onOpenHistory={(p) => setHistoryProject(p)}
-                tab={analyticsTab}
-                onTab={(t) => router.replace(`/analytics/${t}`)}
-                onBackToInsights={() => go('/analytics')}
-                memberId={analyticsMember}
-                onMember={(id) => (id ? go(`/analytics/person/${id}`) : goBack('/analytics/people'))}
+                profiles={myPeople}
+                projects={scopedProjects}
+                scopeProjectIds={releasesScopeIds}
+                level={analyticsMember ? 'person' : insightsLevel || 'home'}
+                id={analyticsMember || insightsId}
+                nav={homeNav}
               />
             )}
 
