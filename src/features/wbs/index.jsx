@@ -160,6 +160,8 @@ function WbsSummary({ completion, ongoingSupport }) {
           {ongoingSupport && <Pill label="Ongoing support" tone="info" />}
         </div>
       )}
+      {/* where the number comes from: done/total per tab, plus reported bugs */}
+      <div style={{ flexBasis: '100%', marginTop: -4 }}><TrackBreakdown byTrack={completion.byTrack} bugs={completion.bugs} /></div>
     </div>
   );
 }
@@ -788,6 +790,17 @@ function WbsItemRow({ item, qa, role, canManage, canEdit, profiles, bugs = [], m
           <span title={bugs.map((b) => `${b.title} (${(BUG_STATUSES[b.status] || {}).label || b.status})`).join('\n')} style={{ marginLeft: 6, fontSize: 11, fontWeight: 700, color: 'var(--danger)', background: tint('var(--c-red)', 10), borderRadius: 999, padding: '1px 7px', whiteSpace: 'nowrap' }}>
             {bugs.length} bug{bugs.length === 1 ? '' : 's'}
           </span>
+        )}
+        {bugs.length > 0 && (
+          <div style={{ flexBasis: '100%', display: 'flex', flexDirection: 'column', gap: 2, marginTop: 2 }}>
+            {bugs.map((b) => (
+              <div key={b.id} style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, minWidth: 0 }}>
+                <span aria-hidden="true" style={{ width: 6, height: 6, borderRadius: '50%', background: (SEVERITIES[b.severity] || {}).color || 'var(--danger)', flexShrink: 0 }} />
+                <span style={{ color: 'var(--color-text-secondary)', minWidth: 0, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{b.title}</span>
+                <span style={{ color: 'var(--color-text-tertiary)', whiteSpace: 'nowrap' }}>· {b.severity ? `${b.severity} · ` : ''}{(BUG_STATUSES[b.status] || {}).label || b.status}</span>
+              </div>
+            ))}
+          </div>
         )}
       </div>
       <div role="cell" className="wbs-c-status">
