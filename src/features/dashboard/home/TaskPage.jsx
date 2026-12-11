@@ -46,10 +46,10 @@ export function TaskPage({ taskId, user, projectsById, profilesById, teams, isEx
     };
   }, [d]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  if (q.isLoading) return <div style={{ maxWidth: 1560, margin: '0 auto' }}><SkeletonList rows={6} /></div>;
+  if (q.isLoading) return <div><SkeletonList rows={6} /></div>;
   if (q.error || !d) {
     return (
-      <div style={{ maxWidth: 1560, margin: '0 auto' }}>
+      <div>
         <p style={{ fontSize: 14, color: 'var(--color-text-secondary)' }}>{q.error ? `Could not load this task: ${q.error.message}` : 'This task was not found, or you do not have access to it.'}</p>
       </div>
     );
@@ -80,7 +80,7 @@ export function TaskPage({ taskId, user, projectsById, profilesById, teams, isEx
   ].filter((e) => e && e.at).sort((a, b) => new Date(b.at) - new Date(a.at)).slice(0, 14);
 
   return (
-    <div className="anim-in" style={{ maxWidth: 1560, margin: '0 auto', display: 'flex', flexDirection: 'column', gap: 20 }}>
+    <div className="anim-in" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
       <Breadcrumb items={crumbs} />
 
       <header style={{ display: 'flex', alignItems: 'flex-start', gap: 16, flexWrap: 'wrap' }}>

@@ -1081,7 +1081,7 @@ export function ProjectsTab({
         <StatSmall label="With Web" value={typeCount('web')} />
         <StatSmall label="With CMS" value={typeCount('cms')} />
         <StatSmall label="App + CMS" value={typeCount('shared')} />
-        <StatSmall label="Releases" value={totalBuilds} />
+        <StatSmall label="Builds" value={totalBuilds} />
       </div>
 
       {/* header */}

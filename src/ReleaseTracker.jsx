@@ -154,7 +154,7 @@ export default function ReleaseTracker() {
   const setPage = useCallback((next) => go(pathForPage(next)), [go]);
 
   /* Screens with their own address (refresh and Back keep your place):
-       /releases/new                 Submit release
+       /releases/new                 Submit a build
        /releases/<id>[/<tab>]        a release
        /projecthub/<id>[/<tab>[/…]]  a project and its tab
        /bugs/<id>                    a bug */
@@ -1555,7 +1555,7 @@ export default function ReleaseTracker() {
               profiles={profiles}
               teams={teams}
               user={user}
-              teamName={isExecutive ? null : myTeam?.name}
+              teamName={myTeam?.name}
               canSubmit={canSubmit}
               onSubmit={() => setShowSubmit(true)}
               onOpenRelease={(id) => setSelectedId(id)}
@@ -1699,7 +1699,7 @@ export default function ReleaseTracker() {
                   onDeleteComment={handleDeleteComment}
                 />
               ) : detailQ.isError ? (
-                <PageHeader title="Release not found" subtitle="It may have been deleted, or it is outside your projects." />
+                <PageHeader title="Build not found" subtitle="It may have been deleted, or it is outside your projects." />
               ) : (
                 <div style={{ padding: 24, color: 'var(--color-text-tertiary)' }}>Loading release…</div>
               )
@@ -1814,7 +1814,6 @@ export default function ReleaseTracker() {
 
             {page === 'users' && canSeePeople && (
               <>
-                <PageHeader title={isAdmin || isPmUser ? 'Users' : 'Team members'} subtitle={isPmUser ? 'Edit people’s details' : 'Manage roles, teams and accounts'} />
                 <UsersTab
                   scopeProjectIds={releasesScopeIds}
                   currentUser={user}
@@ -1838,7 +1837,6 @@ export default function ReleaseTracker() {
 
             {page === 'teams' && isAdmin && (
               <>
-                <PageHeader title="Teams" subtitle="Create teams and assign leads" />
                 <TeamsTab
                   teams={teams}
                   profiles={profiles}
@@ -1852,7 +1850,6 @@ export default function ReleaseTracker() {
 
             {page === 'brands' && isAdmin && (
               <>
-                <PageHeader title="Brands" subtitle="Create brands and choose the default shown to clients" />
                 <BrandsTab
                   brands={brands}
                   projects={projects}

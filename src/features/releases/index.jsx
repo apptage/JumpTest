@@ -314,7 +314,7 @@ export function SubmitModal({ projects, sentBackReleases = [], bugs = [], isSubm
 
   if (projects.length === 0) {
     return (
-      <ModalShell onClose={onClose} variant={variant} pageWidth={760} backLabel="Releases" title="Submit release">
+      <ModalShell onClose={onClose} variant={variant} pageWidth={760} backLabel="Builds" title="Submit a build">
         <div style={{ fontSize: 13, color: 'var(--color-text-secondary)' }}>
           No projects exist yet. Ask an admin to create a project first.
         </div>
@@ -328,7 +328,7 @@ export function SubmitModal({ projects, sentBackReleases = [], bugs = [], isSubm
   }
 
   return (
-    <ModalShell onClose={onClose} variant={variant} pageWidth={760} backLabel="Releases" title="Submit release">
+    <ModalShell onClose={onClose} variant={variant} pageWidth={760} backLabel="Builds" title="Submit a build">
       <Field label="Project">
         <select
           style={inputStyle}

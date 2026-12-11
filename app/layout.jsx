@@ -17,7 +17,7 @@ const lexendDeca = Lexend_Deca({
 
 export const metadata = {
   title: 'Miaro Verify',
-  description: 'Release verification and QA workspace',
+  description: 'Project management: plans, people, time, builds and bugs in one place',
 };
 
 export const viewport = {

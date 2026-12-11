@@ -10,6 +10,7 @@ import { parseWbsFile, parseWbsBulk } from '@/wbs.js';
 import { StartWorkButton, TIMER_EVENT, multiWork } from '@features/timer';
 import { card, inputStyle, ghostButton, primaryButton, ModalShell, confirmAction } from '@/ui.jsx';
 import { PageHeader, Empty, sideHead, filterSelect, filterInput, ActionMenu, pressable } from '@shared/ui-kit.jsx';
+import { PageToolbar, CountChips, SummaryStrip } from '@shared/layout-kit.jsx';
 import { StatSmall, SubTabs, Pill, SkeletonList } from '@shared/dashboard-kit.jsx';
 import { capPct, computeWorkCompletion, liveBugs, wbsQaStatus } from '@shared/wbsMetrics.js';
 import {
@@ -134,35 +135,34 @@ function WbsSummary({ completion, ongoingSupport }) {
   const parts = [...completion.byInterface];
   if (completion.bugs && completion.bugs.total > 0) parts.push({ key: 'bugs', label: 'Reported bugs', done: completion.bugs.resolved, total: completion.bugs.total, pct: capPct(completion.bugs.resolved, completion.bugs.total) });
   const full = completion.pct === 100;
-  return (
-    <div style={{ ...card, padding: '12px 16px', marginBottom: 12, display: 'flex', alignItems: 'center', gap: '10px 24px', flexWrap: 'wrap' }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 12, flex: '1 1 320px', minWidth: 0 }}>
-        <span className="tnum" style={{ fontFamily: 'var(--font-display)', fontSize: 24, fontWeight: 800, color: full ? 'var(--success)' : 'var(--color-text-primary)' }}>{completion.pct}%</span>
-        <div style={{ flex: 1, minWidth: 0 }}>
-          <div role="progressbar" aria-label="Overall project progress" aria-valuenow={completion.pct} aria-valuemin={0} aria-valuemax={100} style={{ height: 8, borderRadius: 999, background: 'var(--color-background-secondary)', overflow: 'hidden' }}>
-            <div style={{ width: `${completion.pct}%`, height: '100%', background: full ? 'var(--success)' : 'var(--brand)' }} />
-          </div>
-          <div style={{ fontSize: 12, color: 'var(--color-text-secondary)', marginTop: 4 }}>
-            <b className="tnum" style={{ color: 'var(--color-text-primary)' }}>{completion.done}</b> of {completion.total} done
-            {completion.open > 0 ? <> · <b className="tnum" style={{ color: 'var(--color-text-primary)' }}>{completion.open}</b> open, across every tab and reported bugs</> : ongoingSupport ? ' · ongoing support stays open for new requests' : ' · all complete'}
-          </div>
+  const lead = (
+    <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+      <span className="tnum" style={{ fontFamily: 'var(--font-display)', fontSize: 28, fontWeight: 700, color: full ? 'var(--success)' : 'var(--text)' }}>{completion.pct}%</span>
+      <div style={{ flex: 1, minWidth: 0 }}>
+        <div role="progressbar" aria-label="Overall project progress" aria-valuenow={completion.pct} aria-valuemin={0} aria-valuemax={100} style={{ height: 8, borderRadius: 999, background: 'var(--color-background-secondary)', overflow: 'hidden' }}>
+          <div style={{ width: `${completion.pct}%`, height: '100%', background: full ? 'var(--success)' : 'var(--brand)' }} />
+        </div>
+        <div style={{ fontSize: 12, color: 'var(--color-text-secondary)', marginTop: 4 }}>
+          <b className="tnum" style={{ color: 'var(--text)' }}>{completion.done}</b> of {completion.total} done
+          {completion.open > 0 ? <> · <b className="tnum" style={{ color: 'var(--text)' }}>{completion.open}</b> open, across every tab and reported bugs</> : ongoingSupport ? ' · ongoing support stays open for new requests' : ' · all complete'}
         </div>
       </div>
-      {parts.length > 0 && (
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
-          {parts.map((r) => (
-            <span key={r.key} title={`${r.label}: ${r.done} of ${r.total} done`} style={{ display: 'inline-flex', alignItems: 'center', gap: 8, fontSize: 12, padding: '5px 10px', borderRadius: 8, background: 'var(--color-background-secondary)', whiteSpace: 'nowrap' }}>
-              <span style={{ fontWeight: 600 }}>{r.label}</span>
-              <span className="tnum" style={{ color: 'var(--color-text-tertiary)' }}>{r.done}/{r.total}</span>
-              <b className="tnum" style={{ color: r.pct === 100 ? 'var(--success)' : 'var(--color-text-primary)' }}>{r.pct}%</b>
-            </span>
-          ))}
-          {ongoingSupport && <Pill label="Ongoing support" tone="info" />}
-        </div>
-      )}
-      {/* where the number comes from: done/total per tab, plus reported bugs */}
-      <div style={{ flexBasis: '100%', marginTop: -4 }}><TrackBreakdown byTrack={completion.byTrack} bugs={completion.bugs} /></div>
     </div>
+  );
+  return (
+    <SummaryStrip
+      lead={lead}
+      items={parts.map((r) => ({
+        label: `${r.label} · ${r.done}/${r.total}`,
+        value: `${r.pct}%`,
+        tone: r.pct === 100 ? 'success' : undefined,
+        title: `${r.label}: ${r.done} of ${r.total} done`,
+      }))}
+    >
+      {ongoingSupport && <Pill label="Ongoing support" tone="info" />}
+      {/* where the number comes from: done/total per tab, plus reported bugs */}
+      <div style={{ flexBasis: '100%', marginTop: -8 }}><TrackBreakdown byTrack={completion.byTrack} bugs={completion.bugs} /></div>
+    </SummaryStrip>
   );
 }
 
@@ -1428,26 +1428,9 @@ export function WbsPage({ user, projects, profiles = [], showToast, releases: re
         </div>
       )}
 
-      <div className="filter-bar">
-        <select style={fSel} aria-label="Project" value={projectId} onChange={(e) => setProjectId(e.target.value)}>
-          {projects.map((p) => (
-            <option key={p.id} value={p.id}>{p.name} {p.wbsEnabled ? '• WBS' : ''}</option>
-          ))}
-        </select>
-        {qaLinks && (
-          <select style={fSel} value={qaF} aria-label="QA status" onChange={(e) => setQaF(e.target.value)}>
-            <option value="all">All QA statuses</option>
-            {WBS_QA_STATUS_ORDER.map((s) => <option key={s} value={s}>{WBS_QA_STATUSES[s].label}</option>)}
-          </select>
-        )}
-        <input type="search" className="filter-search" style={filterInput} value={q} aria-label="Search WBS items" placeholder="Search items…" onChange={(e) => setQ(e.target.value)} />
-        {allGroupKeys.length > 1 && (
-          <button style={ghostButton} onClick={() => setCollapsed(allCollapsed ? new Set() : new Set(allGroupKeys))}>
-            {allCollapsed ? 'Expand all' : 'Collapse all'}
-          </button>
-        )}
-        {canManage && (
-          <div className="filter-actions">
+      <PageToolbar
+        actions={canManage && (
+          <>
             {canAdd && (
               <>
                 {/* one primary action (add a module); the bulk tools, sharing and
@@ -1466,9 +1449,27 @@ export function WbsPage({ user, projects, profiles = [], showToast, releases: re
                 items.length > 0 && { label: 'Delete WBS', onSelect: deleteWholeWbs, danger: true },
               ]}
             />
-          </div>
+          </>
         )}
-      </div>
+      >
+        <select style={fSel} aria-label="Project" value={projectId} onChange={(e) => setProjectId(e.target.value)}>
+          {projects.map((p) => (
+            <option key={p.id} value={p.id}>{p.name} {p.wbsEnabled ? '• WBS' : ''}</option>
+          ))}
+        </select>
+        {qaLinks && (
+          <select style={fSel} value={qaF} aria-label="QA status" onChange={(e) => setQaF(e.target.value)}>
+            <option value="all">All QA statuses</option>
+            {WBS_QA_STATUS_ORDER.map((s) => <option key={s} value={s}>{WBS_QA_STATUSES[s].label}</option>)}
+          </select>
+        )}
+        <input type="search" className="filter-search" style={filterInput} value={q} aria-label="Search WBS items" placeholder="Search items…" onChange={(e) => setQ(e.target.value)} />
+        {allGroupKeys.length > 1 && (
+          <button style={ghostButton} onClick={() => setCollapsed(allCollapsed ? new Set() : new Set(allGroupKeys))}>
+            {allCollapsed ? 'Expand all' : 'Collapse all'}
+          </button>
+        )}
+      </PageToolbar>
 
       {completion.total > 0 && <WbsSummary completion={completion} ongoingSupport={!!project?.ongoingSupport} />}
 
@@ -1507,15 +1508,13 @@ export function WbsPage({ user, projects, profiles = [], showToast, releases: re
       )}
 
       {trackItems.length > 0 && (
-        <div role="group" aria-label="Filter by status" style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 12 }}>
-          {[['all', 'All', trackItems.length, null], ...WBS_STATUS_ORDER.map((k) => [k, WBS_STATUSES[k].label, byStatus(k), WBS_STATUSES[k].color])]
-            .filter(([k, , n]) => k === 'all' || n > 0 || k === statusF)
-            .map(([k, label, n, color]) => (
-              <button key={k} className={`wbs-chip${statusF === k ? ' on' : ''}`} aria-pressed={statusF === k} onClick={() => setStatusF(k)}>
-                {color && <span aria-hidden="true" style={{ width: 8, height: 8, borderRadius: '50%', background: color }} />}
-                {label} <b className="tnum">{n}</b>
-              </button>
-            ))}
+        <div style={{ marginBottom: 12 }}>
+          <CountChips
+            label="Filter by status"
+            value={statusF}
+            onChange={setStatusF}
+            options={[{ key: 'all', label: 'All', count: trackItems.length }, ...WBS_STATUS_ORDER.map((k) => ({ key: k, label: WBS_STATUSES[k].label, count: byStatus(k), color: WBS_STATUSES[k].color }))]}
+          />
         </div>
       )}
 

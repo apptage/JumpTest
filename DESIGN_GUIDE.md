@@ -1,7 +1,12 @@
 # Miaro Verify — Design Guide
 
+A **project management tool**: projects, the plan (WBS), people and time come first;
+builds, QA and bugs are one part of a project. Words: Home, Projects, WBS, Builds,
+Bugs, Insights, People, Teams & leads (one set, every role).
+
 The rules every page follows. Tokens live in `app/globals.css`; reusable pieces in
-`src/shared/dashboard-kit.jsx`, `src/shared/ui-kit.jsx` and `src/ui.jsx`. Reach for
+`src/shared/layout-kit.jsx` (page layout), `src/shared/dashboard-kit.jsx`,
+`src/shared/ui-kit.jsx` and `src/ui.jsx`. Reach for
 those first; a new primitive goes into the kit, not inline.
 
 ## Type
@@ -48,12 +53,13 @@ those first; a new primitive goes into the kit, not inline.
 
 ## Where an action opens
 Pick by what the person is doing, not by what's easiest to build:
-- **Modal** (`ModalShell`, centred): a short, focused task that ends with Save or
-  Cancel: create or edit a record, manage a project's checklist and members,
-  account settings.
-- **Drawer** (`ModalShell variant="drawer"`, from the right): looking at one record
-  while keeping its list in mind, with tabs or long content: a build's details,
-  bugs and comments. Its header (title + Close) stays put while the body scrolls.
+- **Page** (`DetailPage`, routed): looking at or working on one record: a task, a
+  build, a bug, a person. Full width, breadcrumb, main column + side panel. This
+  replaces drawers; people dislike popups for anything substantial.
+- **Inline**: editing a record's fields in place (a row, a section), or a small
+  create form that unfolds in the page.
+- **Modal** (`ModalShell`, centred): only a very short task that must interrupt —
+  e.g. confirming, or a 1–3 field form with no better home.
 - **Menu** (`ActionMenu`, the ⋯ button): the less-used actions on a card or row
   (edit, delete, share, import). Destructive items are red and last.
 - **Dropdown** (header menus): choices that start something elsewhere: New, account.
@@ -97,16 +103,23 @@ and long content is cut (with the full text in a tooltip) or scrolls inside.
   project health, people), `md` 480px (item lists), `sm` 460px (charts). Two panels
   in a row are always the same size. Header pinned, "Show all" footer pinned, the
   body scrolls.
-- **Project cards**: `PROJECT_CARD_HEIGHT` 320px, buttons pinned to the bottom.
-- **List cards** (builds, bugs): fixed rows. Title one line, notes/description one
-  or two lines (`clamp-1` / `clamp-2`), tags one line with "+N". Full details open
-  in a drawer, never by expanding the card.
+- **Lists are tables, not cards** (projects, builds, bugs, people, …): `DataTable`
+  or the `.wbs-grid` rows. One line per item, column titles, numbers right-aligned
+  and sortable where it helps; secondary columns `hide: 'laptop'` / `'phone'`.
+  Row actions sit in a ⋯ `ActionMenu`; the row itself opens the item's page.
 - Grids of cards stretch every card to the row's height (`align-items: stretch`,
   `.card-grid`, `.stat-row`).
 - Loading shows the same shapes at the same sizes (`Skeleton`, `SkeletonList`,
   `SkeletonCards`, `AppSkeleton`), never "Loading…" text.
 
 ## Page rhythm
-- `PageHeader` (title + subtitle) → KPI row → filters → content.
-- KPI rows: CSS grid, 16px gap. Card grids: `repeat(auto-fill, minmax(…))`, 16px gap.
-- Cards in a grid share one height; content that varies goes in fixed rows.
+- **No title card.** The app header names the page (phones too). A page opens on
+  `PageToolbar`: breadcrumb or filters left, the one primary action + ⋯ right.
+- Then `SummaryStrip`: the page's key numbers on one line (not rows of big tiles).
+- Then `CountChips` for short status lists (they count and filter); selects only for
+  long lists; a search box.
+- Then the content: tables in `Section`s (titled cards; `flush` for tables).
+- Use the width: the page area is up to 1840px; no narrower page caps except for
+  forms and long prose. Between sections 12–16px.
+- **Never drop data to look tidy.** A compact layout keeps every number the page
+  showed, and shows what the page already loads but hid.

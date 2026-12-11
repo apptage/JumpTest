@@ -606,7 +606,7 @@ export function ProjectHub({
 
   if (!project) {
     return (
-      <div className="anim-in" style={{ maxWidth: 1840, margin: '0 auto' }}>
+      <div className="anim-in">
         <PageHeader
           title="Projects"
           icon={<IconFolder size={18} />}
@@ -722,7 +722,7 @@ export function ProjectHub({
   const activeTab = tabs.some(([k]) => k === tab) ? tab : 'overview';
 
   return (
-    <div className="anim-in" style={{ maxWidth: 1840, margin: '0 auto' }}>
+    <div className="anim-in">
       {/* breadcrumb + header */}
       {(() => {
         const team = teams.find((t) => t.id === project.teamId) || teams.find((t) => t.id === project.cmsTeamId);
@@ -749,7 +749,7 @@ export function ProjectHub({
         subtitle={isCms ? 'Website work, tracked as tasks and a development journey (no WBS)' : <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
           {healthLoading ? <Skeleton width={96} height={12} /> : relFailed && !healthQ.byId[selId] ? <span style={{ color: 'var(--color-text-tertiary)' }}>Health unavailable</span> : <span title={health.reason || undefined} style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}><HealthDot tone={health.tone} />{health.label}</span>}
         </span>}
-        actions={<button style={{ ...primaryButton(false) }} onClick={onSubmit}>Submit release</button>}
+        actions={<button style={{ ...primaryButton(false) }} onClick={onSubmit}>Submit a build</button>}
       />
 
       <SubTabs tabs={tabs} active={activeTab} onChange={setTab} />

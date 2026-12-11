@@ -6,7 +6,8 @@
      2. AppHeader   — 48px white bar: [sidebar trigger when collapsed] breadcrumb ·
                       global search · quick "New" (dark fill) · notifications ·
                       theme toggle · account menu.
-   Page titles/filters stay on the page (PageHeaderBar in ui-kit), never here. */
+   The header names the page (on phones too); pages open on a compact toolbar
+   (PageToolbar in @shared/layout-kit.jsx), not a title card. */
 import { useState, useEffect, useRef } from 'react';
 import { useQuery, keepPreviousData } from '@tanstack/react-query';
 import * as api from '@/api.js';
@@ -36,74 +37,49 @@ const IconChevron = ({ size = 14, dir = 'down' }) => {
 
 /* ---- nav model: sections in DS order; hidden items are omitted, not disabled ---- */
 export const PAGE_TITLES = {
-  dashboard: 'Dashboard', team: 'Team', task: 'Task', projecthub: 'Projects', releases: 'Releases',
-  bugs: 'Bugs', wbs: 'WBS', analytics: 'Analytics', users: 'Users',
-  teams: 'Teams', brands: 'Brands', settings: 'Settings',
+  dashboard: 'Home', team: 'Team', task: 'Task', projecthub: 'Projects', releases: 'Builds',
+  bugs: 'Bugs', wbs: 'WBS', analytics: 'Insights', users: 'People',
+  teams: 'Teams & leads', brands: 'Brands', settings: 'Settings',
 };
+// a project management tool: the work (projects, the plan) first, then what
+// ships from it (builds, bugs), then insights and setup
 const SECTION_OF = {
-  dashboard: 'Main', team: 'Main', task: 'Work', projecthub: 'Work', releases: 'Work', bugs: 'Work', wbs: 'Work',
+  dashboard: 'Main', team: 'Main', task: 'Work', projecthub: 'Work', wbs: 'Work', releases: 'Delivery', bugs: 'Delivery',
   analytics: 'Insights', users: 'Admin', teams: 'Admin', brands: 'Admin', settings: 'Account',
 };
-// Admins and Project Managers: the drill-down. Home (Company → Team → Project)
-// first; the cross-project lists, insights and setup below it.
-const ORG_TITLES = { dashboard: 'Home', team: 'Team', analytics: 'Insights', users: 'People', teams: 'Teams & leads' };
-const ORG_SECTION_OF = {
-  dashboard: 'Main', team: 'Main', task: 'Main', projecthub: 'Main', releases: 'Across all projects', bugs: 'Across all projects', wbs: 'Across all projects',
-  analytics: 'Insights', users: 'Admin setup', teams: 'Admin setup', brands: 'Admin setup', settings: 'Account',
-};
-export const pageTitle = (page, orgView) => (orgView && ORG_TITLES[page]) || PAGE_TITLES[page] || 'Dashboard';
+// Admins and Project Managers see every project: Home is the drill-down
+// (Company → Team → Project), and the lists span all projects.
+const ORG_SECTION_OF = { ...SECTION_OF, users: 'Admin setup', teams: 'Admin setup', brands: 'Admin setup' };
+export const pageTitle = (page) => PAGE_TITLES[page] || 'Home';
 export const sectionOf = (page, orgView) => (orgView ? ORG_SECTION_OF : SECTION_OF)[page] || 'Main';
 // the nav item a page belongs to (a team page sits under Home for Admins and PMs)
 const navKeyOf = (page, orgView) => (page === 'task' ? 'projecthub' : orgView && page === 'team' ? 'dashboard' : page);
 
 function navSections({ canManage, isAdmin, isPm = false, orgView = false, isLead = false }) {
-  if (orgView) {
-    return [
-      { label: 'Main', items: [
-        { key: 'dashboard', label: 'Home', Icon: IconGrid, show: true },
-        { key: 'projecthub', label: 'Projects', Icon: IconFolder, show: true },
-      ] },
-      { label: 'Across all projects', items: [
-        { key: 'releases', label: 'Releases', Icon: IconPackage, show: true },
-        { key: 'bugs', label: 'Bugs', Icon: IconBug, show: true },
-        { key: 'wbs', label: 'WBS', Icon: IconTree, show: true },
-      ] },
-      { label: 'Insights', items: [
-        { key: 'analytics', label: 'Insights', Icon: IconChart, show: canManage },
-      ] },
-      { label: 'Admin setup', items: [
-        { key: 'users', label: 'People', Icon: IconUsers, show: canManage },
-        { key: 'teams', label: 'Teams & leads', Icon: IconLayers, show: isAdmin },
-        { key: 'brands', label: 'Brands', Icon: IconTag, show: isAdmin },
-      ] },
-      { label: 'Account', items: [
-        { key: 'settings', label: 'Settings', Icon: IconCog, show: true },
-      ] },
-    ]
-      .map((s) => ({ ...s, items: s.items.filter((i) => i.show) }))
-      .filter((s) => s.items.length);
-  }
+  const t = PAGE_TITLES;
   return [
     { label: 'Main', items: [
-      { key: 'dashboard', label: 'Dashboard', Icon: IconGrid, show: true },
-      { key: 'team', label: 'My team', Icon: IconLayers, show: isLead },
+      { key: 'dashboard', label: t.dashboard, Icon: IconGrid, show: true },
+      { key: 'team', label: 'My team', Icon: IconLayers, show: !orgView && isLead },
     ] },
     { label: 'Work', items: [
-      { key: 'projecthub', label: 'Projects', Icon: IconFolder, show: true },
-      { key: 'releases', label: 'Releases', Icon: IconPackage, show: true },
-      { key: 'bugs', label: 'Bugs', Icon: IconBug, show: true },
-      { key: 'wbs', label: 'WBS', Icon: IconTree, show: true },
+      { key: 'projecthub', label: t.projecthub, Icon: IconFolder, show: true },
+      { key: 'wbs', label: t.wbs, Icon: IconTree, show: true },
+    ] },
+    { label: 'Delivery', items: [
+      { key: 'releases', label: t.releases, Icon: IconPackage, show: true },
+      { key: 'bugs', label: t.bugs, Icon: IconBug, show: true },
     ] },
     { label: 'Insights', items: [
-      { key: 'analytics', label: 'Analytics', Icon: IconChart, show: canManage },
+      { key: 'analytics', label: t.analytics, Icon: IconChart, show: canManage },
     ] },
-    { label: 'Admin', items: [
-      { key: 'users', label: isAdmin || isPm ? 'Users' : 'Team', Icon: IconUsers, show: canManage }, // PMs: edit people's details
-      { key: 'teams', label: 'Teams', Icon: IconLayers, show: isAdmin },
-      { key: 'brands', label: 'Brands', Icon: IconTag, show: isAdmin },
+    { label: orgView ? 'Admin setup' : 'Admin', items: [
+      { key: 'users', label: t.users, Icon: IconUsers, show: canManage },
+      { key: 'teams', label: t.teams, Icon: IconLayers, show: isAdmin },
+      { key: 'brands', label: t.brands, Icon: IconTag, show: isAdmin },
     ] },
     { label: 'Account', items: [
-      { key: 'settings', label: 'Settings', Icon: IconCog, show: true },
+      { key: 'settings', label: t.settings, Icon: IconCog, show: true },
     ] },
   ]
     .map((s) => ({ ...s, items: s.items.filter((i) => i.show) }))
@@ -271,7 +247,7 @@ export function AppHeader({
       <nav className="crumb" aria-label="Breadcrumb">
         <span className="sect">{sectionOf(page, orgView)}</span>
         <span className="sep">/</span>
-        <span className="page">{pageTitle(page, orgView)}</span>
+        <span className="page">{pageTitle(page)}</span>
       </nav>
 
       {/* global search */}
@@ -300,9 +276,9 @@ export function AppHeader({
             <>
               <div style={{ position: 'fixed', inset: 0, zIndex: 49 }} onClick={() => setActionsOpen(false)} />
               <div style={{ ...dropdown, width: 210 }}>
-                {canSubmit && <button style={menuItem} onClick={() => { setActionsOpen(false); onSubmitClick(); }}><IconUpload size={15} /> Submit release</button>}
                 {canCreateProject && <button style={menuItem} onClick={() => { setActionsOpen(false); onNewProject(); }}><IconFolder size={15} /> New project</button>}
-                {canManage && user.role !== 'Project Manager' && <button style={menuItem} onClick={() => { setActionsOpen(false); onInviteUser(); }}><IconUsers size={15} /> {isAdmin ? 'Add user' : 'Manage team'}</button>}
+                {canSubmit && <button style={menuItem} onClick={() => { setActionsOpen(false); onSubmitClick(); }}><IconUpload size={15} /> Submit a build</button>}
+                {canManage && user.role !== 'Project Manager' && <button style={menuItem} onClick={() => { setActionsOpen(false); onInviteUser(); }}><IconUsers size={15} /> {isAdmin ? 'Add a person' : 'Manage team'}</button>}
               </div>
             </>
           )}
@@ -398,7 +374,6 @@ export function SettingsPage({ user, team, onSignOut, reports }) {
   );
   return (
     <>
-      <PageHeader title="Settings" subtitle="Your account, workspace and departmental reports" icon={<IconCog size={18} />} />
       {/* Reports (Settings → Reports) — passed in by the app so the shell stays data-free */}
       {reports}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: 16 }}>

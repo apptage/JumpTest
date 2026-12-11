@@ -240,49 +240,88 @@ export function Chevron({ stages }) {
   );
 }
 
-/* ---- searchable + paginated table ---- */
-export function DataTable({ columns, rows, rowKey, searchText, searchPlaceholder = 'Search…', onRowClick, toolbar, pageSize = 10 }) {
+/* ---- the shared table: search, sort, paging ----
+   columns: [{ label, render(row), sort?(row) → value, align?: 'right',
+               hide?: 'laptop' | 'phone', thStyle?, tdStyle? }]
+   bare: no card around it (inside a Section that already is one).
+   maxHeight: only when a table must scroll inside a fixed box. */
+export function DataTable({ columns, rows, rowKey, searchText, searchPlaceholder = 'Search…', onRowClick, toolbar, pageSize = 25, bare = false, maxHeight, empty = 'Nothing to show.', defaultSort = null }) {
   const [q, setQ] = useState('');
   const [page, setPage] = useState(0);
+  const [sort, setSort] = useState(defaultSort); // { label, dir: 1 | -1 }
   const term = q.trim().toLowerCase();
   const filtered = term && searchText ? rows.filter((r) => (searchText(r) || '').toLowerCase().includes(term)) : rows;
-  const pages = Math.max(1, Math.ceil(filtered.length / pageSize));
+  const sortCol = sort && columns.find((c) => c.label === sort.label && c.sort);
+  const ordered = sortCol
+    ? [...filtered].sort((a, b) => {
+      const x = sortCol.sort(a);
+      const y = sortCol.sort(b);
+      if (x == null && y == null) return 0;
+      if (x == null) return 1; // blanks last, whichever way
+      if (y == null) return -1;
+      return (typeof x === 'string' ? x.localeCompare(y) : x - y) * sort.dir;
+    })
+    : filtered;
+  const pages = Math.max(1, Math.ceil(ordered.length / pageSize));
   const p = Math.min(page, pages - 1);
-  const shown = filtered.slice(p * pageSize, p * pageSize + pageSize);
-  const th = { textAlign: 'left', fontSize: 12, fontWeight: 600, color: 'var(--color-text-secondary)', padding: '8px 12px', borderBottom: '1px solid var(--color-border-primary)', position: 'sticky', top: 0, background: 'var(--color-background-primary)' };
+  const shown = ordered.slice(p * pageSize, p * pageSize + pageSize);
+  const cls = (c) => [c.align === 'right' && 'num', c.hide && `hide-${c.hide}`].filter(Boolean).join(' ') || undefined;
+  const toggleSort = (c) => {
+    setPage(0);
+    setSort((s) => (s?.label === c.label ? (s.dir === -1 ? null : { label: c.label, dir: -1 }) : { label: c.label, dir: c.align === 'right' ? -1 : 1 }));
+  };
   return (
-    <div style={{ ...card, padding: 0 }}>
+    <div style={bare ? undefined : { ...card, padding: 0, overflow: 'clip' }}>
       {(searchText || toolbar) && (
-        <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', alignItems: 'center', padding: 12, borderBottom: '1px solid var(--color-border-primary)' }}>
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', padding: '8px 12px', borderBottom: '1px solid var(--color-border-tertiary)' }}>
           {toolbar}
           <span style={{ flex: 1 }} />
           {searchText && (
-            <input style={{ ...inputStyle, width: 'auto', flex: '0 1 220px', padding: '8px 12px', fontSize: 12 }} value={q} placeholder={searchPlaceholder} onChange={(e) => { setQ(e.target.value); setPage(0); }} />
+            <input type="search" aria-label={searchPlaceholder} style={{ ...inputStyle, width: 'auto', flex: '0 1 240px', minHeight: 32, padding: '0 12px', fontSize: 13 }} value={q} placeholder={searchPlaceholder} onChange={(e) => { setQ(e.target.value); setPage(0); }} />
           )}
         </div>
       )}
-      <div style={{ overflowX: 'auto', maxHeight: 460, overflowY: 'auto' }}>
-        <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+      <div style={{ overflowX: 'auto', ...(maxHeight ? { maxHeight, overflowY: 'auto' } : {}) }}>
+        <table className="dt">
           <thead>
-            <tr>{columns.map((c) => <th key={c.label} style={{ ...th, ...(c.thStyle || {}) }}>{c.label}</th>)}</tr>
+            <tr>
+              {columns.map((c) => {
+                const on = sort?.label === c.label;
+                return (
+                  <th key={c.label} className={cls(c)} style={c.thStyle} aria-sort={on ? (sort.dir === 1 ? 'ascending' : 'descending') : undefined}>
+                    {c.sort ? (
+                      <button type="button" className="dt-sort" aria-pressed={on} onClick={() => toggleSort(c)} title={`Sort by ${c.label}`}>
+                        {c.label}<span aria-hidden="true" style={{ opacity: on ? 1 : 0.35 }}>{on ? (sort.dir === 1 ? '↑' : '↓') : '↕'}</span>
+                      </button>
+                    ) : c.label}
+                  </th>
+                );
+              })}
+            </tr>
           </thead>
           <tbody>
             {shown.map((r) => (
-              <tr key={rowKey(r)} className={onRowClick ? 'mgr-row' : undefined} onClick={onRowClick ? () => onRowClick(r) : undefined} style={{ cursor: onRowClick ? 'pointer' : 'default' }}>
+              <tr
+                key={rowKey(r)}
+                className={onRowClick ? 'clickable' : undefined}
+                onClick={onRowClick ? () => onRowClick(r) : undefined}
+                onKeyDown={onRowClick ? (e) => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); onRowClick(r); } } : undefined}
+                tabIndex={onRowClick ? 0 : undefined}
+              >
                 {columns.map((c) => (
-                  <td key={c.label} style={{ fontSize: 13, fontFamily: 'var(--font-body)', padding: '12px 12px', borderBottom: '1px solid var(--color-border-primary)', ...(c.tdStyle || {}) }}>{c.render(r)}</td>
+                  <td key={c.label} className={cls(c)} style={c.tdStyle}>{c.render(r)}</td>
                 ))}
               </tr>
             ))}
             {shown.length === 0 && (
-              <tr><td colSpan={columns.length} style={{ padding: 16, fontSize: 13, color: 'var(--color-text-tertiary)', textAlign: 'center' }}>Nothing to show.</td></tr>
+              <tr><td colSpan={columns.length} style={{ padding: 16, color: 'var(--color-text-tertiary)', textAlign: 'center' }}>{term ? 'Nothing matches the search.' : empty}</td></tr>
             )}
           </tbody>
         </table>
       </div>
       {pages > 1 && (
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '12px 12px', fontSize: 12, color: 'var(--color-text-secondary)' }}>
-          <span>{filtered.length} rows · page {p + 1}/{pages}</span>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '8px 12px', fontSize: 12, color: 'var(--color-text-secondary)', borderTop: '1px solid var(--color-border-tertiary)' }}>
+          <span className="tnum">{p * pageSize + 1}–{p * pageSize + shown.length} of {ordered.length}</span>
           <span style={{ display: 'flex', gap: 8 }}>
             <PgBtn disabled={p === 0} onClick={() => setPage(p - 1)}>Prev</PgBtn>
             <PgBtn disabled={p >= pages - 1} onClick={() => setPage(p + 1)}>Next</PgBtn>

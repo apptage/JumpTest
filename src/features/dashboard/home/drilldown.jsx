@@ -8,6 +8,7 @@ import { useQuery } from '@tanstack/react-query';
 import * as api from '@/api.js';
 import { card, ghostButton, primaryButton, Avatar } from '@/ui.jsx';
 import { Pill } from '@shared/dashboard-kit.jsx';
+import { Breadcrumb } from '@shared/layout-kit.jsx';
 import { useProjectHealth } from '@shared/useProjectHealth.js';
 import { HEALTH_RULES_TEXT } from '@shared/projectHealth.js';
 import { projectInTeam } from '@/constants.js';
@@ -42,22 +43,7 @@ function tally(list, byId) {
 // worst first, then by name
 const byHealth = (byId) => (a, b) => (byId[a.id]?.rank ?? 9) - (byId[b.id]?.rank ?? 9) || a.name.localeCompare(b.name);
 
-export function Breadcrumb({ items }) {
-  return (
-    <nav aria-label="Breadcrumb" style={{ fontSize: 13, color: 'var(--color-text-tertiary)', display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
-      {items.map((it, i) => (
-        <span key={i} style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}>
-          {i > 0 && <span aria-hidden="true">›</span>}
-          {it.onClick ? (
-            <button style={{ ...plainBtn, color: 'var(--color-text-secondary)', textDecoration: 'underline', textUnderlineOffset: 3 }} onClick={it.onClick}>{it.label}</button>
-          ) : (
-            <span aria-current="page" style={{ color: 'var(--color-text-primary)', fontWeight: 600 }}>{it.label}</span>
-          )}
-        </span>
-      ))}
-    </nav>
-  );
-}
+export { Breadcrumb };
 
 function HealthBar({ t, total }) {
   if (!total) return <div style={{ height: 10, borderRadius: 999, background: 'var(--color-background-secondary)' }} />;
@@ -102,7 +88,7 @@ export function CompanyHome({ projects, teams, profiles, canSubmit, onSubmit, on
   if (orphans.length) cards.push({ id: NO_TEAM, name: 'No team', lead: null, people: 0, list: orphans });
 
   return (
-    <div className="anim-in" style={{ maxWidth: 1560, margin: '0 auto', display: 'flex', flexDirection: 'column', gap: 24 }}>
+    <div className="anim-in" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
       <header style={{ display: 'flex', alignItems: 'flex-end', gap: 16, flexWrap: 'wrap' }}>
         <div style={{ flex: 1, minWidth: 260 }}>
           <h1 style={h1}>Company</h1>
@@ -113,7 +99,7 @@ export function CompanyHome({ projects, teams, profiles, canSubmit, onSubmit, on
         </div>
         {canSubmit && (
           <button style={{ ...primaryButton(false), display: 'inline-flex', alignItems: 'center', gap: 8 }} onClick={onSubmit}>
-            <IconUpload size={15} /> Submit release
+            <IconUpload size={15} /> Submit a build
           </button>
         )}
       </header>
@@ -225,7 +211,7 @@ export function TeamPage({ teamId, teams, projects, profiles, isAdmin, canGoUp, 
 
   if (!team) {
     return (
-      <div style={{ maxWidth: 1560, margin: '0 auto' }}>
+      <div>
         <p style={sub}>This team was not found.</p>
         {canGoUp && <button style={{ ...ghostButton, marginTop: 12 }} onClick={onUp}>Back to Company</button>}
       </div>
@@ -236,7 +222,7 @@ export function TeamPage({ teamId, teams, projects, profiles, isAdmin, canGoUp, 
   const groups = Object.fromEntries(LEVELS.map((l) => [l.key, list.filter((p) => byId[p.id]?.key === l.key).sort(byHealth(byId))]));
 
   return (
-    <div className="anim-in" style={{ maxWidth: 1560, margin: '0 auto', display: 'flex', flexDirection: 'column', gap: 20 }}>
+    <div className="anim-in" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
       {canGoUp && <Breadcrumb items={[{ label: 'Company', onClick: onUp }, { label: team.name }]} />}
       <header style={{ display: 'flex', alignItems: 'flex-end', gap: 16, flexWrap: 'wrap' }}>
         <div style={{ flex: 1, minWidth: 260 }}>

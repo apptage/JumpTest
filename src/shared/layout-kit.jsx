@@ -1,0 +1,123 @@
+/* The page layout every screen uses (design-plans/ui-revamp-plan.md):
+     PageToolbar  — the top row: breadcrumb or filters on the left, actions right.
+                    No title card: the app header names the page (on phones too).
+     SummaryStrip — a page's key numbers on one line, not rows of big tiles.
+     CountChips   — short status lists as clickable counts that filter.
+     Section      — a titled section (card) with optional count and actions.
+     DetailPage   — one thing (a task, build, bug, person): full width, breadcrumb,
+                    title row, main column + side panel.
+     Breadcrumb   — Company › Team › Project › …
+   Lists use DataTable (dashboard-kit) or the .wbs-grid rows; row actions use
+   ActionMenu (ui-kit). Styles live in app/globals.css under "Layout kit". */
+
+const plainBtn = { background: 'none', border: 'none', padding: 0, font: 'inherit', cursor: 'pointer' };
+
+export function Breadcrumb({ items }) {
+  return (
+    <nav aria-label="Breadcrumb" className="lk-crumbs">
+      {items.map((it, i) => (
+        <span key={i} style={{ display: 'inline-flex', gap: 6, alignItems: 'center', minWidth: 0 }}>
+          {i > 0 && <span aria-hidden="true" className="lk-crumb-sep">›</span>}
+          {it.onClick ? (
+            <button style={plainBtn} className="lk-crumb-link" onClick={it.onClick}>{it.label}</button>
+          ) : (
+            <span aria-current="page" className="lk-crumb-here">{it.label}</span>
+          )}
+        </span>
+      ))}
+    </nav>
+  );
+}
+
+/* left: breadcrumb and/or children (filters, search); right: actions */
+export function PageToolbar({ breadcrumb, children, actions }) {
+  return (
+    <div className="lk-toolbar">
+      {breadcrumb && <Breadcrumb items={breadcrumb} />}
+      {children && <div className="lk-toolbar-main">{children}</div>}
+      {actions && <div className="lk-toolbar-actions">{actions}</div>}
+    </div>
+  );
+}
+
+/* items: [{ label, value, tone?: 'danger'|'warning'|'success'|'brand', title?, onClick? }]
+   lead: optional element shown first (e.g. a big % with a progress bar) */
+const TONE = { danger: 'var(--danger)', warning: 'var(--tone-warning-fg)', success: 'var(--success)', brand: 'var(--brand)' };
+export function SummaryStrip({ lead, items = [], children }) {
+  return (
+    <div className="lk-strip">
+      {lead && <div className="lk-strip-lead">{lead}</div>}
+      {items.length > 0 && (
+        <dl className="lk-strip-items">
+          {items.filter(Boolean).map((it) => {
+            const body = (
+              <>
+                <dd className="tnum" style={{ color: it.tone ? TONE[it.tone] : undefined }}>{it.value}</dd>
+                <dt>{it.label}</dt>
+              </>
+            );
+            return it.onClick ? (
+              <button key={it.label} type="button" className="lk-strip-item lk-strip-btn" title={it.title} onClick={it.onClick}>{body}</button>
+            ) : (
+              <div key={it.label} className="lk-strip-item" title={it.title}>{body}</div>
+            );
+          })}
+        </dl>
+      )}
+      {children}
+    </div>
+  );
+}
+
+/* options: [{ key, label, count?, color? }]; zero-count options hide unless active
+   (keepEmpty shows them anyway) */
+export function CountChips({ label, options, value, onChange, keepEmpty = false }) {
+  return (
+    <div role="group" aria-label={label} className="lk-chips">
+      {options
+        .filter((o) => keepEmpty || o.count == null || o.count > 0 || o.key === value || o.key === 'all')
+        .map((o) => (
+          <button key={o.key} type="button" className={`chip${value === o.key ? ' on' : ''}`} aria-pressed={value === o.key} onClick={() => onChange(o.key)}>
+            {o.color && <span aria-hidden="true" className="chip-dot" style={{ background: o.color }} />}
+            {o.label}
+            {o.count != null && <b className="tnum">{o.count}</b>}
+          </button>
+        ))}
+    </div>
+  );
+}
+
+/* a titled section; flush = no inner padding (tables run edge to edge) */
+export function Section({ title, count, actions, flush = false, children, id }) {
+  return (
+    <section className={`lk-panel${flush ? ' flush' : ''}`} aria-labelledby={id && title ? `${id}-h` : undefined}>
+      {(title || actions) && (
+        <header className="lk-panel-head">
+          {title && <h2 id={id ? `${id}-h` : undefined}>{title}{count != null && <span className="tnum lk-panel-count">{count}</span>}</h2>}
+          {actions && <div className="lk-panel-actions">{actions}</div>}
+        </header>
+      )}
+      <div className="lk-panel-body">{children}</div>
+    </section>
+  );
+}
+
+/* one record on its own page */
+export function DetailPage({ breadcrumb, title, badges, meta, actions, side, children }) {
+  return (
+    <div className="lk-detail anim-in">
+      {breadcrumb && <Breadcrumb items={breadcrumb} />}
+      <header className="lk-detail-head">
+        <div style={{ minWidth: 0, flex: 1 }}>
+          <h1>{title}{badges && <span className="lk-detail-badges">{badges}</span>}</h1>
+          {meta && <div className="lk-detail-meta">{meta}</div>}
+        </div>
+        {actions && <div className="lk-toolbar-actions">{actions}</div>}
+      </header>
+      <div className={side ? 'lk-detail-grid' : undefined}>
+        <div className="lk-detail-main">{children}</div>
+        {side && <aside className="lk-detail-side">{side}</aside>}
+      </div>
+    </div>
+  );
+}

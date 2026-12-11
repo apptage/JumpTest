@@ -424,7 +424,6 @@ function BugCard({
   onDeleteBug,
   onOpenBug = null, // the bug's page; without it the card opens a drawer
 }) {
-  const [open, setOpen] = useState(false);
   const sev = SEVERITIES[bug.severity] || {};
   // same role gating as the release Bugs tab; actions need an editable release
   const canAct = !!rel && !isReadOnly(rel) && !!user;
@@ -528,7 +527,7 @@ function BugCard({
           {bug.tags.length > 3 && <span title={bug.tags.slice(3).join(', ')}><TagChip label={`+${bug.tags.length - 3}`} /></span>}
           <span style={{ flex: 1 }} />
           <button
-            onClick={() => (onOpenBug ? onOpenBug(bug.id) : setOpen(true))}
+            onClick={() => onOpenBug(bug.id)}
             title="Full description, proposed close and timeline"
             style={{ ...ghostButton, padding: '4px 12px', fontSize: 12 }}
           >
@@ -543,13 +542,6 @@ function BugCard({
         </div>
       </div>
 
-      {open && !onOpenBug && (
-        <BugDetails
-          bug={bug} rel={rel} proj={proj} reporter={reporter} proposerName={proposerName} releasesById={releasesById}
-          user={user} isSubmitting={isSubmitting} onClose={() => setOpen(false)}
-          onBugStatus={onBugStatus} onBugResolve={onBugResolve} onBugCloseReview={onBugCloseReview} onDeleteBug={onDeleteBug}
-        />
-      )}
     </div>
   );
 }

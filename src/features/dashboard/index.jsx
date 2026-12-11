@@ -1,27 +1,25 @@
-/* Dashboard chrome — stat cards, filter bar, release card, left sidebar (project
-   nav + at-a-glance), and the right panel. The home dashboard lives in ./home. */
+/* The Builds list (ReleasesPage: filter bar + release cards). The home pages
+   live in ./home and are re-exported from here. */
 import { useState, useEffect, useMemo } from 'react';
 import { useQuery, keepPreviousData } from '@tanstack/react-query';
 import * as api from '@/api.js';
 export { DashboardHome } from './home/index.jsx';
 export { CompanyHome, TeamPage, Breadcrumb } from './home/drilldown.jsx';
 export { TaskPage } from './home/TaskPage.jsx';
-import { card, inputStyle, ghostButton, primaryButton, StatusBadge, TypeBadge, Avatar, CountBadge } from '@/ui.jsx';
-import { Chevron, StatBig, SkeletonList } from '@shared/dashboard-kit.jsx';
-import { sideHead, StatusAge, EnvBadge, statusSince, relativeTime, PageHeader, Pager, useDebounced, filterInput, filterSelect, pressable } from '@shared/ui-kit.jsx';
+import { card, ghostButton, primaryButton, StatusBadge, TypeBadge, Avatar, CountBadge } from '@/ui.jsx';
+import { SkeletonList } from '@shared/dashboard-kit.jsx';
+import { StatusAge, EnvBadge, PageHeader, Pager, useDebounced, filterInput, filterSelect, pressable } from '@shared/ui-kit.jsx';
 import {
   STATUSES,
   STATUS_ORDER,
   RELEASE_TYPES,
   RELEASE_TYPE_ORDER,
   RELEASE_PLATFORMS,
-  slaLevel,
-  platformsForProjectType,
   formatVersion,
 } from '@/constants.js';
 import {
-  IconBug, IconChart, IconFolder,
-  IconPackage, IconPlus, IconSearch, IconSliders, IconUpload,
+  IconFolder,
+  IconPackage, IconSearch, IconUpload,
 } from '@/icons.jsx';
 
 /* Map each release status onto a house soft-pill tone (dashboard-kit TONES). */
@@ -121,10 +119,10 @@ export function ReleasesPage({
   const loadingFirst = listQ.isPending;
 
   return (
-    <div className="anim-in" style={{ maxWidth: 1840, margin: '0 auto' }}>
+    <div className="anim-in">
       {/* PageHeaderBar (glass) */}
       <PageHeader
-        title="Releases"
+        title="Builds"
         icon={<IconPackage size={18} />}
         subtitle={<>
           Every build across your projects · <strong style={{ color: 'var(--color-text-primary)' }}>{fmt(scopedCount)}</strong> total
@@ -132,7 +130,7 @@ export function ReleasesPage({
         </>}
         actions={canSubmit && (
           <button style={{ ...primaryButton(false), display: 'inline-flex', alignItems: 'center', gap: 8 }} onClick={onSubmit}>
-            <IconUpload size={15} /> Submit release
+            <IconUpload size={15} /> Submit a build
           </button>
         )}
       />
@@ -216,37 +214,6 @@ export function ReleasesPage({
           <Pager page={page} pageSize={RELEASES_PAGE_SIZE} total={total} onPage={setPage} busy={listQ.isFetching} noun={total === 1 ? 'release' : 'releases'} />
         </>
       )}
-    </div>
-  );
-}
-
-export function StatCards({ counts }) {
-  const n = (k) => counts[k] || 0;
-  // KPI hierarchy: a few big headline numbers, then the full lifecycle as a chevron pipeline.
-  const awaiting = n('qa_pending');
-  const inQa = n('qa_in_progress') + n('qa_done');
-  const approved = n('approved');
-  const rework = n('sent_back');
-  // The happy-path pipeline (closed is off-board and shown as a headline instead).
-  const stages = ['qa_pending', 'qa_in_progress', 'qa_done', 'approved'].map((key) => ({
-    label: STATUSES[key].label,
-    count: n(key),
-    tone: STATUS_TONE[key],
-  }));
-  return (
-    <div style={{ marginBottom: 16 }}>
-      <div className="stat-row big" style={{ marginBottom: 12 }}>
-        <StatBig label="Awaiting QA" value={awaiting} accent="var(--warning)" sub="releases in the queue" />
-        <StatBig label="In QA" value={inQa} accent="var(--brand)" sub="releases being reviewed" />
-        <StatBig label="QA Approved" value={approved} accent="var(--success)" sub="releases shipped clean" />
-        <StatBig
-          label="Returned for Rework"
-          value={rework}
-          accent="var(--danger)"
-          sub={rework ? 'releases sent back to dev' : 'none pending'}
-        />
-      </div>
-      <Chevron stages={stages} />
     </div>
   );
 }
@@ -401,361 +368,6 @@ export function ReleaseCard({ release, project, openBugs, assignedName, onClick 
         {release.qaNote ? (
           <><span style={{ fontWeight: 600, color: 'var(--color-text-primary)' }}>QA note: </span>{release.qaNote}</>
         ) : notesPreview || 'No release notes'}
-      </div>
-    </div>
-  );
-}
-
-/* ================================================================== */
-/* Sidebar (left) + Right panel                                       */
-/* ================================================================== */
-
-const PLAT_COLORS = {
-  Android: 'var(--c-green)',
-  iOS: 'var(--c-blue)',
-  Web: 'var(--c-amber)',
-  Both: 'var(--c-blue)',
-};
-
-function NavRow({ label, count, active, onClick }) {
-  return (
-    <div
-      onClick={onClick}
-      style={{
-        display: 'flex',
-        alignItems: 'center',
-        gap: 8,
-        padding: '8px 12px',
-        borderRadius: 9,
-        cursor: 'pointer',
-        background: active ? 'var(--brand-soft)' : 'transparent',
-        color: active ? 'var(--brand)' : 'var(--color-text-primary)',
-        fontWeight: active ? 600 : 500,
-        fontSize: 13,
-      }}
-    >
-      <span
-        style={{
-          width: 6,
-          height: 6,
-          borderRadius: 999,
-          background: active ? 'var(--brand)' : 'var(--color-border-tertiary)',
-          flexShrink: 0,
-        }}
-      />
-      <span style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-        {label}
-      </span>
-      <span
-        style={{
-          fontSize: 12,
-          fontWeight: 600,
-          color: active ? 'var(--brand)' : 'var(--color-text-tertiary)',
-          fontFamily: 'var(--font-mono)',
-        }}
-      >
-        {count}
-      </span>
-    </div>
-  );
-}
-
-export function Sidebar({
-  projects,
-  releases,
-  teamName,
-  openBugTotal,
-  disputedTotal,
-  projectFilter,
-  platformFilter,
-  onSelect,
-}) {
-  const [q, setQ] = useState('');
-  const countFor = (id, plat) =>
-    releases.filter(
-      (r) => r.projectId === id && (!plat || r.platform === plat)
-    ).length;
-  const shown = projects.filter((p) =>
-    p.name.toLowerCase().includes(q.trim().toLowerCase())
-  );
-  const atRisk = releases.filter((r) => slaLevel(r.status, statusSince(r))).length;
-  const stat = (label, value, color) => (
-    <div
-      style={{
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'space-between',
-        padding: '8px 0',
-      }}
-    >
-      <span style={{ fontSize: 13, color: 'var(--color-text-secondary)' }}>{label}</span>
-      <span
-        style={{
-          fontFamily: 'var(--font-display)',
-          fontSize: 16,
-          fontWeight: 700,
-          color: color || 'var(--color-text-primary)',
-        }}
-      >
-        {value}
-      </span>
-    </div>
-  );
-
-  return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-      <div style={{ ...card, padding: 16 }}>
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            marginBottom: 12,
-          }}
-        >
-          <span style={{ ...sideHead, marginBottom: 0 }}>Projects</span>
-          {teamName && (
-            <span
-              style={{
-                fontSize: 12,
-                fontWeight: 700,
-                color: 'var(--brand)',
-                background: 'var(--brand-soft)',
-                padding: '2px 8px',
-                borderRadius: 999,
-              }}
-            >
-              {teamName}
-            </span>
-          )}
-        </div>
-        <input
-          style={{ ...inputStyle, padding: '8px 12px', marginBottom: 8 }}
-          value={q}
-          placeholder="Search projects…"
-          onChange={(e) => setQ(e.target.value)}
-        />
-        <div style={{ maxHeight: 360, overflowY: 'auto', margin: '0 -4px', padding: '0 4px' }}>
-          <NavRow
-            label="All projects"
-            count={releases.length}
-            active={projectFilter === 'all'}
-            onClick={() => onSelect('all', 'all')}
-          />
-          {shown.map((p) => {
-            const plats = platformsForProjectType(p.type);
-            const both = plats.length > 1;
-            const projActive = projectFilter === p.id;
-            return (
-              <div key={p.id}>
-                <NavRow
-                  label={p.name}
-                  count={countFor(p.id)}
-                  active={projActive && platformFilter === 'all'}
-                  onClick={() => onSelect(p.id, 'all')}
-                />
-                {both && (
-                  <div style={{ marginLeft: 16 }}>
-                    {plats.map((pl) => (
-                      <NavRow
-                        key={pl}
-                        label={pl}
-                        count={countFor(p.id, pl)}
-                        active={projActive && platformFilter === pl}
-                        onClick={() => onSelect(p.id, pl)}
-                      />
-                    ))}
-                  </div>
-                )}
-              </div>
-            );
-          })}
-          {shown.length === 0 && (
-            <div style={{ fontSize: 12, color: 'var(--color-text-tertiary)', padding: '8px 12px' }}>
-              {projects.length === 0 ? 'No projects yet.' : 'No matches.'}
-            </div>
-          )}
-        </div>
-      </div>
-
-      <div style={{ ...card, padding: 16 }}>
-        <div style={sideHead}>At a glance</div>
-        {stat('Releases', releases.length)}
-        {stat('Projects', projects.length)}
-        {stat('Open bugs', openBugTotal, openBugTotal ? 'var(--c-red)' : undefined)}
-        {stat('Needs clarification', disputedTotal, disputedTotal ? 'var(--c-violet)' : undefined)}
-        {stat('Needs attention', atRisk, atRisk ? 'var(--c-red)' : undefined)}
-      </div>
-    </div>
-  );
-}
-
-export function RightPanel({
-  releases,
-  bugs,
-  canSubmit,
-  canManage,
-  onSubmit,
-  onAdmin,
-  onAnalytics,
-  onOpenRelease,
-}) {
-  const activity = [];
-  releases.forEach((r) =>
-    activity.push({
-      id: 'r' + r.id,
-      t: r.createdAt || r.date,
-      kind: 'release',
-      text: `${r.submittedBy} submitted ${RELEASE_TYPES[r.releaseType]?.label || ''} ${formatVersion(r.version)}`,
-      releaseId: r.id,
-    })
-  );
-  bugs.forEach((b) =>
-    activity.push({
-      id: 'b' + b.id,
-      t: b.createdAt,
-      kind: 'bug',
-      text: `${b.createdBy} reported “${b.title}”`,
-      releaseId: b.releaseId,
-    })
-  );
-  activity.sort((a, b) => new Date(b.t).getTime() - new Date(a.t).getTime());
-  const recent = activity.slice(0, 8);
-
-  const plat = {};
-  releases.forEach((r) => (plat[r.platform] = (plat[r.platform] || 0) + 1));
-  const platRows = ['Android', 'iOS', 'Web', 'Both']
-    .map((k) => [k, plat[k] || 0])
-    .filter(([, v]) => v > 0);
-  const maxPlat = Math.max(1, ...platRows.map(([, v]) => v));
-
-  const quickBtn = {
-    ...ghostButton,
-    width: '100%',
-    textAlign: 'left',
-    display: 'flex',
-    alignItems: 'center',
-    gap: 8,
-    marginTop: 8,
-  };
-
-  return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-      {/* quick actions */}
-      <div style={{ ...card, padding: 16 }}>
-        <div style={sideHead}>Quick actions</div>
-        {canSubmit && (
-          <button
-            style={{
-              ...primaryButton(false),
-              width: '100%',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              gap: 8,
-            }}
-            onClick={onSubmit}
-          >
-            <IconPlus size={15} />
-            Submit release
-          </button>
-        )}
-        <button style={quickBtn} onClick={onAnalytics}>
-          <IconChart size={15} />
-          View analytics
-        </button>
-        {canManage && (
-          <button style={quickBtn} onClick={onAdmin}>
-            <IconSliders size={15} />
-            Manage projects &amp; users
-          </button>
-        )}
-      </div>
-
-      {/* platform mix */}
-      <div style={{ ...card, padding: 16 }}>
-        <div style={sideHead}>Platform mix</div>
-        {platRows.length === 0 ? (
-          <div style={{ fontSize: 12, color: 'var(--color-text-tertiary)' }}>No releases yet.</div>
-        ) : (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-            {platRows.map(([k, v]) => (
-              <div key={k}>
-                <div
-                  style={{
-                    display: 'flex',
-                    justifyContent: 'space-between',
-                    fontSize: 12,
-                    marginBottom: 4,
-                  }}
-                >
-                  <span style={{ fontWeight: 500 }}>{k}</span>
-                  <span style={{ color: 'var(--color-text-secondary)', fontFamily: 'var(--font-mono)' }}>
-                    {v}
-                  </span>
-                </div>
-                <div
-                  style={{
-                    height: 7,
-                    borderRadius: 999,
-                    background: 'var(--color-background-secondary)',
-                    overflow: 'hidden',
-                  }}
-                >
-                  <div
-                    style={{
-                      width: `${(v / maxPlat) * 100}%`,
-                      height: '100%',
-                      borderRadius: 999,
-                      background: 'var(--brand)',
-                    }}
-                  />
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
-      </div>
-
-      {/* recent activity */}
-      <div style={{ ...card, padding: 16 }}>
-        <div style={sideHead}>Recent activity</div>
-        {recent.length === 0 ? (
-          <div style={{ fontSize: 12, color: 'var(--color-text-tertiary)' }}>Nothing yet.</div>
-        ) : (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-            {recent.map((a) => (
-              <div
-                key={a.id}
-                onClick={() => a.releaseId && onOpenRelease(a.releaseId)}
-                style={{ display: 'flex', gap: 8, cursor: a.releaseId ? 'pointer' : 'default' }}
-              >
-                <span
-                  style={{
-                    width: 26,
-                    height: 26,
-                    borderRadius: 6,
-                    flexShrink: 0,
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    color: 'var(--color-text-secondary)',
-                    background: 'var(--color-background-secondary)',
-                    border: '1px solid var(--color-border-tertiary)',
-                  }}
-                >
-                  {a.kind === 'bug' ? <IconBug size={13} /> : <IconUpload size={13} />}
-                </span>
-                <div style={{ flex: 1, minWidth: 0 }}>
-                  <div style={{ fontSize: 12, lineHeight: 1.4 }}>{a.text}</div>
-                  <div style={{ fontSize: 12, color: 'var(--color-text-tertiary)', marginTop: 2 }}>
-                    {relativeTime(a.t)}
-                  </div>
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
       </div>
     </div>
   );

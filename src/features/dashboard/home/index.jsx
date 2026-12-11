@@ -91,55 +91,6 @@ function releaseItems(ctx, releases, onOpenRelease, { showQa = true } = {}) {
 }
 
 /* ---------- role views ---------- */
-function AdminView({ header, ctx, me, teams, go, onOpenRelease, onOpenProject, onNavigate }) {
-  // a Project Manager gets this view too, but has no Users or Teams pages
-  const peoplePages = me?.role === 'Admin' || me?.role === 'Manager';
-  const healthQ = useProjectHealth(useMemo(() => ctx.projects.map((p) => p.id), [ctx.projects]));
-  const health = useMemo(() => projectHealth(ctx, ctx.projects, healthQ.byId), [ctx, healthQ.byId]);
-  const people = useMemo(() => peopleWorkload(ctx, ctx.profiles), [ctx]);
-  const attention = useMemo(
-    () => attentionForAdmin(ctx, { teams, health, people }).map((a) => (peoplePages || !['users', 'teams'].includes(a.action?.page) ? a : { ...a, action: null })),
-    [ctx, teams, health, people, peoplePages]
-  );
-  const rf = useMemo(() => releaseFlow(ctx), [ctx]);
-  const bf = useMemo(() => bugFlow(ctx), [ctx]);
-  const trend = useMemo(() => weeklyTrend(ctx, 'bugs'), [ctx]);
-  const trendBuilds = useMemo(() => weeklyTrend(ctx, 'builds'), [ctx]);
-  const pass = passRate30(ctx);
-  const turn = turnaround30(ctx);
-  const atRisk = health.tally['At risk'] || 0;
-  const waiting = rf.stages[0].count + rf.stages[1].count + rf.stages[2].count;
-  const overdueQa = rf.stages.reduce((n, s) => n + s.overdue, 0);
-  const blocking = ctx.activeBugs.filter((b) => isBlockingSeverity(b.severity)).length;
-  const teamsById = Object.fromEntries(teams.map((t) => [t.id, t]));
-  return (
-    <>
-      {header(attention)}
-      <>
-        <KpiRow>
-          <Kpi label="Projects at risk" value={`${atRisk} of ${ctx.projects.length}`} caption={atRisk ? '3+ critical bugs open or a deadline missed' : 'No critical bug pile-up or missed deadline'} tone={atRisk ? 'danger' : 'success'} onClick={() => onNavigate('projecthub')} />
-          <Kpi label="Builds in QA" value={waiting} caption={overdueQa ? `${overdueQa} waiting longer than they should` : 'All within the QA time limit'} tone={overdueQa ? 'warning' : 'success'} onClick={() => onNavigate('releases')} />
-          <Kpi label="Open bugs" value={ctx.activeBugs.length} caption={blocking ? `${blocking} blocking (critical or major)` : 'None blocking'} tone={blocking ? 'danger' : 'success'} onClick={() => onNavigate('bugs')} />
-          <Kpi label="First-time pass rate" value={pass.pct == null ? '–' : `${pass.pct}%`} caption={passCaption(pass)} title={PASS_TIP} tone={passTone(pass)} onClick={() => onNavigate('analytics')} />
-          <Kpi label="QA turnaround" value={turn == null ? '–' : `${turn} days`} caption="Average from submit to QA decision, last 30 days" tone={turn == null ? 'neutral' : turn <= 3 ? 'success' : turn <= 5 ? 'warning' : 'danger'} />
-        </KpiRow>
-        <div className="home-2col">
-          <AttentionList items={attention} onAction={go} />
-          <WhereWorkWaits releaseFlow={rf} bugFlow={bf} onNavigate={onNavigate} />
-        </div>
-        <div className="home-2col">
-          <ProjectHealth health={health} onOpenProject={onOpenProject} onNavigate={onNavigate} />
-          <PeopleWorkload rows={people} teamsById={teamsById} onNavigate={peoplePages ? onNavigate : null} title="Team Workload Overview" />
-        </div>
-        <div className="home-2col">
-          <WeeklyBars trend={trend} mode="bugs" />
-          <WeeklyBars trend={trendBuilds} mode="builds" />
-        </div>
-      </>
-    </>
-  );
-}
-
 function LeadView({ header, ctx, me, go, onOpenRelease, onOpenProject, onNavigate }) {
   const team = useMemo(() => ctx.profiles.filter((p) => p.teamId && p.teamId === me.teamId), [ctx, me.teamId]);
   const people = useMemo(() => peopleWorkload(ctx, team), [ctx, team]);
@@ -216,7 +167,7 @@ function DeveloperView({ header, ctx, me, go, onOpenRelease, onNavigate, onOpenT
           items={releaseItems(ctx, myBuilds, onOpenRelease)}
           empty="All your builds are approved."
           onMore={() => onNavigate('releases')}
-          moreLabel="All releases"
+          moreLabel="All builds"
         />
       </>
     </>
@@ -265,7 +216,7 @@ export function DashboardHome({
 }) {
   const fallback = useMemo(() => (releases || bugs ? { releases: releases || [], bugs: bugs || [] } : null), [releases, bugs]);
   const data = useMetricsData({ scopeProjectIds, since: daysAgo(HOME_WINDOW_DAYS), fallback });
-  const role = user?.role === 'Manager' ? 'Admin' : user?.role || 'Developer';
+  const role = user?.role || 'Developer';
   const projectIds = useMemo(() => projects.map((p) => p.id).sort(), [projects]);
   const wantsTasks = role !== 'QA' && projectIds.length > 0;
   const idsKey = projectIds.join(',');
@@ -283,10 +234,10 @@ export function DashboardHome({
   const header = (attention) => (
     <HomeHeader user={user} teamName={teamName} canSubmit={canSubmit} onSubmit={onSubmit} onNavigate={onNavigate} attention={attention} loading={tasksLoading} />
   );
-  // a Project Manager manages every project, so they get the organisation view
-  const View = role === 'Admin' || role === 'Project Manager' ? AdminView : role === 'Team Lead' ? LeadView : role === 'QA' ? QaView : DeveloperView;
+  // Admins, Managers and Project Managers get the Company home instead (drilldown.jsx)
+  const View = role === 'Team Lead' ? LeadView : role === 'QA' ? QaView : DeveloperView;
   return (
-    <div className="anim-in home" style={{ maxWidth: 1840, margin: '0 auto' }}>
+    <div className="anim-in home">
       <HomeLoading.Provider value={!!data.loading}>
         <View {...props} header={header} />
       </HomeLoading.Provider>
@@ -322,11 +273,11 @@ function HomeHeader({ user, teamName, canSubmit, onSubmit, onNavigate, attention
         </div>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
           <button style={{ ...ghostButton, display: 'inline-flex', alignItems: 'center', gap: 8 }} onClick={() => onNavigate('releases')}>
-            <IconPackage size={15} /> All releases
+            <IconPackage size={15} /> All builds
           </button>
           {canSubmit && (
             <button style={{ ...primaryButton(false), display: 'inline-flex', alignItems: 'center', gap: 8 }} onClick={onSubmit}>
-              <IconUpload size={15} /> Submit release
+              <IconUpload size={15} /> Submit a build
             </button>
           )}
         </div>
