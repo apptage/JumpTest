@@ -6,7 +6,7 @@ import * as api from '@/api.js';
 import { useMetricsData } from '@shared/useMetricsData.js';
 import { card, inputStyle, labelStyle, ghostButton, primaryButton, Avatar, ModalShell, confirmAction } from '@/ui.jsx';
 import { Field, Pager, filterSelect, filterInput, ActionMenu, onTabListKeyDown } from '@shared/ui-kit.jsx';
-import { StatSmall, Pill, passColor, SkeletonList, Skeleton } from '@shared/dashboard-kit.jsx';
+import { StatSmall, Pill, passColor, SkeletonCards, SkeletonList, Skeleton } from '@shared/dashboard-kit.jsx';
 import { computeProjectSummaries, computeUserSummaries, projectSummaryFromCounts } from '@shared/releaseMetrics.js';
 import { computeProjectWbsHealth, liveBugs } from '@shared/wbsMetrics.js';
 import { useProjectHealth } from '@shared/useProjectHealth.js';
@@ -25,7 +25,7 @@ import {
   cmsKindLabel, tint,
   PROJECT_PARTS, PROJECT_PART_LABELS, projectParts, partsLabel, typeFromParts, hasCms, hasWbs, isCmsProject, projectInTeam, formatDuration } from '@/constants.js';
 import { managesProject, PM_ROLE, canMoveProjectTeam, canDeleteProjects, canDeleteProject, canEditUserDetails } from '@shared/permissions.js';
-import { IconGlobe, IconPlus, IconSmartphone, IconLayers, IconSearch } from '@/icons.jsx';
+import { IconGlobe, IconPlus, IconSmartphone, IconLayers, IconSearch, IconList, IconGrid } from '@/icons.jsx';
 
 /* the CMS kind picker shown next to Type when the project is a CMS project */
 function CmsKindSelect({ value, onChange }) {
@@ -807,6 +807,11 @@ export function ProjectsTab({
   const healthQ = useProjectHealth(allIds);
   const healthSort = f.sort === 'health';
   const healthBusy = healthQ.loading && (healthSort || f.health !== 'all');
+  // list or grid, remembered on this device
+  const [view, setViewState] = useState(() => {
+    try { return window.localStorage.getItem('projects.view') === 'grid' ? 'grid' : 'list'; } catch { return 'list'; }
+  });
+  const setView = (v) => { setViewState(v); try { window.localStorage.setItem('projects.view', v); } catch { /* private mode */ } };
   const profileById = useMemo(() => Object.fromEntries((profiles || []).map((x) => [x.id, x])), [profiles]);
 
   // 1. filters that only need the project list
@@ -966,11 +971,20 @@ export function ProjectsTab({
   const clear = () => onFilters({ ...PROJECTS_FILTERS, sort: f.sort });
   const toolbar = (
     <PageToolbar
-      actions={canCreate && (
-        <button style={creating ? ghostButton : primaryButton(false)} onClick={() => setCreating((v) => !v)}>
-          {creating ? 'Cancel' : '+ New project'}
-        </button>
-      )}
+      actions={<>
+        <div role="group" aria-label="Show projects as" className="seg">
+          {[['list', 'List', IconList], ['grid', 'Grid', IconGrid]].map(([k, l, Ico]) => (
+            <button key={k} type="button" aria-pressed={view === k} className={view === k ? 'on' : undefined} onClick={() => setView(k)} title={`${l} view`}>
+              <Ico size={15} />{l}
+            </button>
+          ))}
+        </div>
+        {canCreate && (
+          <button style={creating ? ghostButton : primaryButton(false)} onClick={() => setCreating((v) => !v)}>
+            {creating ? 'Cancel' : '+ New project'}
+          </button>
+        )}
+      </>}
     >
       <label className="filter-search" style={{ position: 'relative', display: 'block' }}>
         <span style={{ position: 'absolute', left: 11, top: '50%', transform: 'translateY(-50%)', color: 'var(--color-text-tertiary)', display: 'inline-flex', pointerEvents: 'none' }}><IconSearch size={15} /></span>
@@ -1003,6 +1017,11 @@ export function ProjectsTab({
           return <option key={k} value={k}>{n == null ? label : `${label} (${n})`}</option>;
         })}
       </select>
+      {view === 'grid' && (
+        <select style={fSel} aria-label="Sort projects" value={f.sort} onChange={(e) => setF('sort', e.target.value)}>
+          {PROJECT_SORT_OPTIONS.map(([k, l]) => <option key={k} value={k}>Sort: {l}</option>)}
+        </select>
+      )}
       {filtered && <button style={{ ...ghostButton, minHeight: 36, padding: '0 12px', fontSize: 13 }} title="Clear the search and filters" onClick={clear}>Clear</button>}
     </PageToolbar>
   );
@@ -1090,7 +1109,7 @@ export function ProjectsTab({
       )}
 
       {ordering ? (
-        <SkeletonList rows={8} height={48} />
+        view === 'grid' ? <SkeletonCards count={6} height={480} /> : <SkeletonList rows={8} height={48} />
       ) : total === 0 ? (
         <div style={{ ...card, padding: 24, textAlign: 'center', fontSize: 13, color: 'var(--color-text-tertiary)' }}>
           {projects.length === 0
@@ -1099,8 +1118,8 @@ export function ProjectsTab({
         </div>
       ) : (
         <>
-          <ProjectsTable
-            rows={pageRows.map((r) => {
+          {(() => {
+            const rows = pageRows.map((r) => {
               const p = r.p;
               const isCms = isCmsProject(p);
               const cmsCounts = hasCms(p) ? (cmsQ.isError ? null : cmsQ.data ? cmsQ.data[p.id] || { open: 0, done: 0, total: 0 } : undefined) : undefined;
@@ -1121,16 +1140,23 @@ export function ProjectsTab({
                 canManage: canManage && (!user || managesProject(user, p)),
                 canDelete: canDelete && (!user || canDeleteProject(user, p)),
               };
-            })}
-            wbsLoading={wbsQ.isPending}
-            showTeam={showTeam}
-            sort={f.sort}
-            onSort={(k) => setF('sort', k)}
-            isSubmitting={isSubmitting}
-            onOpen={onOpen}
-            onSettings={onSettings}
-            onDelete={onDeleteProject}
-          />
+            });
+            return view === 'grid' ? (
+              <ProjectsGrid rows={rows} wbsLoading={wbsQ.isPending} isSubmitting={isSubmitting} onOpen={onOpen} onSettings={onSettings} onDelete={onDeleteProject} />
+            ) : (
+              <ProjectsTable
+                rows={rows}
+                wbsLoading={wbsQ.isPending}
+                showTeam={showTeam}
+                sort={f.sort}
+                onSort={(k) => setF('sort', k)}
+                isSubmitting={isSubmitting}
+                onOpen={onOpen}
+                onSettings={onSettings}
+                onDelete={onDeleteProject}
+              />
+            );
+          })()}
           <Pager page={page} pageSize={PROJECTS_PAGE_SIZE} total={total} onPage={setPage} busy={countsQ.isFetching} noun={total === 1 ? 'project' : 'projects'} />
         </>
       )}
@@ -1373,6 +1399,163 @@ function ProjectTableRow({ r, wbsLoading, showTeam, isSubmitting, onOpen, onSett
         />
       </td>
     </tr>
+  );
+}
+
+/* Grid view: the same rows as the list, as cards of equal height.
+   Fixed rows in a fixed order: health reason · dates · builds / open bugs /
+   latest build · interfaces / modules / story points · progress · QA status ·
+   lead + team · labels · buttons. */
+const PROJECT_SORT_OPTIONS = [['health', 'Health (worst first)'], ['name', 'Name (A–Z)'], ['bugs', 'Most open bugs'], ['builds', 'Most builds'], ['recent', 'Latest build']];
+function ProjectsGrid({ rows, wbsLoading, isSubmitting, onOpen, onSettings, onDelete }) {
+  return (
+    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 1fr))', gap: 16, alignItems: 'stretch' }}>
+      {rows.map((r) => <ProjectCard key={r.p.id} r={r} wbsLoading={wbsLoading} isSubmitting={isSubmitting} onOpen={onOpen} onSettings={onSettings} onDelete={onDelete} />)}
+    </div>
+  );
+}
+
+function ProjectCard({ r, wbsLoading, isSubmitting, onOpen, onSettings, onDelete }) {
+  const { p, isCms, cmsCounts, health, wbs, lead, members } = r;
+  const s = r.summary || EMPTY_SUMMARY;
+  const loading = r.loading;
+  const open = onOpen ? () => onOpen(p.id) : null;
+  const qa = s.latest ? STATUSES[s.latest.status] : null;
+  const isWeb = p.type === 'web';
+  const partsText = isCms ? `CMS · ${cmsKindLabel(p.cmsKind)}` : hasCms(p) ? `${partsLabel(projectParts(p))} · ${cmsKindLabel(p.cmsKind)}` : projectTypeLabel(p.type);
+  const pct = wbs?.completion?.pct ?? (isCms && cmsCounts?.total ? Math.round((cmsCounts.done / cmsCounts.total) * 100) : null);
+  const stillOpen = wbs?.completion ? wbs.completion.open : isCms && cmsCounts ? cmsCounts.open : null;
+  const start = fmtDay(p.startDate) || fmtDay(p.createdAt);
+  const startGuess = !p.startDate;
+  const target = fmtDay(p.targetCompletionDate) || fmtDay(latestMilestone(wbs));
+  const targetGuess = !p.targetCompletionDate;
+  const wbsNum = (v) => (wbsLoading ? '…' : wbs?.hasWbs ? v : '—');
+  const strong = { fontWeight: 600, color: 'var(--text)' };
+  const line = { display: 'flex', alignItems: 'center', gap: 8, fontSize: 12, color: 'var(--color-text-secondary)', minWidth: 0, whiteSpace: 'nowrap', overflow: 'hidden' };
+  const cell = (label, value, color, title) => (
+    <div title={title || label} style={{ flex: 1, minWidth: 0, padding: 8, borderRadius: 8, background: 'var(--color-background-secondary)' }}>
+      <div className="tnum" style={{ fontFamily: 'var(--font-display)', fontSize: 16, fontWeight: 700, color: color && value !== '—' && value !== '…' ? color : 'var(--text)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{value}</div>
+      <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--color-text-secondary)', marginTop: 2, lineHeight: 1.25, height: 30, overflow: 'hidden' }}>{label}</div>
+    </div>
+  );
+  const tags = [
+    { label: r.teamName || 'No team', tone: r.teamName ? 'info' : 'neutral' },
+    r.cmsTeamName && { label: `CMS: ${r.cmsTeamName}`, tone: 'info' },
+    r.brand && { label: r.brand, tone: 'neutral' },
+    p.ongoingSupport && { label: 'Ongoing support', tone: 'info' },
+    { label: `${r.checklist} checklist item${r.checklist === 1 ? '' : 's'}`, tone: 'neutral' },
+  ].filter(Boolean);
+  const shownTags = tags.slice(0, 3);
+  const moreTags = tags.slice(3);
+  const stop = (fn) => (e) => { e.stopPropagation(); fn(); };
+
+  return (
+    <div
+      className={`mgr-card${open ? ' clickable' : ''}`}
+      onClick={open || undefined}
+      style={{ ...card, padding: 16, boxSizing: 'border-box', cursor: open ? 'pointer' : 'default', display: 'flex', flexDirection: 'column', gap: 12, minWidth: 0 }}
+    >
+      <div style={{ display: 'flex', alignItems: 'flex-start', gap: 12 }}>
+        <span aria-hidden="true" style={{ width: 40, height: 40, borderRadius: 12, flexShrink: 0, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', color: 'var(--text)', background: 'var(--accent-soft)' }}>
+          {isCms ? <IconLayers size={18} /> : isWeb ? <IconGlobe size={18} /> : <IconSmartphone size={18} />}
+        </span>
+        <div style={{ flex: 1, minWidth: 0 }}>
+          {open ? (
+            <button type="button" className="task-link" onClick={stop(open)} title={`Open ${p.name}`} style={{ background: 'none', border: 'none', padding: 0, font: 'inherit', fontSize: 14, fontWeight: 600, cursor: 'pointer', textAlign: 'left', color: 'var(--text)', maxWidth: '100%', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', display: 'block' }}>{p.name}</button>
+          ) : <div style={{ fontSize: 14, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{p.name}</div>}
+          <div style={sub}>{partsText}</div>
+        </div>
+        <span style={{ flexShrink: 0 }} title={health?.reason ? `${health.label}: ${health.reason}\n\n${HEALTH_RULES_TEXT}` : HEALTH_RULES_TEXT}>
+          {health === undefined ? <Skeleton width={70} height={18} /> : health ? <Pill label={health.label} tone={health.tone} /> : null}
+        </span>
+      </div>
+      {/* why the health is what it is; always one line high so the cards line up */}
+      <div style={{ ...sub, marginTop: -4, height: 16 }} title={health?.reason || undefined}>{health?.reason || ''}</div>
+
+      <div style={line}>
+        <span>Start <span style={strong} title={startGuess ? 'No start date set: showing when the project was created' : undefined}>{start || '—'}{start && startGuess ? '*' : ''}</span></span>
+        <span aria-hidden="true" style={muted}>→</span>
+        <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>Est. completion <span style={strong} title={target && targetGuess ? 'No target date set: showing the latest WBS completion milestone' : undefined}>{target || '—'}{target && targetGuess ? '*' : ''}</span></span>
+      </div>
+
+      {isCms ? (
+        <div style={{ display: 'flex', gap: 8 }}>
+          {cell(`Open task${cmsCounts?.open === 1 ? '' : 's'}`, cmsCounts == null ? '…' : cmsCounts.open)}
+          {cell(`Task${cmsCounts?.done === 1 ? '' : 's'} done`, cmsCounts == null ? '…' : cmsCounts.done, 'var(--success)')}
+          {cell('Open bugs', loading ? '…' : s.openBugs, s.openBugs ? 'var(--danger)' : null, `${s.openBugs} open · ${s.resolvedBugs} resolved`)}
+        </div>
+      ) : (
+        <>
+          <div style={{ display: 'flex', gap: 8 }}>
+            {cell(`Build${s.builds === 1 ? '' : 's'} submitted`, loading ? '…' : s.builds)}
+            {cell('Open bugs', loading ? '…' : s.openBugs, s.openBugs ? 'var(--danger)' : null, `${s.openBugs} open · ${s.resolvedBugs} resolved`)}
+            {cell('Latest build', loading ? '…' : s.latest ? formatVersion(s.latest.version) : '—')}
+          </div>
+          <div style={{ display: 'flex', gap: 8 }}>
+            {cell(`Interface${wbs?.byPlatform?.length === 1 ? '' : 's'}`, wbsNum(wbs?.byPlatform?.length), null, 'Interfaces (platforms) in the WBS')}
+            {cell(`Module${wbs?.byModule?.length === 1 ? '' : 's'}`, wbsNum(wbs?.byModule?.length), null, 'Modules in the WBS')}
+            {cell(`Story point${wbs?.total === 1 ? '' : 's'}`, wbsNum(wbs?.total), null, 'Story points in the WBS, every tab')}
+          </div>
+        </>
+      )}
+
+      <div>
+        <div style={{ ...line, marginBottom: 4 }}>
+          <span style={{ fontWeight: 600 }}>Progress</span>
+          {pct != null ? (
+            <>
+              <span className="tnum" style={{ fontWeight: 600, color: pct === 100 ? 'var(--success)' : 'var(--text)' }}>{pct}%</span>
+              {stillOpen > 0 && <span style={{ ...muted, overflow: 'hidden', textOverflow: 'ellipsis' }}>· {stillOpen} still open</span>}
+            </>
+          ) : <span style={muted}>{wbsLoading || (isCms && cmsCounts === undefined) ? '…' : isCms ? 'No tasks yet' : 'No WBS yet'}</span>}
+        </div>
+        <div role="progressbar" aria-label={`${p.name} progress`} aria-valuenow={pct || 0} aria-valuemin={0} aria-valuemax={100} style={{ height: 6, borderRadius: 999, background: 'var(--color-background-secondary)', overflow: 'hidden' }}>
+          <div style={{ width: `${pct || 0}%`, height: '100%', borderRadius: 999, background: pct === 100 ? 'var(--success)' : 'var(--brand)' }} />
+        </div>
+      </div>
+
+      <div style={line}>
+        <span style={{ fontWeight: 600 }}>{isCms ? 'Tasks' : 'QA status'}</span>
+        {isCms ? (
+          cmsCounts == null ? <span style={muted}>—</span> : <span>{cmsCounts.total} in total</span>
+        ) : loading ? <span style={muted}>…</span> : qa ? (
+          <>
+            <span aria-hidden="true" style={{ width: 7, height: 7, borderRadius: 999, background: qa.color, flexShrink: 0 }} />
+            <span style={{ color: qa.color, fontWeight: 600 }}>{qa.label}</span>
+            <span style={{ ...muted, overflow: 'hidden', textOverflow: 'ellipsis' }}>· {formatVersion(s.latest.version) || 'latest build'}</span>
+          </>
+        ) : <span style={muted}>No builds yet</span>}
+      </div>
+
+      <div style={line} title={[lead.length ? `Unit lead: ${lead.map((x) => x.name).join(', ')}` : 'No unit lead', members.length ? `Team: ${members.map((x) => x.name).join(', ')}` : 'No team members'].join('\n')}>
+        <span style={{ fontWeight: 600 }}>Lead</span>
+        <span style={{ ...strong, overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: '45%' }}>{lead.length ? lead.map((x) => x.name).join(', ') : '—'}</span>
+        <span style={{ fontWeight: 600, marginLeft: 4 }}>Team</span>
+        {members.length ? (
+          <span style={{ display: 'inline-flex', alignItems: 'center', minWidth: 0 }}>
+            {members.slice(0, 4).map((x, i) => (
+              <span key={x.id} style={{ marginLeft: i ? -6 : 0, borderRadius: 999, boxShadow: '0 0 0 2px var(--card)', display: 'inline-flex' }}><Avatar name={x.name} size={20} /></span>
+            ))}
+            <span className="tnum" style={{ marginLeft: 6, ...strong }}>{members.length}</span>
+          </span>
+        ) : <span style={muted}>None</span>}
+      </div>
+
+      <div style={{ display: 'flex', gap: 8, flexWrap: 'nowrap', overflow: 'hidden' }}>
+        {shownTags.map((tg) => <Pill key={tg.label} label={tg.label} tone={tg.tone} />)}
+        {moreTags.length > 0 && <span title={moreTags.map((tg) => tg.label).join(' · ')}><Pill label={`+${moreTags.length}`} tone="neutral" /></span>}
+      </div>
+
+      <div style={{ display: 'flex', gap: 8, borderTop: '1px solid var(--color-border-tertiary)', paddingTop: 12, marginTop: 'auto' }}>
+        {open && <button style={{ ...ghostButton, flex: 1, fontWeight: 600 }} onClick={stop(open)}>Open</button>}
+        {r.canManage && onSettings && <button style={{ ...ghostButton, flex: 1 }} onClick={stop(() => onSettings(p.id))} title="Details, QA checklist, members and client link">Settings</button>}
+        {r.canDelete && (
+          <span onClick={(e) => e.stopPropagation()}>
+            <ActionMenu label={`More actions for ${p.name}`} items={[{ label: 'Delete project', onSelect: () => onDelete(p.id), danger: true, disabled: isSubmitting }]} />
+          </span>
+        )}
+      </div>
+    </div>
   );
 }
 
