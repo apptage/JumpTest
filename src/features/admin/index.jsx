@@ -6,11 +6,12 @@ import * as api from '@/api.js';
 import { useMetricsData } from '@shared/useMetricsData.js';
 import { card, inputStyle, labelStyle, ghostButton, primaryButton, Avatar, ModalShell, confirmAction } from '@/ui.jsx';
 import { Field, Pager, filterSelect, filterInput, ActionMenu, onTabListKeyDown } from '@shared/ui-kit.jsx';
-import { StatSmall, Pill, passColor, SkeletonCards, SkeletonList, Skeleton } from '@shared/dashboard-kit.jsx';
+import { StatSmall, Pill, passColor, SkeletonList, Skeleton } from '@shared/dashboard-kit.jsx';
 import { computeProjectSummaries, computeUserSummaries, projectSummaryFromCounts } from '@shared/releaseMetrics.js';
 import { computeProjectWbsHealth, liveBugs } from '@shared/wbsMetrics.js';
 import { useProjectHealth } from '@shared/useProjectHealth.js';
-import { HEALTH_RULES_TEXT } from '@shared/projectHealth.js';
+import { HEALTH_RULES_TEXT, HEALTH_LEVELS, HEALTH_ORDER } from '@shared/projectHealth.js';
+import { PageToolbar, CountChips } from '@shared/layout-kit.jsx';
 import {
   ALLOWED_EMAIL_DOMAIN,
   ROLES,
@@ -69,135 +70,6 @@ function partsPatch(parts, cmsKind, cmsTeam) {
     // a CMS-only project's own team does its CMS work; on a shared project the CMS team is chosen
     ...(withCms && parts.length > 1 ? { cms_team_id: cmsTeam || null } : {}),
   };
-}
-
-function AdminPanel({
-  currentUser,
-  isAdmin,
-  myTeamId,
-  teams,
-  profiles,
-  projects,
-  releases,
-  checklistItems,
-  isSubmitting,
-  showToast,
-  onCreateTeam,
-  onDeleteTeam,
-  onUpdateMember,
-  onCreateUser,
-  onCreateProject,
-  onUpdateProject,
-  onDeleteProject,
-  onAddChecklistItem,
-  onDeleteChecklistItem,
-  refetchProfiles,
-  onClose,
-}) {
-  const [tab, setTab] = useState(isAdmin ? 'teams' : 'projects');
-
-  const visibleProjects = isAdmin
-    ? projects
-    : projects.filter((p) => projectInTeam(p, myTeamId));
-  const visibleProfiles = isAdmin
-    ? profiles
-    : profiles.filter((p) => p.teamId === myTeamId);
-  const teamsById = {};
-  teams.forEach((t) => (teamsById[t.id] = t));
-
-  const tabBtn = (key, label) => (
-    <button
-      type="button"
-      role="tab"
-      aria-selected={tab === key}
-      tabIndex={tab === key ? 0 : -1}
-      onClick={() => setTab(key)}
-      style={{
-        padding: '8px 12px',
-        fontSize: 13,
-        fontWeight: tab === key ? 600 : 500,
-        cursor: 'pointer',
-        background: 'none',
-        border: 'none',
-        fontFamily: 'inherit',
-        marginBottom: -1,
-        color: tab === key ? 'var(--color-text-primary)' : 'var(--color-text-secondary)',
-        borderBottom: `2px solid ${tab === key ? 'var(--brand)' : 'transparent'}`,
-      }}
-    >
-      {label}
-    </button>
-  );
-
-  return (
-    <ModalShell onClose={onClose} title={isAdmin ? 'Manage' : 'Manage team'} maxWidth={680}>
-      <div
-        role="tablist"
-        onKeyDown={onTabListKeyDown}
-        style={{
-          display: 'flex',
-          gap: 4,
-          marginBottom: 16,
-          borderBottom: '0.5px solid var(--color-border-primary)',
-        }}
-      >
-        {isAdmin && tabBtn('teams', 'Teams')}
-        {tabBtn('users', isAdmin ? 'Users' : 'Team members')}
-        {tabBtn('projects', 'Projects & Checklists')}
-      </div>
-
-      {tab === 'teams' && isAdmin && (
-        <TeamsTab
-          teams={teams}
-          profiles={profiles}
-          projects={projects}
-          isSubmitting={isSubmitting}
-          onCreateTeam={onCreateTeam}
-          onDeleteTeam={onDeleteTeam}
-        />
-      )}
-
-      {tab === 'users' && (
-        <UsersTab
-          currentUser={currentUser}
-          isAdmin={isAdmin}
-          myTeamId={myTeamId}
-          profiles={visibleProfiles}
-          teams={teams}
-          teamsById={teamsById}
-          isSubmitting={isSubmitting}
-          showToast={showToast}
-          onUpdateMember={onUpdateMember}
-          onCreateUser={onCreateUser}
-          refetchProfiles={refetchProfiles}
-        />
-      )}
-
-      {tab === 'projects' && (
-        <ProjectsTab
-          isAdmin={isAdmin}
-          myTeamId={myTeamId}
-          teams={teams}
-          teamsById={teamsById}
-          projects={visibleProjects}
-          releases={releases}
-          checklistItems={checklistItems}
-          isSubmitting={isSubmitting}
-          onCreateProject={onCreateProject}
-          onUpdateProject={onUpdateProject}
-          onDeleteProject={onDeleteProject}
-          onAddChecklistItem={onAddChecklistItem}
-          onDeleteChecklistItem={onDeleteChecklistItem}
-        />
-      )}
-
-      <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 16 }}>
-        <button style={ghostButton} onClick={onClose}>
-          Close
-        </button>
-      </div>
-    </ModalShell>
-  );
 }
 
 export function TeamsTab({ teams, profiles, projects, isSubmitting, onCreateTeam, onDeleteTeam }) {
@@ -868,10 +740,11 @@ export function UsersTab({
    releases / bugs: the loaded lists in legacy mode (paged-lists migrations not
    applied); undefined otherwise. filters / onFilters: kept by the caller so the
    search, filters and page survive opening a project and coming back. */
-export const PROJECTS_FILTERS = { q: '', type: 'all', team: 'all', status: 'all', sort: 'name', page: 0 };
+export const PROJECTS_FILTERS = { q: '', type: 'all', team: 'all', status: 'all', health: 'all', sort: 'health', page: 0 };
 const PROJECTS_PAGE_SIZE = 24;
-const PROJECT_STATUS_FILTERS = [['all', 'Any status'], ['bugs', 'Open bugs'], ['active', 'Active build'], ['idle', 'No active build']];
-const PROJECT_SORTS = [['name', 'Name (A–Z)'], ['bugs', 'Most open bugs'], ['recent', 'Latest build'], ['builds', 'Most builds']];
+const PROJECT_STATUS_FILTERS = [['all', 'Any builds'], ['bugs', 'With open bugs'], ['active', 'A build in progress'], ['idle', 'No build in progress']];
+// sorts that need every project's build numbers, not just the page's
+const COUNT_SORTS = ['bugs', 'recent', 'builds'];
 
 export function ProjectsTab({
   isAdmin,
@@ -929,18 +802,36 @@ export function ProjectsTab({
   const setPage = (n) => onFilters({ ...f, page: n });
   const teamName = (id) => (id ? teamsById?.[id]?.name || '' : '');
 
-  // 1. filters that only need the project list, sorted by name
+  // health for every project (the one rule): it filters, sorts and counts the list
+  const allIds = useMemo(() => projects.map((p) => p.id), [projects]);
+  const healthQ = useProjectHealth(allIds);
+  const healthSort = f.sort === 'health';
+  const healthBusy = healthQ.loading && (healthSort || f.health !== 'all');
+  const profileById = useMemo(() => Object.fromEntries((profiles || []).map((x) => [x.id, x])), [profiles]);
+
+  // 1. filters that only need the project list
   const term = f.q.trim().toLowerCase();
-  const metaFiltered = useMemo(() => projects
+  const baseFiltered = useMemo(() => projects
     .filter((p) => !term || p.name.toLowerCase().includes(term) || teamName(p.teamId).toLowerCase().includes(term))
     .filter((p) => partFilterMatch(p, f.type))
-    .filter((p) => f.team === 'all' || (f.team === 'none' ? !p.teamId : projectInTeam(p, f.team)))
-    .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' })),
+    .filter((p) => f.team === 'all' || (f.team === 'none' ? !p.teamId : projectInTeam(p, f.team))),
   // eslint-disable-next-line react-hooks/exhaustive-deps
   [projects, term, f.type, f.team, teamsById]);
+  const healthCounts = useMemo(() => {
+    const t = { all: baseFiltered.length, at_risk: 0, attention: 0, on_track: 0, idle: 0 };
+    baseFiltered.forEach((p) => { const k = healthQ.byId[p.id]?.key; if (k) t[k] += 1; });
+    return t;
+  }, [baseFiltered, healthQ.byId]);
+  const metaFiltered = useMemo(() => {
+    const byName = (x, y) => x.name.localeCompare(y.name, undefined, { sensitivity: 'base' });
+    const rank = (p) => healthQ.byId[p.id]?.rank ?? 9;
+    return baseFiltered
+      .filter((p) => !f.health || f.health === 'all' || healthQ.byId[p.id]?.key === f.health)
+      .sort((x, y) => (healthSort ? rank(x) - rank(y) : 0) || byName(x, y));
+  }, [baseFiltered, f.health, healthSort, healthQ.byId]);
 
   // 2. numbers: the page's projects, or the whole filtered list when ordering needs them
-  const needsAll = f.sort !== 'name' || f.status !== 'all';
+  const needsAll = COUNT_SORTS.includes(f.sort) || f.status !== 'all';
   const lastPage = (n) => Math.max(0, Math.ceil(n / PROJECTS_PAGE_SIZE) - 1);
   const wantedPage = f.page || 0;
   const namePage = Math.min(wantedPage, lastPage(metaFiltered.length));
@@ -977,7 +868,7 @@ export function ProjectsTab({
   };
 
   // 3. status filter + sort (need every number), then the page
-  const ordering = needsAll && counts === undefined;
+  const ordering = (needsAll && counts === undefined) || healthBusy;
   let list = needsAll && !ordering ? metaFiltered.map(rowFor) : null;
   if (list) {
     list = list
@@ -987,6 +878,7 @@ export function ProjectsTab({
         if (f.sort === 'bugs') return b.open - a.open || byName;
         if (f.sort === 'builds') return b.builds - a.builds || byName;
         if (f.sort === 'recent') return b.latest.localeCompare(a.latest) || byName;
+        if (healthSort) return (healthQ.byId[a.p.id]?.rank ?? 9) - (healthQ.byId[b.p.id]?.rank ?? 9) || byName;
         return byName;
       });
   }
@@ -1001,7 +893,6 @@ export function ProjectsTab({
   // 4. per-card extras for the page: completion (WBS + live bugs), CMS task totals
   const liveFallback = useMemo(() => (releases ? { releases, bugs: bugs || [] } : null), [releases, bugs]);
   const live = useMetricsData({ scopeProjectIds: pageIds, liveOnly: true, enabled: pageIds.length > 0, fallback: liveFallback });
-  const healthQ = useProjectHealth(pageIds);
   const wbsQ = useQuery({
     queryKey: ['projectsWbs', pageIdsKey],
     queryFn: () => api.fetchWbsItemsForProjects(pageIdsKey.split(',').filter((id) => pageRows.find((r) => r.p.id === id)?.p.type !== 'cms')),
@@ -1052,7 +943,7 @@ export function ProjectsTab({
   const typeCount = (t) => projects.filter((p) => partFilterMatch(p, t)).length;
   const teamIds = [...new Set(projects.map((p) => p.teamId || 'none'))];
   const showTeam = anyTeam || teamIds.length > 1;
-  const filtered = f.q.trim() || f.type !== 'all' || f.team !== 'all' || f.status !== 'all';
+  const filtered = f.q.trim() || f.type !== 'all' || f.team !== 'all' || f.status !== 'all' || (f.health && f.health !== 'all');
   const statusCount = (k) => {
     if (!list || k === 'all') return null;
     return metaFiltered.map(rowFor).filter((r) => (k === 'bugs' ? r.open > 0 : k === 'active' ? !!r.active : !r.active)).length;
@@ -1072,80 +963,84 @@ export function ProjectsTab({
     setCreating(false);
   }
 
+  const clear = () => onFilters({ ...PROJECTS_FILTERS, sort: f.sort });
+  const toolbar = (
+    <PageToolbar
+      actions={canCreate && (
+        <button style={creating ? ghostButton : primaryButton(false)} onClick={() => setCreating((v) => !v)}>
+          {creating ? 'Cancel' : '+ New project'}
+        </button>
+      )}
+    >
+      <label className="filter-search" style={{ position: 'relative', display: 'block' }}>
+        <span style={{ position: 'absolute', left: 11, top: '50%', transform: 'translateY(-50%)', color: 'var(--color-text-tertiary)', display: 'inline-flex', pointerEvents: 'none' }}><IconSearch size={15} /></span>
+        <input
+          type="search"
+          style={{ ...filterInput, paddingLeft: 34 }}
+          value={f.q}
+          aria-label="Search projects"
+          placeholder={showTeam ? 'Search projects or teams…' : 'Search projects…'}
+          onChange={(e) => setF('q', e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && total === 1 && pageRows[0] && onOpen) onOpen(pageRows[0].p.id);
+            if (e.key === 'Escape') setF('q', '');
+          }}
+        />
+      </label>
+      {showTeam && (
+        <select style={fSel} aria-label="Team" value={f.team} onChange={(e) => setF('team', e.target.value)}>
+          <option value="all">All teams</option>
+          <option value="none">No team</option>
+          {teams.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+        </select>
+      )}
+      <select style={fSel} aria-label="Project parts" value={PART_FILTERS.some(([k]) => k === f.type) ? f.type : 'all'} onChange={(e) => setF('type', e.target.value)}>
+        {PART_FILTERS.map(([k, label]) => <option key={k} value={k}>{k === 'all' ? label : `${label} (${typeCount(k)})`}</option>)}
+      </select>
+      <select style={fSel} aria-label="Builds" value={f.status} onChange={(e) => setF('status', e.target.value)}>
+        {PROJECT_STATUS_FILTERS.map(([k, label]) => {
+          const n = statusCount(k);
+          return <option key={k} value={k}>{n == null ? label : `${label} (${n})`}</option>;
+        })}
+      </select>
+      {filtered && <button style={{ ...ghostButton, minHeight: 36, padding: '0 12px', fontSize: 13 }} title="Clear the search and filters" onClick={clear}>Clear</button>}
+    </PageToolbar>
+  );
+
   return (
     <div>
-      {/* KPI header — house hierarchy */}
-      <div className="stat-row" style={{ marginBottom: 16 }}>
-        <StatSmall label="Projects" value={projects.length} />
-        <StatSmall label="With Mobile" value={typeCount('mobile')} />
-        <StatSmall label="With Web" value={typeCount('web')} />
-        <StatSmall label="With CMS" value={typeCount('cms')} />
-        <StatSmall label="App + CMS" value={typeCount('shared')} />
-        <StatSmall label="Builds" value={totalBuilds} />
-      </div>
+      {toolbar}
 
-      {/* header */}
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12, gap: 12 }}>
-        <span style={{ fontSize: 13, fontWeight: 600, color: 'var(--color-text-secondary)' }}>
-          {ordering ? <Skeleton width={110} height={12} style={{ display: 'inline-block' }} /> : filtered ? `${total} of ${projects.length} projects` : `${projects.length} project${projects.length === 1 ? '' : 's'}`}
+      {/* health: counts that filter, plus what the list adds up to */}
+      <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginBottom: 12 }}>
+        <CountChips
+          label="Filter by health"
+          value={f.health || 'all'}
+          onChange={(k) => setF('health', k)}
+          keepEmpty
+          options={[
+            { key: 'all', label: 'All projects', count: healthCounts.all },
+            ...HEALTH_ORDER.map((k) => ({ key: k, label: HEALTH_LEVELS[k].label, count: healthQ.loading ? null : healthCounts[k], color: HEALTH_DOT[k] })),
+          ]}
+        />
+        <span style={{ marginLeft: 'auto', fontSize: 12, color: 'var(--color-text-secondary)' }} title={HEALTH_RULES_TEXT}>
+          {ordering ? <Skeleton width={110} height={12} style={{ display: 'inline-block' }} /> : <>
+            <b className="tnum" style={{ color: 'var(--text)' }}>{filtered ? `${total} of ${projects.length}` : projects.length}</b> project{projects.length === 1 ? '' : 's'}
+            {' · '}<b className="tnum" style={{ color: 'var(--text)' }}>{totalBuilds}</b> builds submitted
+          </>}
         </span>
-        {canCreate && (
-          <button style={creating ? ghostButton : primaryButton(false)} onClick={() => setCreating((v) => !v)}>
-            {creating ? 'Cancel' : '+ New project'}
-          </button>
-        )}
-      </div>
-
-      {/* search + filters (the shared .filter-bar) */}
-      <div className="filter-bar">
-        <label className="filter-search" style={{ position: 'relative', display: 'block' }}>
-          <span style={{ position: 'absolute', left: 11, top: '50%', transform: 'translateY(-50%)', color: 'var(--color-text-tertiary)', display: 'inline-flex', pointerEvents: 'none' }}><IconSearch size={15} /></span>
-          <input
-            type="search"
-            style={{ ...filterInput, paddingLeft: 34 }}
-            value={f.q}
-            aria-label="Search projects"
-            placeholder={showTeam ? 'Search projects or teams…' : 'Search projects…'}
-            onChange={(e) => setF('q', e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' && total === 1 && pageRows[0] && onOpen) onOpen(pageRows[0].p.id);
-              if (e.key === 'Escape') setF('q', '');
-            }}
-          />
-        </label>
-        {showTeam && (
-          <select style={fSel} aria-label="Team" value={f.team} onChange={(e) => setF('team', e.target.value)}>
-            <option value="all">All teams</option>
-            <option value="none">No team</option>
-            {teams.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
-          </select>
-        )}
-        <select style={fSel} aria-label="Project parts" value={PART_FILTERS.some(([k]) => k === f.type) ? f.type : 'all'} onChange={(e) => setF('type', e.target.value)}>
-          {PART_FILTERS.map(([k, label]) => <option key={k} value={k}>{k === 'all' ? label : `${label} (${typeCount(k)})`}</option>)}
-        </select>
-        <select style={fSel} aria-label="Status" value={f.status} onChange={(e) => setF('status', e.target.value)}>
-          {PROJECT_STATUS_FILTERS.map(([k, label]) => {
-            const n = statusCount(k);
-            return <option key={k} value={k}>{n == null ? label : `${label} (${n})`}</option>;
-          })}
-        </select>
-        <select style={fSel} aria-label="Sort" value={f.sort} onChange={(e) => setF('sort', e.target.value)}>
-          {PROJECT_SORTS.map(([k, label]) => <option key={k} value={k}>Sort: {label}</option>)}
-        </select>
-        {filtered && (
-          <button style={{ ...ghostButton, minHeight: 36, padding: '0 12px', fontSize: 13 }} title="Clear the search and filters" onClick={() => onFilters({ ...PROJECTS_FILTERS, sort: f.sort })}>Clear</button>
-        )}
       </div>
 
       {/* create form (on demand) */}
       {creating && canCreate && (
         <div
           className="anim-in"
-          style={{ ...card, padding: 16, background: 'var(--color-background-secondary)', marginBottom: 16, display: 'flex', gap: 12, alignItems: 'flex-end', flexWrap: 'wrap' }}
+          style={{ ...card, padding: 16, background: 'var(--color-background-secondary)', marginBottom: 12, display: 'flex', gap: 12, alignItems: 'flex-end', flexWrap: 'wrap' }}
         >
           <div style={{ flex: '2 1 200px' }}>
-            <label style={labelStyle}>Name</label>
+            <label style={labelStyle} htmlFor="new-project-name">Name</label>
             <input
+              id="new-project-name"
               style={inputStyle}
               value={form.name}
               autoFocus
@@ -1194,54 +1089,48 @@ export function ProjectsTab({
         </div>
       )}
 
-      {/* cards */}
       {ordering ? (
-        <SkeletonCards count={6} height={PROJECT_CARD_HEIGHT} />
+        <SkeletonList rows={8} height={48} />
       ) : total === 0 ? (
-        <div style={{ ...card, padding: 32, textAlign: 'center', fontSize: 13, color: 'var(--color-text-tertiary)' }}>
+        <div style={{ ...card, padding: 24, textAlign: 'center', fontSize: 13, color: 'var(--color-text-tertiary)' }}>
           {projects.length === 0
-            ? canCreate ? 'No projects yet — create your first one above.' : 'You’re not a member of any project yet.'
-            : <>No projects match. <button style={{ ...ghostButton, marginLeft: 8, padding: '4px 12px', minHeight: 0, fontSize: 12 }} onClick={() => onFilters({ ...PROJECTS_FILTERS, sort: f.sort })}>Clear filters</button></>}
+            ? canCreate ? 'No projects yet. Create your first one with “+ New project”.' : 'You’re not a member of any project yet.'
+            : <>No projects match. <button style={{ ...ghostButton, marginLeft: 8, padding: '4px 12px', minHeight: 0, fontSize: 12 }} onClick={clear}>Clear filters</button></>}
         </div>
       ) : (
         <>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(300px, 1fr))', gap: 16, alignItems: 'stretch' }}>
-            {pageRows.map(({ p, summary, loading }) => (
-              <ProjectRow
-                key={p.id}
-                project={p}
-                isAdmin={isAdmin}
-                canManage={canManage && (!user || managesProject(user, p))}
-                canDelete={canDelete && (!user || canDeleteProject(user, p))}
-                canMoveTeam={anyTeam}
-                user={user}
-                teams={teams}
-                teamName={teamName(p.teamId) || null}
-                brands={brands}
-                summary={summary}
-                summaryLoading={loading}
-                health={healthQ.loading ? undefined : healthQ.byId[p.id] ?? null}
-                completion={wbsHealth[p.id]?.completion}
-                wbs={wbsHealth[p.id] || null}
-                wbsLoading={wbsQ.isPending}
-                allProjects={projects}
-                cmsCounts={hasCms(p) ? (cmsQ.isError ? null : cmsQ.data ? cmsQ.data[p.id] || { open: 0, done: 0, total: 0 } : undefined) : undefined}
-                items={checklistItems.filter((c) => c.projectId === p.id)}
-                profiles={profiles}
-                members={projectMembers.filter((m) => m.projectId === p.id)}
-                isSubmitting={isSubmitting}
-                onOpen={onOpen ? () => onOpen(p.id) : null}
-                onSettings={onSettings ? () => onSettings(p.id) : null}
-                onUpdate={onUpdateProject}
-                onDelete={() => onDeleteProject(p.id)}
-                onAddItem={(label, pos) => onAddChecklistItem(p.id, label, pos)}
-                onDeleteItem={onDeleteChecklistItem}
-                onAddMember={onAddMember}
-                onUpdateMember={onUpdateMember}
-                onRemoveMember={onRemoveMember}
-              />
-            ))}
-          </div>
+          <ProjectsTable
+            rows={pageRows.map((r) => {
+              const p = r.p;
+              const isCms = isCmsProject(p);
+              const cmsCounts = hasCms(p) ? (cmsQ.isError ? null : cmsQ.data ? cmsQ.data[p.id] || { open: 0, done: 0, total: 0 } : undefined) : undefined;
+              const lead = p.teamId ? (profiles || []).filter((x) => x.role === 'Team Lead' && x.teamId === p.teamId) : [];
+              const members = [...new Map(projectMembers.filter((m) => m.projectId === p.id && api.membershipActive(m)).map((m) => profileById[m.userId]).filter(Boolean).map((x) => [x.id, x])).values()];
+              return {
+                ...r,
+                isCms,
+                cmsCounts,
+                health: healthQ.loading ? undefined : healthQ.byId[p.id] ?? null,
+                wbs: wbsHealth[p.id] || null,
+                lead,
+                members,
+                teamName: teamName(p.teamId) || null,
+                cmsTeamName: hasCms(p) && !isCms ? teamName(p.cmsTeamId) || 'no team' : null,
+                brand: brands.find((b) => b.id === p.brandId)?.name || null,
+                checklist: checklistItems.filter((c) => c.projectId === p.id).length,
+                canManage: canManage && (!user || managesProject(user, p)),
+                canDelete: canDelete && (!user || canDeleteProject(user, p)),
+              };
+            })}
+            wbsLoading={wbsQ.isPending}
+            showTeam={showTeam}
+            sort={f.sort}
+            onSort={(k) => setF('sort', k)}
+            isSubmitting={isSubmitting}
+            onOpen={onOpen}
+            onSettings={onSettings}
+            onDelete={onDeleteProject}
+          />
           <Pager page={page} pageSize={PROJECTS_PAGE_SIZE} total={total} onPage={setPage} busy={countsQ.isFetching} noun={total === 1 ? 'project' : 'projects'} />
         </>
       )}
@@ -1305,280 +1194,185 @@ function UserSummary({ s, role, hoursLoading }) {
   );
 }
 
-const EMPTY_SUMMARY = { builds: 0, latest: null, openBugs: 0, resolvedBugs: 0, status: { label: 'No builds', tone: 'neutral' } };
-// CMS projects have no builds: their status follows their tasks
-function cmsStatus(c) {
-  if (!c) return { label: 'CMS', tone: 'info' };
-  if (!c.total) return { label: 'No tasks', tone: 'neutral' };
-  return c.open ? { label: 'Work ongoing', tone: 'info' } : { label: 'All done', tone: 'success' };
-}
+const EMPTY_SUMMARY = { builds: 0, latest: null, openBugs: 0, resolvedBugs: 0 };
 
-/* Bird's-eye strip on each project tile. Fixed rows in a fixed order, so every
-   card has the same layout whatever the project holds:
-     dates · builds / open bugs / latest build · interfaces / modules / story
-     points (WBS) · progress bar · QA status · unit lead + team.
-   Numbers come from the same sources as the project page: the project_summaries
-   RPC for builds and bugs, computeProjectWbsHealth for the WBS rows.
-   isCms: task totals instead of builds / WBS (cmsCounts: undefined = loading, null = unavailable). */
-const ROW = { display: 'flex', alignItems: 'center', gap: 8, fontSize: 12, color: 'var(--color-text-secondary)', minWidth: 0, height: 18, whiteSpace: 'nowrap', overflow: 'hidden' };
+/* The Projects list: one row per project, the same numbers the project page
+   shows (project_summaries for builds/bugs, computeProjectWbsHealth for the plan,
+   the one health rule). Every number the old project cards showed is here:
+     Project   name · parts · brand · ongoing support · CMS team
+     Team      team · unit lead(s)
+     Health    level · the reason
+     Progress  % · still open (CMS: % of tasks done)
+     Dates     start → target (* = a stand-in date)
+     Scope     story points · interfaces · modules · checklist items (CMS: tasks)
+     Builds    submitted · latest version and its QA status
+     Open bugs open · resolved
+     People    members
+   Columns that matter less step aside on laptops and phones. */
 const fmtDay = (d) => {
   if (!d) return null;
   const dt = new Date(/^\d{4}-\d{2}-\d{2}$/.test(d) ? `${d}T00:00` : d);
-  return Number.isNaN(dt.getTime()) ? null : dt.toLocaleDateString(undefined, { day: '2-digit', month: 'short', year: 'numeric' });
+  return Number.isNaN(dt.getTime()) ? null : dt.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: '2-digit' });
 };
 // the latest WBS platform Completion milestone, used until a target date is set
 const latestMilestone = (wbs) =>
   (wbs?.byPlatform || []).map((p) => p.target?.completionDate).filter(Boolean).sort().pop() || null;
+const HEALTH_DOT = { at_risk: 'var(--danger)', attention: 'var(--warning)', on_track: 'var(--success)', idle: 'var(--c-slate)' };
+const sub = { fontSize: 12, color: 'var(--color-text-secondary)', marginTop: 2, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' };
+const muted = { color: 'var(--color-text-tertiary)' };
 
-function ProjectSummary({ project, s, wbs, wbsLoading = false, completion, loading = false, isCms = false, cmsCounts, lead, team }) {
-  const qa = s.latest ? STATUSES[s.latest.status] : null;
-  const cell = (label, value, color, title) => (
-    <div title={title || label} style={{ flex: 1, minWidth: 0, padding: '8px', borderRadius: 8, background: 'var(--color-background-secondary)' }}>
-      <div className="tnum" style={{ fontFamily: 'var(--font-display)', fontSize: 16, fontWeight: 700, color: value && value !== '—' ? color : 'var(--color-text-primary)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{value}</div>
-      {/* two lines at most, same height in every box, so labels are never cut off */}
-      <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--color-text-secondary)', marginTop: 2, lineHeight: 1.25, height: 30, overflow: 'hidden', overflowWrap: 'anywhere' }}>{label}</div>
-    </div>
+function ProjectsTable({ rows, wbsLoading, showTeam, sort, onSort, isSubmitting, onOpen, onSettings, onDelete }) {
+  const head = (label, key, cls) => (
+    <th className={cls} aria-sort={key && sort === key ? (key === 'name' ? 'ascending' : 'descending') : undefined}>
+      {key ? (
+        <button type="button" className="dt-sort" aria-pressed={sort === key} onClick={() => onSort(key)} title={`Sort by ${label.toLowerCase()}`}>
+          {label}<span aria-hidden="true" style={{ opacity: sort === key ? 1 : 0.35 }}>{sort === key ? (key === 'name' ? '↑' : '↓') : '↕'}</span>
+        </button>
+      ) : label}
+    </th>
   );
-  const dash = <span style={{ color: 'var(--color-text-tertiary)' }}>—</span>;
-  const strong = { fontWeight: 600, color: 'var(--color-text-primary)' };
-
-  // dates: the project's own, else created date / latest WBS milestone (marked)
-  const start = fmtDay(project.startDate) || fmtDay(project.createdAt);
-  const startGuess = !project.startDate;
-  const target = fmtDay(project.targetCompletionDate) || fmtDay(latestMilestone(wbs));
-  const targetGuess = !project.targetCompletionDate;
-  const wbsNum = (n) => (wbsLoading ? '…' : wbs?.hasWbs ? n : '—');
-  const pct = completion?.pct ?? null;
-  const done = pct === 100;
-
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-      <div style={ROW}>
-        <span>Start <span style={strong} title={startGuess ? 'No start date set — showing when the project was created' : undefined}>{start || '—'}{start && startGuess ? '*' : ''}</span></span>
-        <span style={{ color: 'var(--color-text-tertiary)' }}>→</span>
-        <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>Est. completion <span style={strong} title={target && targetGuess ? 'No target date set — showing the latest WBS completion milestone' : undefined}>{target || '—'}{target && targetGuess ? '*' : ''}</span></span>
-      </div>
-
-      {isCms ? (
-        <div style={{ display: 'flex', gap: 8 }}>
-          {cell(`Open task${cmsCounts?.open === 1 ? '' : 's'}`, cmsCounts == null ? '…' : cmsCounts.open, 'var(--color-text-primary)')}
-          {cell(`Task${cmsCounts?.done === 1 ? '' : 's'} done`, cmsCounts == null ? '…' : cmsCounts.done, 'var(--success)')}
-          {cell('Open bugs', loading ? '…' : s.openBugs, 'var(--danger)')}
-        </div>
-      ) : (
-        <>
-          <div style={{ display: 'flex', gap: 8 }}>
-            {cell(`Build${s.builds === 1 ? '' : 's'} submitted`, loading ? '…' : s.builds, 'var(--color-text-primary)')}
-            {cell('Open bugs', loading ? '…' : s.openBugs, 'var(--danger)', `${s.openBugs} open · ${s.resolvedBugs} resolved`)}
-            {cell('Latest build', loading ? '…' : s.latest ? formatVersion(s.latest.version) : '—', 'var(--color-text-primary)')}
-          </div>
-          <div style={{ display: 'flex', gap: 8 }}>
-            {cell(`Interface${wbs?.byPlatform?.length === 1 ? '' : 's'}`, wbsNum(wbs?.byPlatform?.length), 'var(--color-text-primary)', 'Interfaces (platforms) in the WBS')}
-            {cell(`Module${wbs?.byModule?.length === 1 ? '' : 's'}`, wbsNum(wbs?.byModule?.length), 'var(--color-text-primary)', 'Modules in the WBS')}
-            {cell(`Story point${wbs?.total === 1 ? '' : 's'}`, wbsNum(wbs?.total), 'var(--color-text-primary)', 'Story points in the WBS, every tab')}
-          </div>
-        </>
-      )}
-
-      {/* progress: the same completion % as the project page (story points + bugs) */}
-      <div>
-        <div style={{ ...ROW, marginBottom: 4 }}>
-          <span style={{ fontWeight: 600 }}>Progress</span>
-          {pct != null ? (
-            <>
-              <span className="tnum" style={{ fontWeight: 600, color: done ? 'var(--success)' : 'var(--color-text-primary)' }}>{pct}%</span>
-              {completion.open > 0 && <span style={{ color: 'var(--color-text-tertiary)', overflow: 'hidden', textOverflow: 'ellipsis' }}>· {completion.open} still open</span>}
-            </>
-          ) : isCms && cmsCounts?.total ? (
-            <span className="tnum" style={strong}>{Math.round((cmsCounts.done / cmsCounts.total) * 100)}% of tasks done</span>
-          ) : wbsLoading ? <span style={{ color: 'var(--color-text-tertiary)' }}>…</span> : <span style={{ color: 'var(--color-text-tertiary)' }}>{isCms ? 'No tasks yet' : 'No WBS yet'}</span>}
-        </div>
-        {(() => {
-          const w = pct != null ? pct : isCms && cmsCounts?.total ? Math.round((cmsCounts.done / cmsCounts.total) * 100) : 0;
-          return (
-            <div role="progressbar" aria-label="Project progress" aria-valuenow={w} aria-valuemin={0} aria-valuemax={100} style={{ height: 6, borderRadius: 999, background: 'var(--color-background-secondary)', overflow: 'hidden' }}>
-              <div style={{ width: `${w}%`, height: '100%', borderRadius: 999, background: w === 100 ? 'var(--success)' : 'var(--brand)' }} />
-            </div>
-          );
-        })()}
-      </div>
-
-      <div style={ROW}>
-        <span style={{ fontWeight: 600 }}>{isCms ? 'Tasks' : 'QA status'}</span>
-        {isCms ? (
-          cmsCounts == null ? dash : <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{cmsCounts.total} in total</span>
-        ) : loading ? (
-          <span style={{ color: 'var(--color-text-tertiary)' }}>…</span>
-        ) : qa ? (
-          <>
-            <span style={{ width: 7, height: 7, borderRadius: 999, background: qa.color, flexShrink: 0 }} />
-            <span style={{ color: qa.color, fontWeight: 600 }}>{qa.label}</span>
-            <span style={{ color: 'var(--color-text-tertiary)', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-              · {formatVersion(s.latest.version) || 'latest build'}
-            </span>
-          </>
-        ) : (
-          <span style={{ color: 'var(--color-text-tertiary)' }}>No builds yet</span>
-        )}
-      </div>
-
-      {/* unit lead + team members */}
-      <div style={ROW} title={[lead.length ? `Unit lead: ${lead.map((p) => p.name).join(', ')}` : 'No unit lead', team.length ? `Team: ${team.map((p) => p.name).join(', ')}` : 'No team members'].join('\n')}>
-        <span style={{ fontWeight: 600 }}>Lead</span>
-        <span style={{ ...strong, overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: '45%' }}>{lead.length ? lead.map((p) => p.name).join(', ') : '—'}</span>
-        <span style={{ fontWeight: 600, marginLeft: 4 }}>Team</span>
-        {team.length ? (
-          <span style={{ display: 'inline-flex', alignItems: 'center', minWidth: 0 }}>
-            {team.slice(0, 4).map((p, i) => (
-              <span key={p.id} style={{ marginLeft: i ? -6 : 0, borderRadius: 999, boxShadow: '0 0 0 2px var(--color-background-primary, #fff)', display: 'inline-flex' }}><Avatar name={p.name} size={18} /></span>
-            ))}
-            <span style={{ marginLeft: 6, ...strong }}>{team.length}</span>
-          </span>
-        ) : <span style={{ color: 'var(--color-text-tertiary)' }}>None</span>}
+    <div style={{ ...card, padding: 0, overflow: 'clip' }}>
+      <div style={{ overflowX: 'auto' }}>
+        <table className="dt">
+          <thead>
+            <tr>
+              {head('Project', 'name')}
+              {showTeam && head('Team', null, 'hide-phone')}
+              {head('Health', 'health')}
+              {head('Progress', null)}
+              {head('Dates', null, 'hide-phone')}
+              {head('Scope', null, 'hide-laptop')}
+              {head('Builds', 'builds', 'num hide-phone')}
+              {head('Open bugs', 'bugs', 'num')}
+              {head('People', null, 'hide-laptop')}
+              <th style={{ width: 44 }}><span className="sr-only">Actions</span></th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((r) => <ProjectTableRow key={r.p.id} r={r} wbsLoading={wbsLoading} showTeam={showTeam} isSubmitting={isSubmitting} onOpen={onOpen} onSettings={onSettings} onDelete={onDelete} />)}
+          </tbody>
+        </table>
       </div>
     </div>
   );
 }
 
-/* Every card is the same height: one-line title and subtitle, the summary strip,
-   one line of labels (extra ones fold into "+N") and the buttons pinned at the
-   bottom. Nothing on the card expands: Edit and Manage open a modal. */
-export const PROJECT_CARD_HEIGHT = 450;
-const cardBtn = { padding: '8px 12px', minHeight: 0, fontSize: 12, flex: 1 };
+function ProjectTableRow({ r, wbsLoading, showTeam, isSubmitting, onOpen, onSettings, onDelete }) {
+  const { p, isCms, cmsCounts, health, wbs, lead, members } = r;
+  const s = r.summary || EMPTY_SUMMARY;
+  const loading = r.loading;
+  const open = onOpen ? () => onOpen(p.id) : null;
+  const qa = s.latest ? STATUSES[s.latest.status] : null;
+  const isWeb = p.type === 'web';
+  const partsText = isCms ? `CMS · ${cmsKindLabel(p.cmsKind)}` : hasCms(p) ? `${partsLabel(projectParts(p))} · ${cmsKindLabel(p.cmsKind)}` : projectTypeLabel(p.type);
+  const meta = [partsText, r.brand, p.ongoingSupport && 'Ongoing support', r.cmsTeamName && `CMS: ${r.cmsTeamName}`].filter(Boolean);
 
-function ProjectRow({
-  project,
-  isAdmin,
-  canManage = true,
-  canDelete = isAdmin,
-  canMoveTeam = isAdmin,
-  user,
-  teams,
-  teamName,
-  brands,
-  summary,
-  summaryLoading = false,
-  health, // the one health rule (undefined = loading, null = unavailable)
-  completion,
-  wbs = null,
-  wbsLoading = false,
-  cmsCounts,
-  allProjects = [],
-  onOpen = null,
-  onSettings = null, // the project's Settings page; without it Manage / Edit open popups
-  items,
-  profiles,
-  members,
-  isSubmitting,
-  onUpdate,
-  onDelete,
-  onAddItem,
-  onDeleteItem,
-  onAddMember,
-  onUpdateMember,
-  onRemoveMember,
-}) {
-  const [modal, setModal] = useState(null); // null | 'edit' | 'manage'
-  const s = summary || EMPTY_SUMMARY;
-  const projectBrand = brands.find((b) => b.id === project.brandId);
-  // an approved build isn't "on track" for the project while tracked work is open
-  const status = s.status?.label === 'On track' && completion?.open > 0
-    ? { label: 'Work ongoing', tone: 'info' }
-    : s.status || EMPTY_SUMMARY.status;
-  const isWeb = project.type === 'web';
-  const isCms = isCmsProject(project);          // CMS only
-  const sharedCms = !isCms && hasCms(project);  // an app with a CMS part too
-  // health from the one rule; the old build-based status only until it's available
-  const pill = health ? health : health === undefined ? null
-    : isCms ? (cmsCounts !== undefined ? cmsStatus(cmsCounts) : null) : summaryLoading ? null : status;
+  // progress: WBS story points + bugs, or a CMS project's tasks
+  const pct = wbs?.completion?.pct ?? (isCms && cmsCounts?.total ? Math.round((cmsCounts.done / cmsCounts.total) * 100) : null);
+  const stillOpen = wbs?.completion ? wbs.completion.open : isCms && cmsCounts ? cmsCounts.open : null;
 
-  // one line of labels; whatever doesn't fit is counted in "+N"
-  const tags = [
-    { label: teamName || 'No team', tone: teamName ? 'info' : 'neutral' },
-    sharedCms && { label: `CMS: ${teams.find((t) => t.id === project.cmsTeamId)?.name || 'no team'}`, tone: 'info' },
-    projectBrand && { label: projectBrand.name, tone: 'neutral' },
-    project.ongoingSupport && { label: 'Ongoing support', tone: 'info' },
-    { label: `${items.length} checklist item${items.length === 1 ? '' : 's'}`, tone: 'neutral' },
-  ].filter(Boolean);
-  // unit lead = the Team Lead(s) of the project's team; team = its members
-  const byId = Object.fromEntries((profiles || []).map((p) => [p.id, p]));
-  const lead = project.teamId ? (profiles || []).filter((p) => p.role === 'Team Lead' && p.teamId === project.teamId) : [];
-  const team = [...new Map(members.filter(api.membershipActive).map((m) => byId[m.userId]).filter(Boolean).map((p) => [p.id, p])).values()];
-  const MAX_TAGS = 3;
-  const shownTags = tags.slice(0, MAX_TAGS);
-  const moreTags = tags.slice(MAX_TAGS);
-
-  const stop = (fn) => (e) => { e.stopPropagation(); fn(); };
+  const start = fmtDay(p.startDate) || fmtDay(p.createdAt);
+  const startGuess = !p.startDate;
+  const target = fmtDay(p.targetCompletionDate) || fmtDay(latestMilestone(wbs));
+  const targetGuess = !p.targetCompletionDate;
+  const n = (v, word) => `${v} ${word}${v === 1 ? '' : 's'}`;
 
   return (
-    <>
-      <div
-        className={`mgr-card${onOpen ? ' clickable' : ''}`}
-        onClick={onOpen || undefined}
-        role={onOpen ? 'link' : undefined}
-        aria-label={onOpen ? `Open ${project.name}` : undefined}
-        style={{ ...card, padding: 16, height: PROJECT_CARD_HEIGHT, boxSizing: 'border-box', overflow: 'hidden', cursor: onOpen ? 'pointer' : 'default', display: 'flex', flexDirection: 'column', gap: 16 }}
-      >
-        <div style={{ display: 'flex', alignItems: 'flex-start', gap: 12, flexShrink: 0 }}>
-          <span style={{ width: 40, height: 40, borderRadius: 12, flexShrink: 0, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', color: 'var(--text)', background: 'var(--accent-soft)' }}>
-            {isCms ? <IconLayers size={18} /> : isWeb ? <IconGlobe size={18} /> : <IconSmartphone size={18} />}
+    <tr className={open ? 'clickable' : undefined} onClick={open || undefined}>
+      <td style={{ minWidth: 200, maxWidth: 320 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
+          <span aria-hidden="true" style={{ width: 28, height: 28, borderRadius: 8, flexShrink: 0, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', color: 'var(--text)', background: 'var(--accent-soft)' }}>
+            {isCms ? <IconLayers size={14} /> : isWeb ? <IconGlobe size={14} /> : <IconSmartphone size={14} />}
           </span>
-          <div style={{ flex: 1, minWidth: 0 }}>
-            <div title={project.name} style={{ fontSize: 14, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{project.name}</div>
-            <div style={{ fontSize: 12, color: 'var(--color-text-secondary)', marginTop: 2, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{isCms ? `CMS · ${cmsKindLabel(project.cmsKind)}` : sharedCms ? `${partsLabel(projectParts(project))} · ${cmsKindLabel(project.cmsKind)}` : projectTypeLabel(project.type)}</div>
+          <div style={{ minWidth: 0 }}>
+            {open ? (
+              <button type="button" className="task-link" onClick={(e) => { e.stopPropagation(); open(); }} style={{ background: 'none', border: 'none', padding: 0, font: 'inherit', fontSize: 13, fontWeight: 600, cursor: 'pointer', textAlign: 'left', color: 'var(--text)', maxWidth: '100%', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', display: 'block' }} title={`Open ${p.name}`}>{p.name}</button>
+            ) : <div style={{ fontWeight: 600 }}>{p.name}</div>}
+            <div style={sub} title={meta.join(' · ')}>{meta.join(' · ')}</div>
           </div>
-          <span title={pill?.reason ? `${pill.label}: ${pill.reason}\n\n${HEALTH_RULES_TEXT}` : undefined} style={{ flexShrink: 0, minWidth: 0, maxWidth: 140, overflow: 'hidden' }}>{pill && <Pill label={pill.label} tone={pill.tone} />}</span>
         </div>
-
-        <ProjectSummary project={project} s={s} wbs={wbs} wbsLoading={wbsLoading} completion={completion} loading={summaryLoading} isCms={isCms} cmsCounts={cmsCounts} lead={lead} team={team} />
-
-        <div style={{ display: 'flex', gap: 8, flexWrap: 'nowrap', overflow: 'hidden', height: 22, flexShrink: 0 }}>
-          {shownTags.map((tg) => <Pill key={tg.label} label={tg.label} tone={tg.tone} />)}
-          {moreTags.length > 0 && <span title={moreTags.map((tg) => tg.label).join(' · ')}><Pill label={`+${moreTags.length}`} tone="neutral" /></span>}
-        </div>
-
-        {(onOpen || canManage) && (
-          <div style={{ display: 'flex', gap: 8, borderTop: '1px solid var(--color-border-primary)', paddingTop: 12, marginTop: 'auto', flexShrink: 0 }}>
-            {/* the page's one primary button is "+ New project"; cards use secondary
-                buttons, and the rarer actions sit in the ⋯ menu */}
-            {onOpen && <button style={{ ...ghostButton, ...cardBtn, fontWeight: 600 }} onClick={stop(onOpen)} title={`Open ${project.name}`}>Open</button>}
-            {canManage && (
-              <>
-                <button style={{ ...ghostButton, ...cardBtn }} onClick={stop(() => (onSettings ? onSettings() : setModal('manage')))} title="Details, QA checklist, members and client link">{onSettings ? 'Settings' : 'Manage'}</button>
-                <ActionMenu
-                  label={`More actions for ${project.name}`}
-                  items={[
-                    { label: 'Edit details', onSelect: () => (onSettings ? onSettings() : setModal('edit')), disabled: isSubmitting },
-                    canDelete && { label: 'Delete project', onSelect: onDelete, danger: true, disabled: isSubmitting },
-                  ]}
-                />
-              </>
-            )}
+      </td>
+      {showTeam && (
+        <td className="hide-phone" style={{ maxWidth: 180 }}>
+          <div style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{r.teamName || <span style={muted}>No team</span>}</div>
+          <div style={sub} title={lead.length ? `Unit lead: ${lead.map((x) => x.name).join(', ')}` : 'No unit lead'}>Lead {lead.length ? lead.map((x) => x.name).join(', ') : '—'}</div>
+        </td>
+      )}
+      <td style={{ minWidth: 150, maxWidth: 260 }} title={health?.reason ? `${health.label}: ${health.reason}\n\n${HEALTH_RULES_TEXT}` : HEALTH_RULES_TEXT}>
+        {health === undefined ? <Skeleton width={80} height={18} /> : health ? (
+          <>
+            <Pill label={health.label} tone={health.tone} />
+            {health.reason && <div style={{ ...sub, whiteSpace: 'normal', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical' }}>{health.reason}</div>}
+          </>
+        ) : <span style={muted}>—</span>}
+      </td>
+      <td style={{ minWidth: 130 }}>
+        {pct == null ? (
+          <span style={muted}>{wbsLoading || (isCms && cmsCounts === undefined) ? '…' : isCms ? 'No tasks yet' : 'No WBS yet'}</span>
+        ) : (
+          <>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <b className="tnum" style={{ minWidth: 36, color: pct === 100 ? 'var(--success)' : 'var(--text)' }}>{pct}%</b>
+              <span role="progressbar" aria-label={`${p.name} progress`} aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} style={{ flex: 1, minWidth: 48, height: 6, borderRadius: 999, background: 'var(--color-background-secondary)', overflow: 'hidden' }}>
+                <span style={{ display: 'block', width: `${pct}%`, height: '100%', background: pct === 100 ? 'var(--success)' : 'var(--brand)' }} />
+              </span>
+            </div>
+            <div style={sub}>{stillOpen ? `${stillOpen} still open` : 'Nothing open'}</div>
+          </>
+        )}
+      </td>
+      <td className="hide-phone" style={{ whiteSpace: 'nowrap' }}>
+        <div className="tnum" title={startGuess ? 'No start date set: showing when the project was created' : 'Start date'}>{start || '—'}{start && startGuess ? '*' : ''}</div>
+        <div className="tnum" style={sub} title={target && targetGuess ? 'No target date set: showing the latest WBS completion milestone' : 'Target completion'}>→ {target || '—'}{target && targetGuess ? '*' : ''}</div>
+      </td>
+      <td className="hide-laptop" style={{ minWidth: 150 }}>
+        {isCms ? (
+          <>
+            <div className="tnum">{cmsCounts == null ? '…' : n(cmsCounts.open, 'open task')}</div>
+            <div style={sub}>{cmsCounts == null ? '' : `${cmsCounts.done} done · ${cmsCounts.total} in total`}</div>
+          </>
+        ) : wbsLoading ? <span style={muted}>…</span> : wbs?.hasWbs ? (
+          <>
+            <div className="tnum">{n(wbs.total, 'story point')}</div>
+            <div style={sub} title="Interfaces (platforms) and modules in the WBS, and the project's QA checklist">{n(wbs.byPlatform?.length || 0, 'interface')} · {n(wbs.byModule?.length || 0, 'module')} · {r.checklist} checklist</div>
+          </>
+        ) : <><span style={muted}>No WBS yet</span><div style={sub}>{n(r.checklist, 'checklist item')}</div></>}
+      </td>
+      <td className="num hide-phone" style={{ whiteSpace: 'nowrap' }}>
+        <div>{loading ? '…' : isCms ? <span style={muted}>—</span> : s.builds}</div>
+        {!isCms && (
+          <div style={{ ...sub, display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 6 }} title={qa ? `Latest build ${formatVersion(s.latest.version)}: ${qa.label}` : 'No builds yet'}>
+            {loading ? '' : qa ? <><span aria-hidden="true" style={{ width: 7, height: 7, borderRadius: 999, background: qa.color }} />{formatVersion(s.latest.version)} · {qa.label}</> : 'No builds yet'}
           </div>
         )}
-      </div>
-
-      {modal === 'edit' && canManage && (
-        <EditProjectModal project={project} isAdmin={isAdmin} allProjects={allProjects} canMoveTeam={canMoveTeam} teams={teams} brands={brands} isSubmitting={isSubmitting} onUpdate={onUpdate} onClose={() => setModal(null)} />
-      )}
-      {modal === 'manage' && canManage && (
-        <ManageProjectModal
-          project={project}
-          isAdmin={isAdmin}
-          user={user}
-          items={items}
-          profiles={profiles}
-          members={members}
-          isSubmitting={isSubmitting}
-          onAddItem={onAddItem}
-          onDeleteItem={onDeleteItem}
-          onAddMember={onAddMember}
-          onUpdateMember={onUpdateMember}
-          onRemoveMember={onRemoveMember}
-          onClose={() => setModal(null)}
+      </td>
+      <td className="num" title={`${s.openBugs} open · ${s.resolvedBugs} resolved`}>
+        {loading ? '…' : <b style={{ color: s.openBugs ? 'var(--danger)' : 'var(--color-text-tertiary)', fontWeight: s.openBugs ? 700 : 500 }}>{s.openBugs}</b>}
+        {!loading && <div style={sub}>{s.resolvedBugs} resolved</div>}
+      </td>
+      <td className="hide-laptop" title={members.length ? `Team: ${members.map((x) => x.name).join(', ')}` : 'No team members'}>
+        {members.length ? (
+          <span style={{ display: 'inline-flex', alignItems: 'center' }}>
+            {members.slice(0, 4).map((x, i) => (
+              <span key={x.id} style={{ marginLeft: i ? -6 : 0, borderRadius: 999, boxShadow: '0 0 0 2px var(--card)', display: 'inline-flex' }}><Avatar name={x.name} size={22} /></span>
+            ))}
+            <span className="tnum" style={{ marginLeft: 6, fontWeight: 600 }}>{members.length}</span>
+          </span>
+        ) : <span style={muted}>None</span>}
+      </td>
+      <td onClick={(e) => e.stopPropagation()} style={{ textAlign: 'right' }}>
+        <ActionMenu
+          label={`Actions for ${p.name}`}
+          size={28}
+          items={[
+            open && { label: 'Open project', onSelect: open },
+            r.canManage && onSettings && { label: 'Settings', onSelect: () => onSettings(p.id), hint: 'Details, QA checklist, members, client link' },
+            r.canDelete && { label: 'Delete project', onSelect: () => onDelete(p.id), danger: true, disabled: isSubmitting },
+          ]}
         />
-      )}
-    </>
+      </td>
+    </tr>
   );
 }
 

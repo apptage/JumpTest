@@ -10,29 +10,24 @@
 import { useState, useEffect, useMemo } from 'react';
 import { useQuery, useQueryClient, keepPreviousData } from '@tanstack/react-query';
 import * as api from '@/api.js';
-import { card, ghostButton, primaryButton, Avatar, StatusBadge, SeverityBadge, CountBadge, inputStyle, confirmAction, ModalShell } from '@/ui.jsx';
-import { SubTabs, DataTable, Pill, StatCard, TONES, SkeletonList, Skeleton } from '@shared/dashboard-kit.jsx';
-import { relativeTime, StatusAge, PageHeader, Pager } from '@shared/ui-kit.jsx';
+import { card, ghostButton, primaryButton, Avatar, StatusBadge, SeverityBadge, inputStyle, confirmAction } from '@/ui.jsx';
+import { SubTabs, DataTable, Pill, TONES, SkeletonList, Skeleton } from '@shared/dashboard-kit.jsx';
+import { PageToolbar, SummaryStrip, CountChips, Section } from '@shared/layout-kit.jsx';
+import { relativeTime, StatusAge, Pager } from '@shared/ui-kit.jsx';
 import { ProjectInfoTab } from '@features/project-info';
 import { computeProjectWbsHealth, computeCompositeHealth, milestoneLabel, liveBugs } from '@shared/wbsMetrics.js';
 import { useProjectHealth } from '@shared/useProjectHealth.js';
 import { HEALTH_RULES_TEXT } from '@shared/projectHealth.js';
 import { computeReleaseMetrics } from '@shared/releaseMetrics.js';
 import { filterBugs } from '@shared/filters.js';
-import { isActiveBug, isActiveStatus, isClosedStatus, formatVersion, isCmsProject, hasCms, cmsKindLabel, PROJECT_TYPES, projectTypeLabel, formatDuration, logDurationMs, SEVERITIES } from '@/constants.js';
+import { isActiveBug, isActiveStatus, isClosedStatus, formatVersion, isCmsProject, hasCms, cmsKindLabel, PROJECT_TYPES, projectTypeLabel, formatDuration, logDurationMs, SEVERITIES, SEVERITY_ORDER, BUG_STATUSES, BUG_STATUS_ORDER } from '@/constants.js';
 import { CmsOverview, CmsTasksTab, CmsJourneyTab, useCmsData } from '@features/cms';
-import { IconPackage, IconBug, IconTree, IconFolder, IconGlobe, IconSmartphone, IconLayers, IconSearch } from '@/icons.jsx';
+import { IconPackage, IconGlobe, IconSmartphone, IconLayers, IconSearch } from '@/icons.jsx';
 import { WbsPage } from '@features/wbs';
-import { Breadcrumb } from '@features/dashboard/home/drilldown.jsx';
 import { ReleaseHistory } from '@features/analytics/ReleaseHistory.jsx';
 import { ProjectMembersSection, ProjectsTab, PROJECTS_FILTERS, EditProjectModal, ManageProjectModal } from '@features/admin';
 import { managesProject, canMoveProjectTeam } from '@shared/permissions.js';
 import { ProjectTimerStrip, StartWorkButton, WorkPicker, workText, WORK_TYPE_LABEL, canTimeBug, canTimeBuild } from '@features/timer';
-
-function HealthDot({ tone = 'neutral', size = 10 }) {
-  const t = TONES[tone] || TONES.neutral;
-  return <span style={{ width: size, height: size, borderRadius: 999, background: t.fg, display: 'inline-block', flexShrink: 0 }} />;
-}
 
 const panelHead = { fontFamily: 'var(--font-display)', fontSize: 16, fontWeight: 700, letterSpacing: 'var(--tracking-tight)' };
 const panelSub = { fontSize: 12, color: 'var(--color-text-tertiary)', marginTop: 2 };
@@ -49,113 +44,150 @@ function ProjectTypeTag({ type }) {
   );
 }
 
-/* ---- Overview tab ---- */
-function OverviewTab({ project, rel, pbugs, wh, wbsLoading, relLoading = false, relFailed = false, wbsFailed = false, totals, openBugs, critical, active, passRate, health, healthLoading = relLoading, profilesById, onOpenRelease, onTab }) {
-  const ms = milestoneLabel(wh.milestoneRisk);
+/* ---- Overview tab: the plan first, then what ships from it ----
+   Strip: completion · open work · in QA · blocked · open bugs (critical) ·
+   builds · pass rate · time logged · milestones. Then the plan by platform
+   (with its milestone dates) and by module, and beside it the active build
+   and open bugs by severity. */
+const fmtDate = (d) => {
+  if (!d) return '—';
+  const dt = new Date(`${d}T00:00`);
+  return Number.isNaN(dt.getTime()) ? d : dt.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
+};
+function Bar({ pct, tone }) {
+  const full = pct === 100;
   return (
-    <div>
-      {/* health banner */}
-      <div style={{ ...card, padding: 16, marginBottom: 16, display: 'flex', alignItems: 'center', gap: 16, flexWrap: 'wrap' }}>
-        <HealthDot tone={health.tone} size={14} />
-        <div style={{ flex: 1, minWidth: 180 }}>
-          <div style={{ fontSize: 16, fontWeight: 700 }}>{healthLoading ? <Skeleton width={120} height={18} /> : relFailed && !health.reason ? 'Health unavailable' : health.label}</div>
-          <div title={HEALTH_RULES_TEXT} style={{ fontSize: 12, color: 'var(--color-text-tertiary)' }}>{health.reason || 'From open critical / major bugs, deadlines and recent activity'}</div>
+    <span style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 120 }}>
+      <b className="tnum" style={{ minWidth: 36, color: full ? 'var(--success)' : 'var(--text)' }}>{pct}%</b>
+      <span aria-hidden="true" style={{ flex: 1, height: 6, borderRadius: 999, background: 'var(--color-background-secondary)', overflow: 'hidden' }}>
+        <span style={{ display: 'block', height: '100%', width: `${pct}%`, background: tone || (full ? 'var(--success)' : 'var(--brand)') }} />
+      </span>
+    </span>
+  );
+}
+function OverviewTab({ project, rel, pbugs, wh, wbsLoading, relLoading = false, relFailed = false, wbsFailed = false, totals, openBugs, critical, active, passRate, hoursTotal = null, profilesById, onOpenRelease, onTab }) {
+  const ms = milestoneLabel(wh.milestoneRisk);
+  const relVal = (v) => (relLoading ? '…' : relFailed ? '—' : v);
+  const wbsVal = (v) => (wbsLoading ? '…' : wbsFailed ? '—' : v);
+  const bySeverity = SEVERITY_ORDER.map((k) => ({ k, n: openBugs.filter((b) => b.severity === k).length }));
+  const lead = (
+    <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+      <span className="tnum" style={{ fontFamily: 'var(--font-display)', fontSize: 28, fontWeight: 700 }}>{wbsVal(relVal(wh.hasWbs ? `${wh.pct}%` : '—'))}</span>
+      <div style={{ flex: 1, minWidth: 0 }}>
+        <div role="progressbar" aria-label="Project completion" aria-valuenow={wh.pct || 0} aria-valuemin={0} aria-valuemax={100} style={{ height: 8, borderRadius: 999, background: 'var(--color-background-secondary)', overflow: 'hidden' }}>
+          <div style={{ width: `${wh.hasWbs ? wh.pct : 0}%`, height: '100%', background: wh.pct === 100 ? 'var(--success)' : 'var(--brand)' }} />
         </div>
-        <Pill label={ms.label} tone={ms.tone} />
+        <div style={{ fontSize: 12, color: 'var(--color-text-secondary)', marginTop: 4 }}>
+          {wbsLoading || relLoading ? 'Counting…' : relFailed || wbsFailed ? 'Couldn’t load every number' : wh.hasWbs
+            ? <><b className="tnum" style={{ color: 'var(--text)' }}>{wh.completion.done}</b> of {wh.completion.total} done, story points and bugs together</>
+            : <>No WBS yet. <button className="task-link" style={{ background: 'none', border: 'none', padding: 0, font: 'inherit', cursor: 'pointer', color: 'var(--text)', textDecoration: 'underline' }} onClick={() => onTab('plan')}>Open the plan</button></>}
+        </div>
       </div>
+    </div>
+  );
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+      <SummaryStrip
+        lead={lead}
+        items={[
+          { label: 'still open', value: wbsVal(relVal(wh.hasWbs ? wh.completion.open : '—')), title: 'Story points and bugs not done yet', onClick: () => onTab('plan') },
+          { label: 'in QA', value: wbsVal(wh.inQa || 0), title: 'Story points waiting for QA', onClick: () => onTab('plan') },
+          { label: 'blocked', value: wbsVal(wh.blocked || 0), tone: wh.blocked ? 'warning' : undefined, title: 'Marked blocked in the WBS', onClick: () => onTab('plan') },
+          { label: `open bugs · ${relLoading || relFailed ? '—' : critical} critical`, value: relVal(totals.openBugs.toLocaleString()), tone: critical ? 'danger' : undefined, onClick: () => onTab('bugs') },
+          { label: 'builds', value: relVal(totals.builds.toLocaleString()), title: 'Builds submitted, all time', onClick: () => onTab('builds') },
+          { label: 'pass rate', value: relVal(passRate != null ? `${passRate}%` : '—'), title: 'Builds approved first time, of QA decisions' },
+          { label: 'time logged', value: hoursTotal == null ? '…' : formatDuration(hoursTotal), onClick: () => onTab('time') },
+          { label: 'milestones', value: wbsVal(ms.label), tone: ms.tone === 'danger' ? 'danger' : ms.tone === 'warning' ? 'warning' : ms.tone === 'success' ? 'success' : undefined, title: 'The worst milestone across the platforms' },
+        ]}
+      />
 
-      {/* KPI row */}
-      <div className="dash-kpis" style={{ marginBottom: 16 }}>
-        <StatCard label="Project completion" loading={wbsLoading || relLoading} value={wbsLoading || relLoading ? '…' : relFailed || wbsFailed ? '—' : wh.hasWbs ? `${wh.pct}%` : '—'} foot={relFailed || wbsFailed ? 'Couldn’t load' : wh.hasWbs ? `${wh.completion.done}/${wh.completion.total} incl. bugs` : 'NO WBS YET'} />
-        <StatCard label="Open bugs" loading={relLoading} tone={critical ? 'danger' : 'neutral'} value={relLoading ? '…' : relFailed ? '—' : totals.openBugs.toLocaleString()} foot={relFailed ? 'Couldn’t load' : `${critical} critical`} />
-        <StatCard label="Builds" loading={relLoading} value={relLoading ? '…' : relFailed ? '—' : totals.builds.toLocaleString()} foot="All time" />
-        <StatCard label="Pass rate" loading={relLoading} value={relLoading ? '…' : !relFailed && passRate != null ? `${passRate}%` : '—'} foot="Of QA decisions" />
-        <StatCard label="Blocked tasks" loading={wbsLoading} tone={wh.blocked ? 'warning' : 'neutral'} value={wbsLoading ? '…' : wbsFailed ? '—' : (wh.blocked || 0).toLocaleString()} foot="Marked blocked in the WBS" />
-      </div>
-
-      <div className="dash-mid">
-        {/* active build + WBS by platform */}
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-          <div style={{ ...card, padding: 16 }}>
-            <div style={panelHead}>Active build</div>
-            {relLoading ? (
-              <div style={{ marginTop: 12 }}><SkeletonList rows={2} height={40} /></div>
-            ) : active ? (
-              <div style={{ marginTop: 12, display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
-                <span style={{ fontSize: 16, fontWeight: 700 }}>{formatVersion(active.version)}</span>
-                <StatusBadge status={active.status} />
-                <StatusAge release={active} />
-                <span style={{ fontSize: 12, color: 'var(--color-text-secondary)' }}>{active.platform}</span>
-                <span style={{ fontSize: 12, color: 'var(--color-text-tertiary)' }}>
-                  QA: {active.assignedQa ? profilesById[active.assignedQa]?.name || '—' : 'Unassigned'}
-                </span>
-                <span style={{ flex: 1 }} />
-                <button style={ghostButton} onClick={() => onOpenRelease(active.id)}>Open</button>
-              </div>
+      <div className="lk-detail-grid">
+        <div className="lk-detail-main">
+          <Section title="Plan by platform" count={wh.hasWbs ? wh.byPlatform.length : null} flush actions={<button style={{ ...ghostButton, padding: '4px 12px', minHeight: 0, fontSize: 12 }} onClick={() => onTab('plan')}>Open plan</button>}>
+            {wbsLoading ? <div style={{ padding: 16 }}><SkeletonList rows={3} height={36} label="Loading the WBS" /></div> : !wh.hasWbs ? (
+              <div style={{ padding: 16, fontSize: 13, color: 'var(--color-text-tertiary)' }}>No WBS for this project yet.</div>
             ) : (
-              <div style={{ marginTop: 12, fontSize: 13, color: 'var(--color-text-tertiary)' }}>No active build — everything is closed or approved.</div>
+              <DataTable
+                bare
+                rows={wh.byPlatform}
+                rowKey={(pl) => pl.platform}
+                onRowClick={() => onTab('plan')}
+                columns={[
+                  { label: 'Platform', render: (pl) => <span style={{ fontWeight: 600 }}>{pl.platform}</span>, sort: (pl) => pl.platform },
+                  { label: 'Progress', render: (pl) => <Bar pct={pl.pct} />, sort: (pl) => pl.pct },
+                  { label: 'Done', align: 'right', render: (pl) => `${pl.completed} / ${pl.total}`, sort: (pl) => pl.total - pl.completed },
+                  { label: 'Completion', render: (pl) => <span className="tnum">{fmtDate(pl.target?.completionDate)}</span>, sort: (pl) => pl.target?.completionDate || null, hide: 'phone' },
+                  { label: 'Deployment', render: (pl) => <span className="tnum">{fmtDate(pl.target?.deploymentDate)}</span>, sort: (pl) => pl.target?.deploymentDate || null, hide: 'laptop' },
+                  { label: 'Milestone', render: (pl) => { const r = milestoneLabel(pl.risk); return pl.risk && pl.risk !== 'none' ? <Pill label={r.label} tone={r.tone} /> : <span style={{ color: 'var(--color-text-tertiary)' }}>No date</span>; } },
+                ]}
+              />
             )}
-          </div>
+          </Section>
 
-          <div style={{ ...card, padding: 16 }}>
-            <div style={panelHead}>WBS by platform</div>
-            <div style={panelSub}>Completion vs milestone target</div>
-            {wbsLoading ? (
-              <div style={{ marginTop: 16 }}><SkeletonList rows={3} height={40} label="Loading the WBS" /></div>
-            ) : !wh.hasWbs ? (
-              <div style={{ marginTop: 16, fontSize: 13, color: 'var(--color-text-tertiary)' }}>
-                No WBS for this project yet. <button style={{ ...ghostButton, padding: '4px 12px', marginLeft: 8 }} onClick={() => onTab('plan')}>Open Plan</button>
-              </div>
+          <Section title="Plan by module" count={wh.hasWbs ? wh.byModule.length : null} flush>
+            {wbsLoading ? <div style={{ padding: 16 }}><SkeletonList rows={3} height={36} /></div> : !wh.hasWbs || wh.byModule.length === 0 ? (
+              <div style={{ padding: 16, fontSize: 13, color: 'var(--color-text-tertiary)' }}>No modules yet.</div>
             ) : (
-              <div style={{ marginTop: 16, display: 'flex', flexDirection: 'column', gap: 16 }}>
-                {wh.byPlatform.map((pl) => {
-                  const risk = milestoneLabel(pl.risk);
-                  return (
-                    <div key={pl.platform}>
-                      <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', marginBottom: 8 }}>
-                        <span style={{ fontSize: 13, fontWeight: 500 }}>{pl.platform}</span>
-                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
-                          {pl.risk && pl.risk !== 'none' && <Pill label={risk.label} tone={risk.tone} />}
-                          <span className="tnum" style={{ fontSize: 13, color: 'var(--color-text-secondary)' }}>{pl.pct}%</span>
-                        </span>
-                      </div>
-                      <div style={{ height: 6, borderRadius: 999, background: 'var(--color-background-secondary)', overflow: 'hidden' }}>
-                        <div style={{ height: '100%', width: `${Math.max(2, pl.pct)}%`, borderRadius: 999, background: 'var(--brand)' }} />
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
+              <DataTable
+                bare
+                rows={wh.byModule}
+                rowKey={(m) => m.module}
+                pageSize={15}
+                searchText={wh.byModule.length > 8 ? (m) => m.module : null}
+                searchPlaceholder="Search modules…"
+                defaultSort={{ label: 'Progress', dir: 1 }}
+                columns={[
+                  { label: 'Module', render: (m) => <span style={{ fontWeight: 500 }}>{m.module}</span>, sort: (m) => m.module },
+                  { label: 'Progress', render: (m) => <Bar pct={m.pct} tone={m.blocked ? 'var(--danger)' : undefined} />, sort: (m) => m.pct },
+                  { label: 'Done', align: 'right', render: (m) => `${m.completed} / ${m.total}`, sort: (m) => m.total - m.completed },
+                  { label: 'Blocked', align: 'right', render: (m) => (m.blocked ? <b style={{ color: 'var(--danger)' }}>{m.blocked}</b> : <span style={{ color: 'var(--color-text-tertiary)' }}>0</span>), sort: (m) => m.blocked },
+                ]}
+              />
             )}
-          </div>
+          </Section>
         </div>
 
-        {/* WBS by module */}
-        <div style={{ ...card, padding: 16 }}>
-          <div style={panelHead}>WBS by module</div>
-          <div style={panelSub}>Progress per feature area</div>
-          {wbsLoading ? (
-            <div style={{ marginTop: 16 }}><SkeletonList rows={2} height={40} /></div>
-          ) : !wh.hasWbs || wh.byModule.length === 0 ? (
-            <div style={{ marginTop: 16, fontSize: 13, color: 'var(--color-text-tertiary)' }}>No modules yet.</div>
-          ) : (
-            <div style={{ marginTop: 16, display: 'flex', flexDirection: 'column', gap: 12, maxHeight: 360, overflowY: 'auto' }}>
-              {wh.byModule.map((mod) => (
-                <div key={mod.module}>
-                  <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', marginBottom: 4 }}>
-                    <span style={{ fontSize: 13, fontWeight: 500, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{mod.module}</span>
-                    <span className="tnum" style={{ fontSize: 12, color: 'var(--color-text-secondary)' }}>
-                      {mod.completed}/{mod.total}{mod.blocked ? ` · ${mod.blocked} blocked` : ''}
-                    </span>
-                  </div>
-                  <div style={{ height: 5, borderRadius: 999, background: 'var(--color-background-secondary)', overflow: 'hidden' }}>
-                    <div style={{ height: '100%', width: `${Math.max(3, mod.pct)}%`, borderRadius: 999, background: mod.blocked ? 'var(--danger)' : 'var(--brand)' }} />
-                  </div>
+        <aside className="lk-detail-side">
+          <Section title="Active build" actions={active && <button style={{ ...ghostButton, padding: '4px 12px', minHeight: 0, fontSize: 12 }} onClick={() => onOpenRelease(active.id)}>Open</button>}>
+            {relLoading ? <SkeletonList rows={2} height={32} /> : active ? (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                  <span style={{ fontFamily: 'var(--font-display)', fontSize: 16, fontWeight: 700 }}>{formatVersion(active.version)}</span>
+                  <StatusBadge status={active.status} />
+                  <StatusAge release={active} />
                 </div>
-              ))}
-            </div>
-          )}
-        </div>
+                <div style={{ fontSize: 12, color: 'var(--color-text-secondary)' }}>
+                  {[active.platform, active.component, active.environment].filter(Boolean).join(' · ')}
+                </div>
+                <div style={{ fontSize: 12, color: 'var(--color-text-secondary)' }}>
+                  QA <b style={{ color: 'var(--text)', fontWeight: 600 }}>{active.assignedQa ? profilesById[active.assignedQa]?.name || '—' : 'Unassigned'}</b>
+                  {active.submittedBy ? <> · submitted by <b style={{ color: 'var(--text)', fontWeight: 600 }}>{active.submittedBy}</b></> : null}
+                </div>
+              </div>
+            ) : (
+              <div style={{ fontSize: 13, color: 'var(--color-text-tertiary)' }}>No build in progress. Everything is closed or approved.</div>
+            )}
+          </Section>
+
+          <Section title="Open bugs" count={relLoading || relFailed ? null : openBugs.length} actions={<button style={{ ...ghostButton, padding: '4px 12px', minHeight: 0, fontSize: 12 }} onClick={() => onTab('bugs')}>All bugs</button>}>
+            {relLoading ? <SkeletonList rows={3} height={24} /> : relFailed ? <span style={{ fontSize: 13, color: 'var(--color-text-tertiary)' }}>Couldn’t load</span> : (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                {bySeverity.map(({ k, n }) => (
+                  <div key={k} style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                    <SeverityBadge severity={k} />
+                    <span style={{ flex: 1 }} />
+                    <b className="tnum" style={{ color: n && k === 'critical' ? 'var(--danger)' : n ? 'var(--text)' : 'var(--color-text-tertiary)' }}>{n}</b>
+                  </div>
+                ))}
+                {openBugs.length > 0 && (
+                  <div style={{ fontSize: 12, color: 'var(--color-text-secondary)', borderTop: '1px solid var(--color-border-tertiary)', paddingTop: 8 }}>
+                    Oldest open: <b style={{ color: 'var(--text)', fontWeight: 600 }}>{relativeTime(Math.min(...openBugs.map((b) => new Date(b.createdAt).getTime())))}</b>
+                  </div>
+                )}
+              </div>
+            )}
+          </Section>
+        </aside>
       </div>
     </div>
   );
@@ -172,31 +204,36 @@ function TeamTab({ project, members, profiles, profilesById, wbsItems, rel, pbug
     const logged = Number(hoursByUser[mem.userId] || 0);
     return { mem, prof, assigned, activeBuilds, openBugs, logged };
   });
+  const taskWord = isCmsProject(project) ? 'CMS tasks' : 'WBS tasks';
   return (
-    <div>
-      <div style={{ ...card, padding: 16, marginBottom: 16 }}>
-        <div style={panelHead}>Workload on this project</div>
-        <div style={panelSub}>{isCmsProject(project) ? 'CMS tasks' : 'WBS tasks'} assigned · active builds · open bugs raised</div>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+      <Section title="Workload on this project" count={memberRows.length} flush>
         {memberRows.length === 0 ? (
-          <div style={{ marginTop: 16, fontSize: 13, color: 'var(--color-text-tertiary)' }}>No members yet.</div>
+          <div style={{ padding: 16, fontSize: 13, color: 'var(--color-text-tertiary)' }}>No members yet. Add people below.</div>
         ) : (
-          <div style={{ marginTop: 16, display: 'flex', flexDirection: 'column', gap: 4 }}>
-            {memberRows.map(({ mem, prof, assigned, activeBuilds, openBugs, logged }) => (
-              <div key={mem.id} className="mgr-row" style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '8px 8px', borderRadius: 8 }}>
-                <Avatar name={prof?.name || '—'} size={28} />
-                <div style={{ flex: 1, minWidth: 0 }}>
-                  <div style={{ fontSize: 13, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{prof?.name || 'Unknown'}</div>
-                  <div style={{ fontSize: 12, color: 'var(--color-text-tertiary)' }}>{prof?.role || mem.projectRole}{mem.accessType === 'support' ? ' · support' : ''}</div>
-                </div>
-                <span style={{ fontSize: 12, color: 'var(--color-text-secondary)' }} title={isCmsProject(project) ? 'CMS tasks assigned' : 'WBS tasks assigned'}><IconTree size={13} /> {assigned}</span>
-                <span style={{ fontSize: 12, color: 'var(--color-text-secondary)' }} title="Active builds"><IconPackage size={13} /> {activeBuilds}</span>
-                <span style={{ fontSize: 12, color: openBugs ? 'var(--danger)' : 'var(--color-text-secondary)' }} title="Open bugs raised"><IconBug size={13} /> {openBugs}</span>
-                <span style={{ fontSize: 12, color: 'var(--color-text-secondary)', minWidth: 40, textAlign: 'right' }} title="Time logged">{logged ? formatDuration(logged) : '—'}</span>
-              </div>
-            ))}
-          </div>
+          <DataTable
+            bare
+            rows={memberRows}
+            rowKey={(r) => r.mem.id}
+            defaultSort={{ label: 'Time logged', dir: -1 }}
+            columns={[
+              { label: 'Person', sort: (r) => r.prof?.name || '', render: (r) => (
+                <span style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
+                  <Avatar name={r.prof?.name || '—'} size={26} />
+                  <span style={{ minWidth: 0 }}>
+                    <span style={{ display: 'block', fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{r.prof?.name || 'Unknown'}</span>
+                    <span style={{ display: 'block', fontSize: 12, color: 'var(--color-text-secondary)' }}>{r.prof?.role || r.mem.projectRole}{r.mem.accessType === 'support' ? ' · support' : ''}</span>
+                  </span>
+                </span>
+              ) },
+              { label: `${taskWord} assigned`, align: 'right', sort: (r) => r.assigned, render: (r) => r.assigned },
+              { label: 'Active builds', align: 'right', sort: (r) => r.activeBuilds, render: (r) => r.activeBuilds, hide: 'phone' },
+              { label: 'Open bugs raised', align: 'right', sort: (r) => r.openBugs, render: (r) => (r.openBugs ? <b style={{ color: 'var(--danger)' }}>{r.openBugs}</b> : 0), hide: 'phone' },
+              { label: 'Time logged', align: 'right', sort: (r) => r.logged, render: (r) => (r.logged ? formatDuration(r.logged) : <span style={{ color: 'var(--color-text-tertiary)' }}>—</span>) },
+            ]}
+          />
         )}
-      </div>
+      </Section>
       <ProjectMembersSection
         project={project}
         profiles={profiles}
@@ -212,33 +249,57 @@ function TeamTab({ project, members, profiles, profilesById, wbsItems, rel, pbug
   );
 }
 
-/* ---- Bugs tab: project-scoped live bug list ---- */
+/* ---- Bugs tab: the project's bugs, status chips that count and filter ---- */
 const BUG_TONE = { open: 'danger', in_progress: 'warning', disputed: 'warning', fixed: 'info', pending_tl: 'info', verified: 'success' };
-function BugsTab({ projectId, user, bugs, releaseById, projectsById, onOpenRelease }) {
+function BugsTab({ projectId, user, bugs, releaseById, projectsById, onOpenRelease, onOpenBug = null }) {
+  const [statusF, setStatusF] = useState('active');
   const rows = filterBugs(bugs, { project: projectId }, { releaseById, projectById: projectsById });
+  const count = (k) => rows.filter((b) => b.status === k).length;
+  const shown = statusF === 'all' ? rows : statusF === 'active' ? rows.filter(isActiveBug) : rows.filter((b) => b.status === statusF);
+  const sevRank = (b) => { const i = SEVERITY_ORDER.indexOf(b.severity); return i < 0 ? 9 : i; };
   const columns = [
-    { label: 'Bug', render: (b) => <span style={{ fontWeight: 500 }}>{b.title}</span> },
-    { label: 'Severity', render: (b) => <SeverityBadge severity={b.severity} /> },
-    { label: 'Status', render: (b) => <Pill label={(b.status || '').replace(/_/g, ' ')} tone={BUG_TONE[b.status] || 'neutral'} /> },
-    { label: 'Build', render: (b) => (releaseById[b.releaseId] ? `v${formatVersion(releaseById[b.releaseId].version)}` : '—') },
-    { label: 'Reported', render: (b) => b.createdBy || '—', thStyle: { whiteSpace: 'nowrap' } },
-    { label: 'Age', render: (b) => <span style={{ color: 'var(--color-text-tertiary)' }}>{relativeTime(new Date(b.createdAt).getTime())}</span> },
+    { label: 'Bug', sort: (b) => b.title || '', render: (b) => <span style={{ fontWeight: 500 }}>{b.title}</span> },
+    { label: 'Severity', sort: sevRank, render: (b) => <SeverityBadge severity={b.severity} /> },
+    { label: 'Status', sort: (b) => BUG_STATUS_ORDER.indexOf(b.status), render: (b) => <Pill label={BUG_STATUSES[b.status]?.label || (b.status || '').replace(/_/g, ' ')} tone={BUG_TONE[b.status] || 'neutral'} /> },
+    { label: 'Build', hide: 'phone', render: (b) => (releaseById[b.releaseId] ? (
+      <button type="button" className="task-link" style={{ background: 'none', border: 'none', padding: 0, font: 'inherit', cursor: 'pointer', color: 'inherit' }} title="Open the build" onClick={(e) => { e.stopPropagation(); onOpenRelease(b.releaseId); }}>
+        v{formatVersion(releaseById[b.releaseId].version)}
+      </button>
+    ) : '—') },
+    { label: 'Reported by', hide: 'laptop', sort: (b) => b.createdBy || '', render: (b) => b.createdBy || '—', thStyle: { whiteSpace: 'nowrap' } },
+    { label: 'Age', sort: (b) => -new Date(b.createdAt).getTime(), render: (b) => <span style={{ color: 'var(--color-text-secondary)', whiteSpace: 'nowrap' }}>{relativeTime(new Date(b.createdAt).getTime())}</span> },
     // working on the fix: ▶ starts (or switches) the timer on this bug
-    { label: 'Time', render: (b) => (isActiveBug(b) && canTimeBug(user, releaseById[b.releaseId], projectsById[projectId]) ? <StartWorkButton projectId={projectId} work={{ type: 'bug', itemId: b.id, title: b.title }} label="Start fix" /> : null) },
+    { label: 'Time', render: (b) => (isActiveBug(b) && canTimeBug(user, releaseById[b.releaseId], projectsById[projectId]) ? <span onClick={(e) => e.stopPropagation()}><StartWorkButton projectId={projectId} work={{ type: 'bug', itemId: b.id, title: b.title }} label="Start fix" /></span> : null) },
   ];
   return (
-    <DataTable
-      columns={columns}
-      rows={rows}
-      rowKey={(b) => b.id}
-      searchText={(b) => `${b.title} ${b.createdBy || ''}`}
-      searchPlaceholder="Search bugs…"
-      onRowClick={(b) => b.releaseId && onOpenRelease(b.releaseId)}
-    />
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+      <CountChips
+        label="Filter bugs by status"
+        value={statusF}
+        onChange={setStatusF}
+        options={[
+          { key: 'active', label: 'Open', count: rows.filter(isActiveBug).length },
+          ...BUG_STATUS_ORDER.map((k) => ({ key: k, label: BUG_STATUSES[k]?.label || k, count: count(k) })),
+          { key: 'all', label: 'All', count: rows.length },
+        ]}
+      />
+      <DataTable
+        columns={columns}
+        rows={shown}
+        rowKey={(b) => b.id}
+        defaultSort={{ label: 'Severity', dir: 1 }}
+        searchText={(b) => `${b.title} ${b.createdBy || ''}`}
+        searchPlaceholder="Search bugs…"
+        empty={statusF === 'active' ? 'No open bugs on this project.' : 'No bugs here.'}
+        onRowClick={(b) => (onOpenBug ? onOpenBug(b.id) : b.releaseId && onOpenRelease(b.releaseId))}
+      />
+    </div>
   );
 }
 
-/* one time entry: a compact line (time · what · who · when); click it for the details */
+/* one time entry: a compact line (time · what · who · when); click it to open
+   its details right under it */
+const TIME_COLS = '84px minmax(0,1fr) minmax(0,160px) auto 12px';
 const fmtClockMs = (ms) => {
   const t = Math.max(0, Math.floor(ms / 1000));
   return `${Math.floor(t / 3600)}:${String(Math.floor((t % 3600) / 60)).padStart(2, '0')}:${String(t % 60).padStart(2, '0')}`;
@@ -255,10 +316,10 @@ function TimeEntry({ log: l, open, onToggle, title, person, wbsItems, bugs, canR
       <button
         type="button"
         onClick={onToggle}
-        aria-haspopup="dialog"
-        className="mgr-row"
-        title="See details"
-        style={{ all: 'unset', boxSizing: 'border-box', width: '100%', cursor: 'pointer', display: 'grid', gridTemplateColumns: '76px minmax(0,1fr) auto 12px', alignItems: 'center', gap: 12, padding: '8px 6px', borderRadius: 6 }}
+        aria-expanded={open}
+        className="mgr-row time-row"
+        title={open ? 'Hide details' : 'See details'}
+        style={{ all: 'unset', boxSizing: 'border-box', width: '100%', cursor: 'pointer', display: 'grid', gridTemplateColumns: TIME_COLS, alignItems: 'center', gap: 12, padding: '8px 6px', borderRadius: 6 }}
       >
         {running ? (
           <span className="tnum" style={{ fontSize: 13, fontWeight: 700, color: l.status === 'running' ? 'var(--success)' : 'var(--warning)' }} title={l.status === 'running' ? 'Timer running' : 'Timer paused'}>
@@ -267,14 +328,12 @@ function TimeEntry({ log: l, open, onToggle, title, person, wbsItems, bugs, canR
         ) : (
           <span className="tnum" style={{ fontSize: 14, fontWeight: 700 }}>{formatDuration(null, { ms })}</span>
         )}
-        <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: 13 }}>
-          <span style={{ fontWeight: 600 }}>{title}</span>
-          <span style={{ color: 'var(--color-text-tertiary)' }}> · {person}</span>
-        </span>
+        <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: 13, fontWeight: 600 }}>{title}</span>
+        <span className="time-who" style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: 13, color: 'var(--color-text-secondary)' }}>{person}</span>
         <span className="tnum" style={{ fontSize: 12, color: 'var(--color-text-tertiary)', whiteSpace: 'nowrap' }}>
           {running ? (l.status === 'running' ? 'Running now' : 'Paused') : <>{dayLabel(l.logDate)}{fromTimer && l.endedAt ? ` · ${hhmm(l.startedAt)}–${hhmm(l.endedAt)}` : ''}</>}
         </span>
-        <span aria-hidden="true" style={{ fontSize: 16, lineHeight: 1, color: 'var(--color-text-tertiary)' }}>›</span>
+        <span aria-hidden="true" style={{ fontSize: 12, lineHeight: 1, color: 'var(--color-text-tertiary)' }}>{open ? '▾' : '▸'}</span>
       </button>
       {open && (
         <TimeEntryDetails log={l} ms={ms} running={running} title={title} person={person} wbsItems={wbsItems} bugs={bugs} canRemove={canRemove} onRemove={onRemove} onClose={onToggle} />
@@ -293,26 +352,23 @@ function TimeEntryDetails({ log: l, ms, running, title, person, wbsItems, bugs =
     ? l.itemIds.map((id) => wbsItems.find((i) => i.id === id)).filter(Boolean).map((t) => ({ id: t.id, title: t.title, sub: t.module }))
     : [];
   const fact = (label, value) => (
-    <div style={{ padding: '10px 12px', borderRadius: 10, background: 'var(--color-background-secondary)', minWidth: 0 }}>
+    <div style={{ padding: '8px 12px', borderRadius: 8, background: 'var(--card)', minWidth: 0 }}>
       <div style={{ fontSize: 11, fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.04em', color: 'var(--color-text-tertiary)' }}>{label}</div>
       <div className="tnum" style={{ fontSize: 13, fontWeight: 600, marginTop: 2, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{value}</div>
     </div>
   );
   const section = { fontSize: 12, fontWeight: 600, color: 'var(--color-text-secondary)', marginBottom: 6 };
   return (
-    <ModalShell
-      variant="drawer"
-      maxWidth={440}
-      onClose={onClose}
-      title={title}
-      subtitle={`${WORK_TYPE_LABEL[l.workType] || 'Work'} · ${person}`}
-      footer={!running && canRemove ? (
-        <button onClick={onRemove} style={{ ...ghostButton, color: 'var(--danger)' }}>Remove entry</button>
-      ) : null}
-    >
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
+    <div style={{ margin: '0 6px 8px', padding: 16, borderRadius: 10, background: 'var(--color-background-secondary)' }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginBottom: 12 }}>
+        <span style={{ fontSize: 12, color: 'var(--color-text-secondary)' }}>{WORK_TYPE_LABEL[l.workType] || 'Work'} · {person}</span>
+        <span style={{ flex: 1 }} />
+        {!running && canRemove && <button onClick={onRemove} style={{ ...ghostButton, padding: '4px 12px', minHeight: 0, fontSize: 12, color: 'var(--danger)' }}>Remove entry</button>}
+        <button onClick={onClose} style={{ ...ghostButton, padding: '4px 12px', minHeight: 0, fontSize: 12 }}>Close</button>
+      </div>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
         <div>
-          <div className="tnum" style={{ fontFamily: 'var(--font-display)', fontSize: 32, fontWeight: 700, lineHeight: 1.1 }}>
+          <div className="tnum" style={{ fontFamily: 'var(--font-display)', fontSize: 28, fontWeight: 700, lineHeight: 1.1 }}>
             {running ? fmtClockMs(ms) : formatDuration(null, { ms })}
           </div>
           <div style={{ fontSize: 12, color: 'var(--color-text-tertiary)', marginTop: 4 }}>
@@ -321,7 +377,7 @@ function TimeEntryDetails({ log: l, ms, running, title, person, wbsItems, bugs =
           </div>
         </div>
 
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0,1fr))', gap: 8 }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 8 }}>
           {fact('Date', dayLabel(l.logDate))}
           {fact('From – to', fromTimer ? `${hhmm(l.startedAt)} – ${l.endedAt ? hhmm(l.endedAt) : 'now'}` : '—')}
           {fact('Logged with', l.source === 'timer' ? 'Timer' : 'Added by hand')}
@@ -353,7 +409,7 @@ function TimeEntryDetails({ log: l, ms, running, title, person, wbsItems, bugs =
           <div style={{ fontSize: 13, whiteSpace: 'pre-wrap', color: l.note ? 'inherit' : 'var(--color-text-tertiary)' }}>{l.note || 'No note added.'}</div>
         </div>
       </div>
-    </ModalShell>
+    </div>
   );
 }
 
@@ -448,6 +504,9 @@ function TimeTab({ project, projectId, user, wbsItems, bugs = [], logs, totals, 
             <div style={{ marginTop: 12, fontSize: 13, color: 'var(--color-text-tertiary)' }}>No time logged yet. Start the timer or log your first entry above.</div>
           ) : (
             <div style={{ marginTop: 8, display: 'flex', flexDirection: 'column' }}>
+              <div aria-hidden="true" className="time-row" style={{ display: 'grid', gridTemplateColumns: TIME_COLS, gap: 12, padding: '6px 6px', fontSize: 12, fontWeight: 600, color: 'var(--color-text-secondary)' }}>
+                <span>Time</span><span>Work</span><span className="time-who">Who</span><span>When</span><span />
+              </div>
               {logs.map((l) => (
                 <TimeEntry
                   key={l.id}
@@ -502,7 +561,7 @@ export function ProjectHub({
   isAdmin = false, myTeamId = null, teamsById = {}, checklistItems = [], brands = [], createSignal = 0,
   onCreateProject, onUpdateProject, onDeleteProject, onAddChecklistItem, onDeleteChecklistItem,
   // the drill-down above a project: Company › Team › Project (when given)
-  onOpenCompany = null, onOpenTeam = null,
+  onOpenCompany = null, onOpenTeam = null, onOpenBug = null,
 }) {
   // kept here so the search, filters and page survive opening a project and coming back
   const [pickerFilters, setPickerFilters] = useState(PROJECTS_FILTERS);
@@ -567,7 +626,7 @@ export function ProjectHub({
   const TIME_PAGE = 20;
   const [timePage, setTimePage] = useState(0);
   useEffect(() => { setTimePage(0); }, [selId]);
-  const wantsTime = !!selId && (tab === 'time' || tab === 'team');
+  const wantsTime = !!selId && (tab === 'time' || tab === 'team' || tab === 'overview' || !tab);
   const timeTotalsQ = useQuery({ queryKey: ['timeTotals', selId], queryFn: () => api.fetchProjectTimeTotals(selId), enabled: wantsTime });
   const timeLegacy = timeTotalsQ.data === null;
   const timePageQ = useQuery({
@@ -607,11 +666,6 @@ export function ProjectHub({
   if (!project) {
     return (
       <div className="anim-in">
-        <PageHeader
-          title="Projects"
-          icon={<IconFolder size={18} />}
-          subtitle={canManage ? 'Open a project to plan work and track builds, or create and manage projects, QA checklists and members.' : 'Open a project to plan work, track builds, and see its health in one place.'}
-        />
         <ProjectsTab
           isAdmin={isAdmin}
           canManage={canManage}
@@ -705,16 +759,16 @@ export function ProjectHub({
     ['info', 'Project info'],
   ] : [
     ['overview', 'Overview'],
-    ['info', 'Project info'],
     ['plan', 'Plan (WBS)'],
     ...(withCms ? [
       ['tasks', `CMS tasks${openCmsTasks ? ` (${openCmsTasks})` : ''}`],
       ['journey', 'CMS journey'],
     ] : []),
-    ['builds', 'Builds'],
-    ['time', 'Time'],
     ['team', `Team${members.length ? ` (${members.length})` : ''}`],
+    ['time', 'Time'],
+    ['builds', 'Builds'],
     ['bugs', `Bugs${!relFailed && totals.openBugs ? ` (${totals.openBugs})` : ''}`],
+    ['info', 'Project info'],
   ];
   // details, parts, checklist, members, client link and merge: one page for the project's managers
   if (managesThis) tabs.push(['settings', 'Settings']);
@@ -723,34 +777,39 @@ export function ProjectHub({
 
   return (
     <div className="anim-in">
-      {/* breadcrumb + header */}
       {(() => {
         const team = teams.find((t) => t.id === project.teamId) || teams.find((t) => t.id === project.cmsTeamId);
-        if (!onOpenCompany && !onOpenTeam) {
-          return <button style={{ ...ghostButton, padding: '4px 12px', marginBottom: 16 }} onClick={() => setSel(null)}>← All projects</button>;
-        }
-        const crumbs = [
+        const crumbs = onOpenCompany || onOpenTeam ? [
           onOpenCompany && { label: 'Company', onClick: onOpenCompany },
           team && { label: team.name, onClick: onOpenTeam ? () => onOpenTeam(team.id) : null },
           !team && onOpenCompany && { label: 'No team', onClick: onOpenTeam ? () => onOpenTeam('none') : null },
           { label: project.name },
-        ].filter(Boolean);
-        return <div style={{ marginBottom: 16 }}><Breadcrumb items={crumbs} /></div>;
+        ] : [{ label: 'Projects', onClick: () => setSel(null) }, { label: project.name }];
+        // the main button follows the tab: on Builds, submitting one is the next step
+        const submit = !isCms && onSubmit && (
+          <button style={activeTab === 'builds' ? primaryButton(false) : ghostButton} onClick={onSubmit}>Submit a build</button>
+        );
+        return (
+          <>
+            <PageToolbar breadcrumb={crumbs.filter(Boolean)} actions={submit} />
+            <header style={{ display: 'flex', alignItems: 'center', gap: '8px 12px', flexWrap: 'wrap', marginBottom: 8 }}>
+              <h1 style={{ margin: 0, fontFamily: 'var(--font-display)', fontSize: 20, fontWeight: 700, lineHeight: 1.3 }}>{project.name}</h1>
+              {isCms ? <Pill label={`CMS · ${cmsKindLabel(project.cmsKind)}`} tone="info" /> : <>
+                {project.type && <ProjectTypeTag type={project.type} />}
+                {withCms && <Pill label={`CMS · ${cmsKindLabel(project.cmsKind)}`} tone="info" />}
+              </>}
+              {project.ongoingSupport && <Pill label="Ongoing support" tone="info" />}
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8, minWidth: 0 }} title={HEALTH_RULES_TEXT}>
+                {healthLoading ? <Skeleton width={96} height={18} /> : relFailed && !healthQ.byId[selId] ? <span style={{ fontSize: 12, color: 'var(--color-text-tertiary)' }}>Health unavailable</span> : <>
+                  <Pill label={health.label} tone={health.tone} />
+                  {health.reason && <span style={{ fontSize: 12, color: 'var(--color-text-secondary)' }}>{health.reason}</span>}
+                </>}
+              </span>
+            </header>
+            {isCms && <div style={{ fontSize: 12, color: 'var(--color-text-secondary)', marginBottom: 8 }}>Website work, tracked as tasks and a development journey (no WBS)</div>}
+          </>
+        );
       })()}
-      <PageHeader
-        icon={<IconPackage size={18} />}
-        title={<span style={{ display: 'inline-flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
-          {project.name}
-          {isCms ? <Pill label={`CMS · ${cmsKindLabel(project.cmsKind)}`} tone="info" /> : <>
-            {project.type && <ProjectTypeTag type={project.type} />}
-            {withCms && <Pill label={`CMS · ${cmsKindLabel(project.cmsKind)}`} tone="info" />}
-          </>}
-        </span>}
-        subtitle={isCms ? 'Website work, tracked as tasks and a development journey (no WBS)' : <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
-          {healthLoading ? <Skeleton width={96} height={12} /> : relFailed && !healthQ.byId[selId] ? <span style={{ color: 'var(--color-text-tertiary)' }}>Health unavailable</span> : <span title={health.reason || undefined} style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}><HealthDot tone={health.tone} />{health.label}</span>}
-        </span>}
-        actions={<button style={{ ...primaryButton(false) }} onClick={onSubmit}>Submit a build</button>}
-      />
 
       <SubTabs tabs={tabs} active={activeTab} onChange={setTab} />
 
@@ -783,7 +842,8 @@ export function ProjectHub({
           project={project} rel={rel} pbugs={pbugs} wh={wh} wbsLoading={wbs.loading} relLoading={relLoading}
           relFailed={relFailed} wbsFailed={!!wbs.error} totals={totals}
           openBugs={openBugs} critical={critical} active={active} passRate={passRate}
-          health={health} healthLoading={healthLoading} profilesById={profilesById} onOpenRelease={onOpenRelease} onTab={setTab}
+          hoursTotal={timeTotalsQ.isPending && !timeLegacy ? null : timeTotals?.total ?? null}
+          profilesById={profilesById} onOpenRelease={onOpenRelease} onTab={setTab}
         />
       )}
       {activeTab === 'info' && (
@@ -792,6 +852,7 @@ export function ProjectHub({
           user={user}
           isMember={members.some((mm) => mm.userId === user.id)}
           showToast={showToast}
+          profilesById={profilesById}
         />
       )}
       {!isCms && activeTab === 'plan' && (
@@ -833,7 +894,7 @@ export function ProjectHub({
       {activeTab === 'bugs' && (
         relLoading ? <SkeletonList rows={4} height={64} card label="Loading bugs" />
           : relFailed ? null
-          : <BugsTab projectId={selId} user={user} bugs={pbugs} releaseById={projReleaseById} projectsById={projectsById} onOpenRelease={onOpenRelease} />
+          : <BugsTab projectId={selId} user={user} bugs={pbugs} releaseById={projReleaseById} projectsById={projectsById} onOpenRelease={onOpenRelease} onOpenBug={onOpenBug} />
       )}
       {activeTab === 'settings' && managesThis && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 16, maxWidth: 760 }}>

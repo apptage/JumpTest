@@ -1640,6 +1640,7 @@ export default function ReleaseTracker() {
                 onOpenTeam={isExecutive || isLead ? (id) => go(isExecutive ? paths.team(id) : '/team') : null}
                 onAddChecklistItem={handleAddChecklistItem}
                 onDeleteChecklistItem={handleDeleteChecklistItem}
+                onOpenBug={(id) => go(paths.bug(id))}
                 onOpenRelease={(id) => setSelectedId(id)}
                 onSubmit={() => setShowSubmit(true)}
                 onAddMember={handleAddMember}

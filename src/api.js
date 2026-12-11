@@ -1475,6 +1475,9 @@ function mapProjectResource(r) {
     notes: r.notes || '',
     filePath: r.file_path,
     fileName: r.file_name,
+    createdBy: r.created_by || null,
+    createdAt: r.created_at || null,
+    updatedAt: r.updated_at || null,
   };
 }
 // null = not deployed yet

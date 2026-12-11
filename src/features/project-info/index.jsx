@@ -2,11 +2,14 @@
    links, documents and credentials.
    Credential secrets stay encrypted in the database and are never loaded with the
    page: Reveal decrypts one on request (the database checks access and logs it),
-   and it's dropped from memory again after REVEAL_MS. */
+   and it's dropped from memory again after REVEAL_MS.
+   Forms and the access log open in place on the page, not in pop-ups. */
 import { useState, useEffect, useCallback, useRef } from 'react';
 import * as api from '@/api.js';
-import { card, inputStyle, labelStyle, ghostButton, primaryButton, ModalShell, confirmAction } from '@/ui.jsx';
-import { Pill, SkeletonList } from '@shared/dashboard-kit.jsx';
+import { card, inputStyle, labelStyle, ghostButton, primaryButton, confirmAction } from '@/ui.jsx';
+import { Pill, SkeletonList, DataTable } from '@shared/dashboard-kit.jsx';
+import { Section, CountChips } from '@shared/layout-kit.jsx';
+import { ActionMenu } from '@shared/ui-kit.jsx';
 import { managesProject } from '@shared/permissions.js';
 
 const RESOURCE_SECTIONS = [
@@ -27,6 +30,7 @@ const CREDENTIAL_CATEGORIES = [
   ['app_access', 'App access'],
   ['other', 'Other'],
 ];
+const sectionLabel = (k) => RESOURCE_SECTIONS.find(([c]) => c === k)?.[1] || 'Other resources';
 const categoryLabel = (k) => CREDENTIAL_CATEGORIES.find(([c]) => c === k)?.[1] || k;
 const LOG_ACTION = { created: 'added', updated: 'edited', secret_changed: 'changed the login of', revealed: 'revealed', deleted: 'deleted' };
 
@@ -51,15 +55,13 @@ function normalizeUrl(raw) {
   }
 }
 
-function Section({ title, sub, action, children }) {
+/* a form that opens in place, above the list it adds to */
+function FormPanel({ title, onClose, children }) {
   return (
-    <div style={{ ...card, padding: 16 }}>
-      <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 12, marginBottom: 12 }}>
-        <div style={{ minWidth: 0 }}>
-          <div style={{ fontSize: 14, fontWeight: 700 }}>{title}</div>
-          {sub && <div style={{ fontSize: 12, color: 'var(--color-text-tertiary)', marginTop: 2 }}>{sub}</div>}
-        </div>
-        {action}
+    <div style={{ ...card, padding: 16, borderColor: 'var(--color-border-secondary)' }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 16 }}>
+        <h3 style={{ margin: 0, fontSize: 14, fontWeight: 700, flex: 1, minWidth: 0 }}>{title}</h3>
+        <button style={smallBtn} onClick={onClose}>Close</button>
       </div>
       {children}
     </div>
@@ -67,13 +69,12 @@ function Section({ title, sub, action, children }) {
 }
 
 /* ---- links + documents ---- */
-function ResourceModal({ projectId, category, resource, userId, onClose, onSaved, showToast }) {
-  const [f, setF] = useState({ title: resource?.title || '', url: resource?.url || '', notes: resource?.notes || '' });
+function ResourceForm({ projectId, category, resource, userId, onClose, onSaved, showToast }) {
+  const [f, setF] = useState({ category: resource?.category || category || 'other', title: resource?.title || '', url: resource?.url || '', notes: resource?.notes || '' });
   const [file, setFile] = useState(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const set = (k, v) => setF((s) => ({ ...s, [k]: v }));
-  const section = RESOURCE_SECTIONS.find(([k]) => k === category)?.[1];
   const hasContent = f.url.trim() || f.notes.trim() || file || resource?.fileName;
   const invalid = !f.title.trim() || !hasContent;
 
@@ -89,14 +90,14 @@ function ResourceModal({ projectId, category, resource, userId, onClose, onSaved
     if (urlError) { setError(urlError); return; }
     setSaving(true);
     try {
-      const row = { title: f.title.trim(), url, notes: f.notes.trim() };
+      const row = { category: f.category, title: f.title.trim(), url, notes: f.notes.trim() };
       if (file) {
         row.file_path = await api.uploadProjectFile(projectId, file);
         row.file_name = file.name;
         if (resource?.filePath) await api.removeProjectFile(resource.filePath).catch(() => {});
       }
       if (resource) await api.updateProjectResource(resource.id, row);
-      else await api.createProjectResource({ ...row, project_id: projectId, category, created_by: userId });
+      else await api.createProjectResource({ ...row, project_id: projectId, created_by: userId });
       showToast(resource ? 'Saved' : 'Added');
       onSaved();
       onClose();
@@ -107,11 +108,19 @@ function ResourceModal({ projectId, category, resource, userId, onClose, onSaved
   }
 
   return (
-    <ModalShell onClose={onClose} title={resource ? `Edit ${resource.title}` : `Add to ${section}`} maxWidth={520}>
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-        <div>
-          <label style={labelStyle} htmlFor="res-title">Title</label>
-          <input id="res-title" style={inputStyle} autoFocus value={f.title} onChange={(e) => set('title', e.target.value)} />
+    <FormPanel onClose={onClose} title={resource ? `Edit ${resource.title}` : 'Add a link or document'}>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 16, maxWidth: 640 }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 12 }}>
+          <div>
+            <label style={labelStyle} htmlFor="res-title">Title</label>
+            <input id="res-title" style={inputStyle} autoFocus value={f.title} onChange={(e) => set('title', e.target.value)} />
+          </div>
+          <div>
+            <label style={labelStyle} htmlFor="res-cat">Section</label>
+            <select id="res-cat" style={inputStyle} value={f.category} onChange={(e) => set('category', e.target.value)}>
+              {RESOURCE_SECTIONS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+            </select>
+          </div>
         </div>
         <div>
           <label style={labelStyle} htmlFor="res-url">Link</label>
@@ -135,37 +144,12 @@ function ResourceModal({ projectId, category, resource, userId, onClose, onSaved
           <button style={primaryButton(invalid || saving)} disabled={invalid || saving} onClick={save}>{saving ? 'Saving…' : 'Save'}</button>
         </div>
       </div>
-    </ModalShell>
-  );
-}
-
-function ResourceRow({ r, canEdit, onEdit, onDelete, onOpenFile }) {
-  return (
-    <div style={{ padding: '8px 0', borderTop: '1px solid var(--color-border-primary)' }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-        <span style={{ flex: 1, minWidth: 0, fontSize: 13, fontWeight: 500, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{r.title}</span>
-        {canEdit && (
-          <>
-            <button style={{ ...smallBtn, padding: '2px 8px', fontSize: 12 }} onClick={() => onEdit(r)}>Edit</button>
-            <button style={{ ...smallBtn, padding: '2px 8px', fontSize: 12, color: 'var(--danger)' }} onClick={() => onDelete(r)}>Delete</button>
-          </>
-        )}
-      </div>
-      {r.url && (
-        <a href={r.url} target="_blank" rel="noopener noreferrer" style={{ display: 'block', fontSize: 12, color: 'var(--brand)', marginTop: 2, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{r.url}</a>
-      )}
-      {r.fileName && (
-        <button onClick={() => onOpenFile(r)} style={{ display: 'block', background: 'none', border: 'none', padding: 0, marginTop: 2, cursor: 'pointer', fontFamily: 'inherit', fontSize: 12, color: 'var(--brand)', textAlign: 'left', maxWidth: '100%', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-          ⬇ {r.fileName}
-        </button>
-      )}
-      {r.notes && <div style={{ fontSize: 12, color: 'var(--color-text-secondary)', marginTop: 4, whiteSpace: 'pre-wrap', lineHeight: 1.45 }}>{r.notes}</div>}
-    </div>
+    </FormPanel>
   );
 }
 
 /* ---- credentials ---- */
-function CredentialModal({ projectId, credential, onClose, onSaved, showToast }) {
+function CredentialForm({ projectId, credential, onClose, onSaved, showToast }) {
   const [f, setF] = useState({
     category: credential?.category || 'account',
     label: credential?.label || '',
@@ -206,8 +190,8 @@ function CredentialModal({ projectId, credential, onClose, onSaved, showToast })
   }
 
   return (
-    <ModalShell onClose={onClose} title={credential ? `Edit ${credential.label}` : 'Add credential'} maxWidth={520}>
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+    <FormPanel onClose={onClose} title={credential ? `Edit ${credential.label}` : 'Add a credential'}>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 16, maxWidth: 640 }}>
         <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr', gap: 12 }}>
           <div>
             <label style={labelStyle} htmlFor="cred-label">Name</label>
@@ -247,7 +231,7 @@ function CredentialModal({ projectId, credential, onClose, onSaved, showToast })
           <button style={primaryButton(invalid || saving)} disabled={invalid || saving} onClick={save}>{saving ? 'Saving…' : 'Save'}</button>
         </div>
       </div>
-    </ModalShell>
+    </FormPanel>
   );
 }
 
@@ -287,23 +271,24 @@ function CredentialRow({ c, canManage, onEdit, onDelete, showToast }) {
   );
 
   return (
-    <div style={{ padding: '12px 0', borderTop: '1px solid var(--color-border-primary)' }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-        <span style={{ fontSize: 13, fontWeight: 600, minWidth: 0, overflowWrap: 'anywhere' }}>{c.label}</span>
-        <Pill label={categoryLabel(c.category)} tone="neutral" />
-        <Pill label={c.accessLevel === 'team' ? 'Project members' : 'Leads & Admins'} tone={c.accessLevel === 'team' ? 'info' : 'warning'} />
-        <span style={{ flex: 1 }} />
-        <button style={smallBtn} disabled={busy} onClick={secret ? hide : reveal}>{secret ? 'Hide' : busy ? 'Revealing…' : 'Reveal'}</button>
-        {canManage && (
-          <>
-            <button style={smallBtn} onClick={() => onEdit(c)}>Edit</button>
-            <button style={{ ...smallBtn, color: 'var(--danger)' }} onClick={() => onDelete(c)}>Delete</button>
-          </>
-        )}
+    <div style={{ padding: '10px 16px', borderTop: '1px solid var(--color-border-tertiary)' }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr) auto', alignItems: 'center', gap: 12 }} className="cred-row">
+        <span style={{ minWidth: 0 }}>
+          <span style={{ display: 'block', fontSize: 13, fontWeight: 600, overflowWrap: 'anywhere' }}>{c.label}</span>
+          {c.url && <a href={c.url} target="_blank" rel="noopener noreferrer" style={{ display: 'block', fontSize: 12, color: 'var(--brand)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{c.url}</a>}
+        </span>
+        <span style={{ fontSize: 13, color: 'var(--color-text-secondary)' }}>{categoryLabel(c.category)}</span>
+        <span><Pill label={c.accessLevel === 'team' ? 'Project members' : 'Managers only'} tone={c.accessLevel === 'team' ? 'info' : 'warning'} /></span>
+        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8, justifyContent: 'flex-end' }}>
+          <button style={smallBtn} disabled={busy} onClick={secret ? hide : reveal}>{secret ? 'Hide' : busy ? 'Revealing…' : 'Reveal'}</button>
+          {canManage && <ActionMenu label={`Actions for ${c.label}`} items={[
+            { label: 'Edit', onSelect: () => onEdit(c) },
+            { label: 'Delete', danger: true, onSelect: () => onDelete(c) },
+          ]} />}
+        </span>
       </div>
-      {c.url && <a href={c.url} target="_blank" rel="noopener noreferrer" style={{ display: 'block', fontSize: 12, color: 'var(--brand)', marginTop: 4, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{c.url}</a>}
       {secret && (
-        <div>
+        <div style={{ maxWidth: 560 }}>
           {field('Username', secret.username)}
           {field('Password', secret.password)}
           <div style={{ fontSize: 12, color: 'var(--color-text-tertiary)', marginTop: 8 }}>Hides automatically after 30 seconds.</div>
@@ -313,31 +298,38 @@ function CredentialRow({ c, canManage, onEdit, onDelete, showToast }) {
   );
 }
 
-function AccessLogModal({ projectId, onClose, showToast }) {
+function AccessLog({ projectId, onClose, showToast }) {
   const [rows, setRows] = useState(null);
   useEffect(() => {
     api.fetchProjectCredentialLog(projectId).then(setRows).catch((e) => { showToast(e.message, 'error'); setRows([]); });
   }, [projectId, showToast]);
   return (
-    <ModalShell onClose={onClose} title="Credential access log" subtitle="Latest 200 events. Only the project's managers can see this." maxWidth={560}>
+    <Section title="Credential access log" count={rows ? rows.length : null} flush actions={<button style={smallBtn} onClick={onClose}>Close</button>}>
+      <div style={{ padding: '0 16px 8px', fontSize: 12, color: 'var(--color-text-secondary)' }}>The latest 200 events. Only the project's managers can see this.</div>
       {rows === null ? (
-        <SkeletonList rows={2} height={40} />
-      ) : rows.length === 0 ? (
-        <div style={{ fontSize: 13, color: 'var(--color-text-tertiary)' }}>Nothing yet.</div>
+        <div style={{ padding: 16 }}><SkeletonList rows={2} height={32} /></div>
       ) : (
-        rows.map((l) => (
-          <div key={l.id} style={{ display: 'flex', justifyContent: 'space-between', gap: 12, padding: '8px 0', borderTop: '1px solid var(--color-border-primary)', fontSize: 13 }}>
-            <span style={{ minWidth: 0 }}><strong style={{ fontWeight: 600 }}>{l.userName}</strong> {LOG_ACTION[l.action] || l.action} <strong style={{ fontWeight: 600 }}>{l.label}</strong></span>
-            <span style={{ fontSize: 12, color: 'var(--color-text-tertiary)', whiteSpace: 'nowrap' }}>{fmtWhen(l.at)}</span>
-          </div>
-        ))
+        <DataTable
+          bare
+          rows={rows}
+          rowKey={(l) => l.id}
+          pageSize={20}
+          empty="Nothing yet."
+          searchText={rows.length > 10 ? (l) => `${l.userName} ${l.label}` : null}
+          searchPlaceholder="Search the log…"
+          columns={[
+            { label: 'Who', sort: (l) => l.userName || '', render: (l) => <span style={{ fontWeight: 600 }}>{l.userName}</span> },
+            { label: 'What', sort: (l) => l.action, render: (l) => <span>{LOG_ACTION[l.action] || l.action} <b style={{ fontWeight: 600 }}>{l.label}</b></span> },
+            { label: 'When', sort: (l) => -new Date(l.at).getTime(), render: (l) => <span className="tnum" style={{ color: 'var(--color-text-secondary)', whiteSpace: 'nowrap' }}>{fmtWhen(l.at)}</span> },
+          ]}
+        />
       )}
-    </ModalShell>
+    </Section>
   );
 }
 
 /* ---- the tab ---- */
-export function ProjectInfoTab({ project, user, isMember, showToast }) {
+export function ProjectInfoTab({ project, user, isMember, showToast, profilesById = {} }) {
   const canManage = managesProject(user, project);
   const canEdit = user.role !== 'Manager' && (canManage || isMember);
   const projectId = project.id;
@@ -347,6 +339,7 @@ export function ProjectInfoTab({ project, user, isMember, showToast }) {
   const [resourceForm, setResourceForm] = useState(null); // { category, resource? }
   const [credentialForm, setCredentialForm] = useState(null); // 'new' | credential
   const [logOpen, setLogOpen] = useState(false);
+  const [sectionF, setSectionF] = useState('all');
 
   const load = useCallback(async () => {
     try {
@@ -399,50 +392,13 @@ export function ProjectInfoTab({ project, user, isMember, showToast }) {
     return <div style={{ ...card, padding: 32, textAlign: 'center', fontSize: 13, color: 'var(--color-text-tertiary)' }}>Project information isn’t enabled yet. Run the project info migration on the database.</div>;
   }
 
+  const shownResources = sectionF === 'all' ? resources : resources.filter((r) => r.category === sectionF);
+  const linkStyle = { display: 'block', fontSize: 12, color: 'var(--brand)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: 360 };
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-      <Section
-        title="Credentials"
-        sub="Encrypted in the database. Only shown when someone reveals one, and every reveal is logged."
-        action={canManage && (
-          <div style={{ display: 'flex', gap: 8, flexShrink: 0 }}>
-            <button style={smallBtn} onClick={() => setLogOpen(true)}>Access log</button>
-            <button style={smallBtn} onClick={() => setCredentialForm('new')}>+ Add</button>
-          </div>
-        )}
-      >
-        {credentials.length === 0 ? (
-          <div style={{ fontSize: 13, color: 'var(--color-text-tertiary)', borderTop: '1px solid var(--color-border-primary)', paddingTop: 12 }}>
-            {canManage ? 'No credentials yet.' : 'No credentials have been shared with you. Ask your Team Lead or Project Manager if you need access.'}
-          </div>
-        ) : (
-          credentials.map((c) => (
-            <CredentialRow key={c.id} c={c} canManage={canManage} showToast={showToast} onEdit={setCredentialForm} onDelete={deleteCredential} />
-          ))
-        )}
-      </Section>
-
-      <div style={{ columnWidth: 400, columnGap: 16 }}>
-        {RESOURCE_SECTIONS.map(([key, title]) => {
-          const rows = resources.filter((r) => r.category === key);
-          return (
-            <div key={key} style={{ breakInside: 'avoid', marginBottom: 16 }}>
-              <Section title={title} action={canEdit && <button style={{ ...smallBtn, flexShrink: 0 }} onClick={() => setResourceForm({ category: key })}>+ Add</button>}>
-                {rows.length === 0 ? (
-                  <div style={{ fontSize: 13, color: 'var(--color-text-tertiary)', borderTop: '1px solid var(--color-border-primary)', paddingTop: 12 }}>Nothing added yet.</div>
-                ) : (
-                  rows.map((r) => (
-                    <ResourceRow key={r.id} r={r} canEdit={canEdit} onEdit={(res) => setResourceForm({ category: key, resource: res })} onDelete={deleteResource} onOpenFile={openFile} />
-                  ))
-                )}
-              </Section>
-            </div>
-          );
-        })}
-      </div>
-
       {resourceForm && (
-        <ResourceModal
+        <ResourceForm
+          key={resourceForm.resource?.id || 'new'}
           projectId={projectId}
           category={resourceForm.category}
           resource={resourceForm.resource}
@@ -452,8 +408,64 @@ export function ProjectInfoTab({ project, user, isMember, showToast }) {
           onClose={() => setResourceForm(null)}
         />
       )}
+      <Section
+        title="Links & documents"
+        count={resources.length}
+        flush
+        actions={canEdit && <button style={smallBtn} onClick={() => setResourceForm({ category: sectionF === 'all' ? 'other' : sectionF })}>+ Add link or file</button>}
+      >
+        <div style={{ padding: '0 16px 12px' }}>
+          <CountChips
+            label="Filter links by section"
+            value={sectionF}
+            onChange={setSectionF}
+            options={[
+              { key: 'all', label: 'All', count: resources.length },
+              ...RESOURCE_SECTIONS.map(([k, l]) => ({ key: k, label: l, count: resources.filter((r) => r.category === k).length })),
+            ]}
+          />
+        </div>
+        <DataTable
+          bare
+          rows={shownResources}
+          rowKey={(r) => r.id}
+          searchText={resources.length > 8 ? (r) => `${r.title} ${r.url || ''} ${r.fileName || ''} ${r.notes}` : null}
+          searchPlaceholder="Search links and files…"
+          empty={canEdit ? 'Nothing added yet. Add the domain, staging links, server details, SOW, designs and brand guidelines here.' : 'Nothing added yet.'}
+          columns={[
+            { label: 'Title', sort: (r) => r.title, render: (r) => <span style={{ fontWeight: 600 }}>{r.title}</span> },
+            { label: 'Section', sort: (r) => sectionLabel(r.category), render: (r) => <span style={{ color: 'var(--color-text-secondary)', whiteSpace: 'nowrap' }}>{sectionLabel(r.category)}</span>, hide: 'phone' },
+            { label: 'Link or file', render: (r) => (
+              <span style={{ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0 }}>
+                {r.url && <a href={r.url} target="_blank" rel="noopener noreferrer" onClick={(e) => e.stopPropagation()} style={linkStyle}>{r.url}</a>}
+                {r.fileName && (
+                  <button onClick={(e) => { e.stopPropagation(); openFile(r); }} style={{ ...linkStyle, background: 'none', border: 'none', padding: 0, cursor: 'pointer', fontFamily: 'inherit', textAlign: 'left' }}>
+                    ⬇ {r.fileName}
+                  </button>
+                )}
+                {!r.url && !r.fileName && <span style={{ color: 'var(--color-text-tertiary)' }}>—</span>}
+              </span>
+            ) },
+            { label: 'Notes', hide: 'laptop', render: (r) => (r.notes ? <span style={{ fontSize: 12, color: 'var(--color-text-secondary)', whiteSpace: 'pre-wrap', lineHeight: 1.45, display: 'block', maxWidth: 420 }}>{r.notes}</span> : <span style={{ color: 'var(--color-text-tertiary)' }}>—</span>) },
+            { label: 'Updated', hide: 'phone', sort: (r) => -new Date(r.updatedAt || r.createdAt || 0).getTime(), render: (r) => (
+              <span style={{ fontSize: 12, color: 'var(--color-text-secondary)', whiteSpace: 'nowrap' }}>
+                {r.updatedAt || r.createdAt ? new Date(r.updatedAt || r.createdAt).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : '—'}
+                {r.createdBy && profilesById[r.createdBy] ? <span style={{ display: 'block', color: 'var(--color-text-tertiary)' }}>by {profilesById[r.createdBy].name}</span> : null}
+              </span>
+            ) },
+            ...(canEdit ? [{ label: '', render: (r) => (
+              <ActionMenu label={`Actions for ${r.title}`} items={[
+                { label: 'Edit', onSelect: () => setResourceForm({ category: r.category, resource: r }) },
+                { label: 'Delete', danger: true, onSelect: () => deleteResource(r) },
+              ]} />
+            ) }] : []),
+          ]}
+        />
+      </Section>
+
       {credentialForm && (
-        <CredentialModal
+        <CredentialForm
+          key={credentialForm === 'new' ? 'new' : credentialForm.id}
           projectId={projectId}
           credential={credentialForm === 'new' ? null : credentialForm}
           showToast={showToast}
@@ -461,7 +473,34 @@ export function ProjectInfoTab({ project, user, isMember, showToast }) {
           onClose={() => setCredentialForm(null)}
         />
       )}
-      {logOpen && <AccessLogModal projectId={projectId} showToast={showToast} onClose={() => setLogOpen(false)} />}
+      <Section
+        title="Credentials"
+        count={credentials.length}
+        flush
+        actions={canManage && (
+          <>
+            <button style={smallBtn} aria-expanded={logOpen} onClick={() => setLogOpen((v) => !v)}>{logOpen ? 'Hide access log' : 'Access log'}</button>
+            <button style={smallBtn} onClick={() => setCredentialForm('new')}>+ Add credential</button>
+          </>
+        )}
+      >
+        <div style={{ padding: '0 16px 8px', fontSize: 12, color: 'var(--color-text-secondary)' }}>Encrypted in the database. Only shown when someone reveals one, and every reveal is logged.</div>
+        {credentials.length > 0 && (
+          <div aria-hidden="true" className="cred-row" style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr) auto', gap: 12, padding: '6px 16px', fontSize: 12, fontWeight: 600, color: 'var(--color-text-secondary)', borderTop: '1px solid var(--color-border-tertiary)' }}>
+            <span>Name</span><span>Type</span><span>Who can see it</span><span style={{ minWidth: 120 }} />
+          </div>
+        )}
+        {credentials.length === 0 ? (
+          <div style={{ padding: '12px 16px 16px', fontSize: 13, color: 'var(--color-text-tertiary)', borderTop: '1px solid var(--color-border-tertiary)' }}>
+            {canManage ? 'No credentials yet.' : 'No credentials have been shared with you. Ask your Team Lead or Project Manager if you need access.'}
+          </div>
+        ) : (
+          credentials.map((c) => (
+            <CredentialRow key={c.id} c={c} canManage={canManage} showToast={showToast} onEdit={setCredentialForm} onDelete={deleteCredential} />
+          ))
+        )}
+      </Section>
+      {logOpen && canManage && <AccessLog projectId={projectId} showToast={showToast} onClose={() => setLogOpen(false)} />}
     </div>
   );
 }
