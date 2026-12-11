@@ -124,6 +124,22 @@ export function DetailPage({ breadcrumb, title, badges, meta, actions, side, chi
   );
 }
 
+/* The header of a record page (a build, a bug, a task, a project, a team):
+   breadcrumb · title with its status · one context line · actions. The same
+   markup as ModalShell variant="page". */
+export function RecordHead({ breadcrumb, title, badges, context, actions }) {
+  return (
+    <header className="ps-head rec-head">
+      <div className="ps-head-main">
+        {breadcrumb && <Breadcrumb items={breadcrumb} />}
+        <h1 className="rec-title"><span style={{ overflowWrap: 'anywhere' }}>{title}</span>{badges}</h1>
+        {context && <div className="rec-ctx">{context}</div>}
+      </div>
+      {actions && <div className="ps-head-actions">{actions}</div>}
+    </header>
+  );
+}
+
 /* ===== Page system (design-plans/dashboard-redesign-plan.md §13) =====
    PageHead    — one compact header on every page: title · context · actions
    StatusTabs  — counts that split a list (never big number boxes)

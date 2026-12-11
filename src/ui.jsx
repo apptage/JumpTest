@@ -240,7 +240,7 @@ function PageShell({ children, onClose, title, subtitle, footer, right, backLabe
       </header>
       <div className={side ? 'rec-grid' : undefined}>
         <div className="rec-main" style={{ ...card, padding: 24 }}>{children}</div>
-        {side && <aside className="rec-side" aria-label="Details">{side}</aside>}
+        {side && <aside className="rec-side rec-side-stick" aria-label="Details">{side}</aside>}
       </div>
       {footer && (
         <div style={{ ...card, position: 'sticky', bottom: 12, zIndex: 5, padding: '12px 20px', boxShadow: 'var(--shadow-lg)' }}>{footer}</div>
@@ -249,17 +249,17 @@ function PageShell({ children, onClose, title, subtitle, footer, right, backLabe
   );
 }
 
-/* one box in a record page's facts column */
+/* one box in a record page's facts column: the same panel as Section */
 export function SideBox({ title, children, actions }) {
   return (
-    <section className="rec-box" style={{ ...card, padding: 16 }}>
+    <section className="lk-panel">
       {(title || actions) && (
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 12 }}>
-          {title && <h2 className="ps-sec-t" style={{ margin: 0, flex: 1 }}>{title}</h2>}
-          {actions}
-        </div>
+        <header className="lk-panel-head">
+          {title && <h2>{title}</h2>}
+          {actions && <div className="lk-panel-actions">{actions}</div>}
+        </header>
       )}
-      {children}
+      <div className="lk-panel-body">{children}</div>
     </section>
   );
 }

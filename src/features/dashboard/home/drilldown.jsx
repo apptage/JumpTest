@@ -10,7 +10,7 @@ import { useQuery } from '@tanstack/react-query';
 import * as api from '@/api.js';
 import { ghostButton, Avatar } from '@/ui.jsx';
 import { Pill, DataTable, Skeleton } from '@shared/dashboard-kit.jsx';
-import { Breadcrumb, PageToolbar, SummaryStrip, CountChips, Section } from '@shared/layout-kit.jsx';
+import { Breadcrumb, PageToolbar, SummaryStrip, Section, RecordHead, ListPanel, StatusTabs } from '@shared/layout-kit.jsx';
 import { useProjectHealth } from '@shared/useProjectHealth.js';
 import { HEALTH_RULES_TEXT } from '@shared/projectHealth.js';
 import { workItems } from '@shared/wbsMetrics.js';
@@ -29,8 +29,6 @@ const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 const sub = { fontSize: 12, color: 'var(--color-text-secondary)', marginTop: 2 };
 const muted = { color: 'var(--color-text-tertiary)' };
 const smallBtn = { ...ghostButton, padding: '4px 12px', minHeight: 0, fontSize: 12 };
-const titleRow = { display: 'flex', alignItems: 'baseline', gap: '4px 12px', flexWrap: 'wrap', margin: '0 0 12px' };
-const h1 = { margin: 0, fontFamily: 'var(--font-display)', fontSize: 20, fontWeight: 700, lineHeight: 1.3 };
 
 /* projects of a team (a CMS team also owns the projects it runs CMS for) */
 export function teamProjects(projects, teamId) {
@@ -256,44 +254,36 @@ export function TeamPage({ teamId, teams, projects, profiles, isAdmin, canGoUp, 
   const num = (v) => (known ? v : '…');
 
   return (
-    <div className="anim-in" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-      <PageToolbar
+    <div className="anim-in rec" style={{ maxWidth: 1440 }}>
+      <RecordHead
         breadcrumb={canGoUp ? [{ label: 'Company', onClick: onUp }, { label: team.name }] : null}
+        title={team.name}
+        context={team.id === NO_TEAM ? <span>{list.length} project{list.length === 1 ? '' : 's'} without a team</span> : (
+          <span>
+            {lead ? <>Team Lead <strong>{lead.name}</strong></> : <strong style={{ color: 'var(--danger)' }}>No Team Lead</strong>}
+            {' · '}{list.length} project{list.length === 1 ? '' : 's'} · {people.length} {people.length === 1 ? 'person' : 'people'}
+            {' · '}{!hours.ready ? '…' : hours.missing ? 'time not available' : <><strong>{formatDuration(weekTotal)}</strong> logged this week</>}
+            {quiet ? <> · <span style={{ color: 'var(--tone-warning-fg)', fontWeight: 600 }}>{quiet} logged nothing</span></> : null}
+          </span>
+        )}
         actions={isAdmin && team.id !== NO_TEAM && <button style={ghostButton} onClick={() => onNavigate('teams')}>Team settings</button>}
       />
-      <header style={titleRow}>
-        <h1 style={h1}>{team.name}</h1>
-        {team.id !== NO_TEAM && <span style={{ fontSize: 13, color: 'var(--color-text-secondary)' }}>{lead ? `Lead ${lead.name}` : 'No team lead'}</span>}
-      </header>
 
-      <SummaryStrip
-        items={[
-          { label: 'projects', value: list.length },
-          { label: 'at risk', value: num(t.at_risk), tone: t.at_risk ? 'danger' : undefined, onClick: () => setHealthF('at_risk') },
-          { label: 'need attention', value: num(t.attention), tone: t.attention ? 'warning' : undefined, onClick: () => setHealthF('attention') },
-          { label: 'on track', value: num(t.on_track), tone: t.on_track ? 'success' : undefined, onClick: () => setHealthF('on_track') },
-          { label: 'not active', value: num(t.idle), onClick: () => setHealthF('idle') },
-          ...(team.id !== NO_TEAM ? [
-            { label: 'people', value: people.length },
-            { label: 'logged this week', value: !hours.ready ? '…' : hours.missing ? '—' : formatDuration(weekTotal) },
-            { label: 'logged nothing', value: quiet == null ? '—' : quiet, tone: quiet ? 'warning' : undefined, title: 'Team members with no time logged in the last 7 days' },
-          ] : []),
-        ]}
-      />
-
-      <div className={team.id !== NO_TEAM ? 'lk-detail-grid roomy' : undefined}>
+      <div className={team.id !== NO_TEAM ? 'rec-grid' : undefined}>
         <div className="lk-detail-main">
-          <CountChips
-            label="Filter projects by health"
-            value={healthF}
-            onChange={setHealthF}
-            keepEmpty
-            options={[
-              { key: 'all', label: 'All projects', count: list.length },
-              ...LEVELS.map((l) => ({ key: l.key, label: l.label, count: known ? t[l.key] : null, color: l.key === 'idle' ? 'var(--c-slate)' : l.color })),
-            ]}
-          />
-          <Section title="Projects" count={shown.length} flush>
+          <ListPanel
+            tabs={(
+              <StatusTabs
+                label="Projects by health"
+                value={healthF}
+                onChange={setHealthF}
+                options={[
+                  { key: 'all', label: 'All projects', count: list.length },
+                  ...LEVELS.map((l) => ({ key: l.key, label: l.label, count: known ? t[l.key] : '…' })),
+                ]}
+              />
+            )}
+          >
             <DataTable
               bare
               rows={shown}
@@ -302,9 +292,9 @@ export function TeamPage({ teamId, teams, projects, profiles, isAdmin, canGoUp, 
               onRowClick={(p) => onOpenProject(p.id)}
               empty={list.length ? 'No project with this health.' : 'This team has no projects yet.'}
               columns={[
-                { label: 'Project', sort: (p) => p.name.toLowerCase(), render: (p) => <b style={{ fontWeight: 600 }}>{p.name}</b>, tdStyle: { minWidth: 180 } },
+                { label: 'Project', sort: (p) => p.name.toLowerCase(), render: (p) => <b style={{ fontWeight: 600 }}>{p.name}</b>, tdStyle: { minWidth: 130 } },
                 { label: 'Health', sort: (p) => rankOf(byId, p.id), render: (p) => (
-                  <span style={{ display: 'block', minWidth: 220, maxWidth: 320 }}>
+                  <span style={{ display: 'block', minWidth: 170, maxWidth: 230 }}>
                     <HealthCell h={known ? byId[p.id] ?? null : undefined} />
                     {byId[p.id]?.reason && <span style={{ ...sub, display: 'block' }}>{byId[p.id].reason}</span>}
                   </span>
@@ -346,19 +336,19 @@ export function TeamPage({ teamId, teams, projects, profiles, isAdmin, canGoUp, 
                   if (planLoading) return <span style={muted}>…</span>;
                   if (!x?.next && !x?.passed) return <span style={muted}>No dates set</span>;
                   return (
-                    <span style={{ whiteSpace: 'nowrap' }}>
+                    <span style={{ display: 'block', maxWidth: 150 }} title={x.next ? x.next.label : `Last: ${x.passed.label} ${fmtDay(x.passed.date)}`}>
                       {x.next ? <span className="tnum">{fmtDay(x.next.date)}</span> : <span style={muted}>None ahead</span>}
-                      <span style={{ ...sub, display: 'block' }}>{x.next ? x.next.label : `Last: ${x.passed.label} ${fmtDay(x.passed.date)}`}</span>
+                      <span style={{ ...sub, display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{x.next ? x.next.label : `Last: ${x.passed.label} ${fmtDay(x.passed.date)}`}</span>
                     </span>
                   );
                 } },
               ]}
             />
-          </Section>
+          </ListPanel>
         </div>
 
         {team.id !== NO_TEAM && (
-          <aside className="lk-detail-side">
+          <aside className="rec-side">
             <Section title="People" count={people.length} flush>
               <div style={{ padding: '0 16px 8px', fontSize: 12, color: 'var(--color-text-secondary)' }}>Time logged in the last 7 days</div>
               {people.length === 0 ? (

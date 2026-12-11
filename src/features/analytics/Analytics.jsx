@@ -11,8 +11,8 @@
    filters), so this page always agrees with the Dashboard and Command Center. */
 import { useState, useEffect, useMemo } from 'react';
 import * as api from '@/api.js';
-import { card, ghostButton, inputStyle, Avatar, StatusBadge, SeverityBadge, ModalShell } from '@/ui.jsx';
-import { PageHeader, sideHead, avgDaysBetween, statusSince, filterSelect } from '@shared/ui-kit.jsx';
+import { card, ghostButton, inputStyle, Avatar, StatusBadge, SeverityBadge, ModalShell, SideBox } from '@/ui.jsx';
+import { PageHeader, avgDaysBetween, statusSince, filterSelect } from '@shared/ui-kit.jsx';
 import {
   StatCard, PassRing, TrendChart, Donut, StackedBar, SegmentedTimeline, StageBars,
   DataTable, SubTabs, Segmented, Pill, AlertCard, Chevron, passTone,
@@ -644,41 +644,52 @@ function MemberDetail({ p, releases, bugs, projectsById, releaseById, onOpenRele
   const ids = new Set(mine.map((r) => r.id));
   const theirBugs = isQa ? bugs.filter((b) => b.createdById === p.id) : bugs.filter((b) => ids.has(b.releaseId));
   const pm = computeReleaseMetrics(mine, isQa ? bugs.filter((b) => ids.has(b.releaseId)) : theirBugs, { releaseById });
-  const stat = (l, v, c) => (
-    <div style={{ ...card, padding: '12px 16px', flex: '1 1 120px' }}>
-      <div style={{ fontFamily: 'var(--font-display)', fontSize: 20, fontWeight: 700, color: c || 'var(--text)' }}>{v}</div>
-      <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--color-text-secondary)' }}>{l}</div>
-    </div>
+  const openOnBuilds = theirBugs.filter(isActiveBug).length;
+  const facts = (
+    <SideBox title="Person">
+      <dl className="ps-facts">
+        <dt>Role</dt><dd>{p.role}</dd>
+        {p.email && <><dt>Email</dt><dd style={{ overflowWrap: 'anywhere' }}>{p.email}</dd></>}
+        <dt>{isQa ? 'Builds tested' : 'Builds submitted'}</dt><dd className="tnum">{mine.length}</dd>
+        <dt>Approved</dt><dd className="tnum" style={{ color: pm.approved ? 'var(--success)' : undefined }}>{pm.approved}</dd>
+        <dt>Sent back</dt><dd className="tnum" style={{ color: pm.rejected ? 'var(--danger)' : undefined }}>{pm.rejected}</dd>
+        <dt>First-time pass</dt><dd className="tnum">{pm.decided ? `${pm.passRate}%` : <span className="ps-muted">No decided builds</span>}</dd>
+        <dt>{isQa ? 'Problems reported' : 'Open problems'}</dt>
+        <dd className="tnum" style={{ color: !isQa && openOnBuilds ? 'var(--danger)' : undefined }}>{isQa ? theirBugs.length : openOnBuilds}</dd>
+      </dl>
+      <div className="ps-muted" style={{ fontSize: 12, marginTop: 12 }}>For the builds and problems in this Insights view’s filters.</div>
+    </SideBox>
   );
   return (
-    <ModalShell variant={variant} backLabel="Analytics" pageWidth={900} onClose={onClose} title={p.name} subtitle={`${p.role}${p.email ? ` · ${p.email}` : ''}`} maxWidth={680}>
-      <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginBottom: 16 }}>
-        {stat(isQa ? 'Builds tested' : 'Builds submitted', mine.length)}
-        {stat('Approved', pm.approved, 'var(--success)')}
-        {stat('Sent back', pm.rejected, pm.rejected ? 'var(--danger)' : undefined)}
-        {stat(isQa ? 'Problems reported' : 'Open problems on their builds', isQa ? theirBugs.length : theirBugs.filter(isActiveBug).length)}
-      </div>
-      <div style={{ ...sideHead }}>{isQa ? 'Builds they tested' : 'Builds they submitted'}</div>
-      <div style={{ maxHeight: 220, overflowY: 'auto', marginBottom: 16 }}>
-        {mine.length === 0 ? <div style={{ fontSize: 13, color: 'var(--color-text-tertiary)' }}>None in this scope.</div> : mine.slice(0, 40).map((r) => (
-          <div key={r.id} className="mgr-row" style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '8px 8px', borderRadius: 8, cursor: onOpenRelease ? 'pointer' : 'default', fontSize: 13 }} onClick={() => onOpenRelease && onOpenRelease(r.id)}>
-            <span className="tnum" style={{ fontWeight: 600 }}>v{formatVersion(r.version)}</span>
-            <span style={{ flex: 1, color: 'var(--color-text-secondary)' }}>{projectsById[r.projectId]?.name || '—'}</span>
-            <StatusBadge status={r.status} />
-            <span style={{ fontSize: 12, color: 'var(--color-text-tertiary)' }}>{r.date}</span>
-          </div>
-        ))}
-      </div>
-      <div style={{ ...sideHead }}>{isQa ? 'Problems they reported' : 'Problems on their builds'}</div>
-      <div style={{ maxHeight: 220, overflowY: 'auto' }}>
-        {theirBugs.length === 0 ? <div style={{ fontSize: 13, color: 'var(--color-text-tertiary)' }}>None in this scope.</div> : theirBugs.slice(0, 40).map((b) => (
-          <div key={b.id} style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '8px 8px', fontSize: 13 }}>
-            <SeverityBadge severity={b.severity} />
-            <span style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{b.title}</span>
-            <span style={{ fontSize: 12, color: 'var(--color-text-tertiary)' }}>{BUG_WORD[b.status] || b.status}</span>
-          </div>
-        ))}
-      </div>
+    <ModalShell variant={variant} backLabel="Insights" pageWidth={900} onClose={onClose} title={p.name} subtitle={<span>{p.role}{p.email ? ` · ${p.email}` : ''}</span>} maxWidth={680} side={facts}>
+      <h2 className="ps-sec-t">{isQa ? 'Builds they tested' : 'Builds they submitted'} ({mine.length})</h2>
+      <DataTable
+        bare
+        rows={mine}
+        rowKey={(r) => r.id}
+        pageSize={10}
+        onRowClick={onOpenRelease ? (r) => onOpenRelease(r.id) : undefined}
+        empty="None in this view."
+        columns={[
+          { label: 'Build', sort: (r) => projectsById[r.projectId]?.name || '', render: (r) => <span className="ps-cell-2"><span>{projectsById[r.projectId]?.name || '—'}</span><span>{formatVersion(r.version)}</span></span> },
+          { label: 'Status', sort: (r) => r.status, render: (r) => <StatusBadge status={r.status} /> },
+          { label: 'Date', sort: (r) => r.date || '', render: (r) => <span style={{ whiteSpace: 'nowrap' }}>{r.date}</span> },
+        ]}
+      />
+      <h2 className="ps-sec-t" style={{ marginTop: 24 }}>{isQa ? 'Problems they reported' : 'Problems on their builds'} ({theirBugs.length})</h2>
+      <DataTable
+        bare
+        rows={theirBugs}
+        rowKey={(b) => b.id}
+        pageSize={10}
+        onRowClick={onOpenRelease ? (b) => onOpenRelease(b.releaseId) : undefined}
+        empty="None in this view."
+        columns={[
+          { label: 'Problem', sort: (b) => b.title || '', render: (b) => <span className="ps-cell-2" style={{ maxWidth: 420 }}><span title={b.title}>{b.title}</span><span>{projectsById[releaseById[b.releaseId]?.projectId]?.name || ''}</span></span> },
+          { label: 'Severity', render: (b) => <SeverityBadge severity={b.severity} /> },
+          { label: 'Status', sort: (b) => b.status, render: (b) => <span style={{ whiteSpace: 'nowrap' }}>{BUG_WORD[b.status] || b.status}</span> },
+        ]}
+      />
     </ModalShell>
   );
 }

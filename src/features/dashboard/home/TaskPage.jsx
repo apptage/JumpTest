@@ -4,14 +4,13 @@
 import { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import * as api from '@/api.js';
-import { ghostButton, Avatar, StatusBadge, SeverityBadge, BugStatusBadge } from '@/ui.jsx';
+import { ghostButton, Avatar, StatusBadge, SeverityBadge, BugStatusBadge, SideBox } from '@/ui.jsx';
 import { Pill, SkeletonList, DataTable } from '@shared/dashboard-kit.jsx';
-import { PageToolbar, SummaryStrip, Section } from '@shared/layout-kit.jsx';
+import { RecordHead, Section } from '@shared/layout-kit.jsx';
 import { SEVERITY_ORDER, BUG_STATUS_ORDER } from '@/constants.js';
 import { WBS_STATUSES, formatDuration, isActiveBug } from '@/constants.js';
 import { StartWorkButton } from '@features/timer';
 
-const h1 = { fontFamily: 'var(--font-display)', fontSize: 20, fontWeight: 700, lineHeight: 1.3, margin: 0, overflowWrap: 'anywhere' };
 const muted = { fontSize: 12, color: 'var(--color-text-tertiary)' };
 const sub = { fontSize: 12, color: 'var(--color-text-secondary)' };
 const smallBtn = { ...ghostButton, padding: '4px 12px', minHeight: 0, fontSize: 12 };
@@ -91,45 +90,35 @@ export function TaskPage({ taskId, user, projectsById, profilesById, teams, isEx
     : (() => { const n = dayDiff(new Date().toISOString(), due); return n > 0 ? { value: `${n}d over`, tone: 'danger', label: `due ${fmtDate(due)}, not done yet` } : { value: n === 0 ? 'Today' : `${-n}d left`, label: `due ${fmtDate(due)}` }; })();
   const sevRank = (b) => { const i = SEVERITY_ORDER.indexOf(b.severity); return i < 0 ? 9 : i; };
 
+  const total = time.task + time.bugs;
+  const toneColor = { danger: 'var(--danger)', warning: 'var(--tone-warning-fg)', success: 'var(--success)' };
   return (
-    <div className="anim-in" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-      <PageToolbar
+    <div className="anim-in rec" style={{ maxWidth: 1440 }}>
+      <RecordHead
         breadcrumb={crumbs}
+        title={item.title}
+        badges={<>
+          <Pill label={status.label} tone={STATUS_TONE[item.status] || 'neutral'} />
+          {item.qaApprovedAt && <Pill label="QA signed off" tone="success" />}
+        </>}
+        context={<span>
+          {[project?.name, item.platformType, item.module].filter(Boolean).join(' · ')}
+          {' · '}{item.assignedTo ? <>assigned to <strong>{name(item.assignedTo)}</strong></> : 'not assigned'}
+        </span>}
         actions={<>
           <button style={ghostButton} onClick={() => onOpenPlan(item.projectId)}>Open in plan</button>
           {canTime && <StartWorkButton projectId={item.projectId} work={{ type: 'wbs', itemId: item.id, title: item.title }} label="Start timer" />}
         </>}
       />
 
-      <header style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px 12px', flexWrap: 'wrap' }}>
-          <h1 style={h1}>{item.title}</h1>
-          <Pill label={status.label} tone={STATUS_TONE[item.status] || 'neutral'} />
-          {item.qaApprovedAt && <Pill label="QA signed off" tone="success" />}
-        </div>
-        <div style={{ fontSize: 13, color: 'var(--color-text-secondary)' }}>
-          {[item.platformType, item.module, item.priority && `${item.priority} priority`].filter(Boolean).join(' · ')}
-          {(item.platformType || item.module || item.priority) && ' · '}
-          {item.assignedTo ? <>Assigned to <b style={{ color: 'var(--text)', fontWeight: 600 }}>{name(item.assignedTo)}</b></> : 'Not assigned'}
-        </div>
-        {item.description && <p style={{ fontSize: 14, lineHeight: 1.55, whiteSpace: 'pre-wrap', margin: '6px 0 0', maxWidth: 900 }}>{item.description}</p>}
-        {item.devComments && <p style={{ fontSize: 13, lineHeight: 1.5, whiteSpace: 'pre-wrap', margin: 0, maxWidth: 900, color: 'var(--color-text-secondary)' }}><b style={{ color: 'var(--text)' }}>Developer note:</b> {item.devComments}</p>}
-      </header>
-
-      <SummaryStrip
-        items={[
-          { label: 'on the task', value: formatDuration(0, { ms: time.task }) },
-          { label: 'fixing its bugs', value: formatDuration(0, { ms: time.bugs }) },
-          { label: 'total time', value: formatDuration(0, { ms: time.task + time.bugs }) },
-          { label: `people · ${time.entries.length} entries`, value: time.people.length },
-          { label: dateCheck.label, value: dateCheck.value, tone: dateCheck.tone, title: 'The task’s estimated completion date against when it was done' },
-          { label: `open bugs of ${bugs.length}`, value: openBugs.length, tone: openBugs.length ? 'danger' : undefined },
-          { label: 'builds', value: releases.length },
-        ]}
-      />
-
-      <div className="lk-detail-grid">
+      <div className="rec-grid">
         <div className="lk-detail-main">
+          {(item.description || item.devComments) && (
+            <Section title="What this task is">
+              {item.description && <p style={{ fontSize: 14, lineHeight: 1.55, whiteSpace: 'pre-wrap', margin: 0 }}>{item.description}</p>}
+              {item.devComments && <p style={{ fontSize: 13, lineHeight: 1.5, whiteSpace: 'pre-wrap', margin: item.description ? '12px 0 0' : 0, color: 'var(--color-text-secondary)' }}><b style={{ color: 'var(--text)' }}>Developer note:</b> {item.devComments}</p>}
+            </Section>
+          )}
           <Section title="Bugs on this task" count={bugs.length} flush>
             <DataTable
               bare
@@ -185,7 +174,29 @@ export function TaskPage({ taskId, user, projectsById, profilesById, teams, isEx
           </Section>
         </div>
 
-        <aside className="lk-detail-side">
+        <aside className="rec-side">
+          <SideBox title="Task">
+            <dl className="ps-facts">
+              <dt>Status</dt><dd><Pill label={status.label} tone={STATUS_TONE[item.status] || 'neutral'} /></dd>
+              <dt>Assigned to</dt><dd>{item.assignedTo ? name(item.assignedTo) : item.status === 'completed' ? <span className="ps-muted">No one</span> : <span style={{ color: 'var(--tone-warning-fg)', fontWeight: 600 }}>! Not assigned</span>}</dd>
+              {item.module && <><dt>Module</dt><dd>{item.module}</dd></>}
+              {item.platformType && <><dt>Platform</dt><dd>{item.platformType}</dd></>}
+              {item.priority && <><dt>Priority</dt><dd style={{ textTransform: 'capitalize' }}>{item.priority}</dd></>}
+              <dt>Due date</dt>
+              <dd>
+                <b style={{ fontWeight: 600, color: toneColor[dateCheck.tone] }}>{dateCheck.value}</b>
+                <div className="ps-muted" style={{ fontSize: 12 }}>{dateCheck.label}</div>
+              </dd>
+              <dt>Time logged</dt>
+              <dd>
+                <b className="tnum" style={{ fontWeight: 600 }}>{formatDuration(0, { ms: total })}</b>
+                <div className="ps-muted" style={{ fontSize: 12 }}>{formatDuration(0, { ms: time.task })} on the task · {formatDuration(0, { ms: time.bugs })} fixing its bugs</div>
+              </dd>
+              <dt>Bugs</dt>
+              <dd>{bugs.length ? <><b className="tnum" style={{ color: openBugs.length ? 'var(--danger)' : undefined, fontWeight: 600 }}>{openBugs.length}</b> open of {bugs.length}</> : <span className="ps-muted">None reported</span>}</dd>
+              <dt>Builds</dt><dd className="tnum">{releases.length || <span className="ps-muted">Not in a build yet</span>}</dd>
+            </dl>
+          </SideBox>
           <Section title="Who worked on it" count={time.people.length} flush>
             {time.people.length === 0 ? (
               <div style={{ padding: '0 16px 16px', fontSize: 13, color: 'var(--color-text-secondary)' }}>No time logged yet.</div>

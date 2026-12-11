@@ -12,7 +12,7 @@ import { useQuery, useQueryClient, keepPreviousData } from '@tanstack/react-quer
 import * as api from '@/api.js';
 import { card, ghostButton, primaryButton, Avatar, StatusBadge, SeverityBadge, inputStyle, confirmAction } from '@/ui.jsx';
 import { SubTabs, DataTable, Pill, TONES, SkeletonList, Skeleton } from '@shared/dashboard-kit.jsx';
-import { PageToolbar, SummaryStrip, CountChips, Section } from '@shared/layout-kit.jsx';
+import { SummaryStrip, CountChips, Section, RecordHead } from '@shared/layout-kit.jsx';
 import { relativeTime, StatusAge, Pager } from '@shared/ui-kit.jsx';
 import { ProjectInfoTab } from '@features/project-info';
 import { computeProjectWbsHealth, computeCompositeHealth, milestoneLabel, liveBugs } from '@shared/wbsMetrics.js';
@@ -791,22 +791,32 @@ export function ProjectHub({
         );
         return (
           <>
-            <PageToolbar breadcrumb={crumbs.filter(Boolean)} actions={submit} />
-            <header style={{ display: 'flex', alignItems: 'center', gap: '8px 12px', flexWrap: 'wrap', marginBottom: 8 }}>
-              <h1 style={{ margin: 0, fontFamily: 'var(--font-display)', fontSize: 20, fontWeight: 700, lineHeight: 1.3 }}>{project.name}</h1>
-              {isCms ? <Pill label={`CMS · ${cmsKindLabel(project.cmsKind)}`} tone="info" /> : <>
-                {project.type && <ProjectTypeTag type={project.type} />}
-                {withCms && <Pill label={`CMS · ${cmsKindLabel(project.cmsKind)}`} tone="info" />}
-              </>}
-              {project.ongoingSupport && <Pill label="Ongoing support" tone="info" />}
-              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8, minWidth: 0 }} title={HEALTH_RULES_TEXT}>
-                {healthLoading ? <Skeleton width={96} height={18} /> : relFailed && !healthQ.byId[selId] ? <span style={{ fontSize: 12, color: 'var(--color-text-tertiary)' }}>Health unavailable</span> : <>
-                  <Pill label={health.label} tone={health.tone} />
-                  {health.reason && <span style={{ fontSize: 12, color: 'var(--color-text-secondary)' }}>{health.reason}</span>}
+            <div style={{ marginBottom: 8 }}>
+              <RecordHead
+                breadcrumb={crumbs.filter(Boolean)}
+                title={project.name}
+                badges={<>
+                  {isCms ? <Pill label={`CMS · ${cmsKindLabel(project.cmsKind)}`} tone="info" /> : <>
+                    {project.type && <ProjectTypeTag type={project.type} />}
+                    {withCms && <Pill label={`CMS · ${cmsKindLabel(project.cmsKind)}`} tone="info" />}
+                  </>}
+                  {project.ongoingSupport && <Pill label="Ongoing support" tone="info" />}
+                  <span title={HEALTH_RULES_TEXT} style={{ display: 'inline-flex' }}>
+                    {healthLoading ? <Skeleton width={96} height={18} /> : relFailed && !healthQ.byId[selId] ? null : <Pill label={health.label} tone={health.tone} />}
+                  </span>
                 </>}
-              </span>
-            </header>
-            {isCms && <div style={{ fontSize: 12, color: 'var(--color-text-secondary)', marginBottom: 8 }}>Website work, tracked as tasks and a development journey (no WBS)</div>}
+                context={(() => {
+                  const lead = team ? profiles.find((x) => x.role === 'Team Lead' && x.teamId === team.id) : null;
+                  const bits = [
+                    healthLoading ? null : relFailed && !healthQ.byId[selId] ? 'Health unavailable' : health.reason,
+                    team ? `${team.name}${lead ? ` · Lead ${lead.name}` : ' · no Team Lead'}` : 'No team',
+                    isCms ? 'Website work, tracked as tasks and a development journey (no WBS)' : null,
+                  ].filter(Boolean);
+                  return <span>{bits.join(' · ')}</span>;
+                })()}
+                actions={submit}
+              />
+            </div>
           </>
         );
       })()}
