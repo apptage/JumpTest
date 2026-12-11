@@ -293,9 +293,9 @@ function PeopleWorkloadView({ rows, title = 'Team workload', subtitle, teamsById
           ) },
           { label: 'Tasks', align: 'right', sort: (w) => w.tasksActive, render: (w) => n(w.tasksActive), thStyle: { whiteSpace: 'nowrap' } },
           { label: 'Overdue', align: 'right', sort: (w) => w.overdue, render: (w) => n(w.overdue, true) },
-          { label: 'Builds in QA', align: 'right', hide: 'phone', sort: (w) => w.inQa, render: (w) => <span style={{ whiteSpace: 'nowrap' }}>{n(w.inQa)}{w.sentBack ? <span style={{ fontSize: 12, color: 'var(--danger)' }}> +{w.sentBack} sent back</span> : null}</span>, thStyle: { whiteSpace: 'nowrap' } },
+          { label: 'Builds in QA', align: 'right', hide: 'phone', sort: (w) => w.inQa, render: (w) => <span style={{ whiteSpace: 'nowrap' }}>{w.sentBack && !w.inQa ? <span className="tnum">0</span> : n(w.inQa)}{w.sentBack ? <span style={{ fontSize: 12, color: 'var(--danger)' }}> +{w.sentBack} sent back</span> : null}</span>, thStyle: { whiteSpace: 'nowrap' } },
           { label: 'Bugs to fix', align: 'right', sort: (w) => w.bugsToFix, render: (w) => <span style={{ whiteSpace: 'nowrap' }}>{n(w.bugsToFix, w.blocking > 0)}{w.blocking ? <span style={{ fontSize: 12, color: 'var(--danger)' }}> ({w.blocking} blocking)</span> : null}</span>, thStyle: { whiteSpace: 'nowrap' } },
-          { label: 'To test', align: 'right', hide: 'laptop', sort: (w) => w.reviews + w.retests, render: (w) => <span title={`${w.reviews} builds · ${w.retests} re-tests`}>{n(w.reviews + w.retests)}</span>, thStyle: { whiteSpace: 'nowrap' } },
+          { label: 'To test', align: 'right', sort: (w) => w.reviews + w.retests, render: (w) => <span title={`${w.reviews} builds · ${w.retests} re-tests`}>{n(w.reviews + w.retests)}</span>, thStyle: { whiteSpace: 'nowrap' } },
           ...(hoursById ? [{ label: 'This week', align: 'right', sort: (w) => hoursById[w.person.id] || 0, render: (w) => (hoursById[w.person.id] ? <b className="tnum">{formatDuration(hoursById[w.person.id])}</b> : <span style={{ color: 'var(--warning)', fontSize: 12 }}>nothing logged</span>), thStyle: { whiteSpace: 'nowrap' } }] : []),
           { label: 'Pending work', sort: (w) => rank[w.level.key] ?? 9, render: (w) => <Pill label={w.level.label} tone={w.level.tone} /> },
         ]}
