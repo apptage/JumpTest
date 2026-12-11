@@ -23,7 +23,7 @@ const LEVELS = [
   { key: 'at_risk', label: 'At risk', short: 'at risk', tone: 'danger', color: 'var(--danger)' },
   { key: 'attention', label: 'Needs attention', short: 'attention', tone: 'warning', color: 'var(--warning)' },
   { key: 'on_track', label: 'On track', short: 'on track', tone: 'success', color: 'var(--success)' },
-  { key: 'idle', label: 'Not active', short: 'not active', tone: 'neutral', color: 'var(--color-border-primary)' },
+  { key: 'idle', label: 'Not active', short: 'not active', tone: 'neutral', color: 'var(--c-slate)' },
 ];
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 const sub = { fontSize: 12, color: 'var(--color-text-secondary)', marginTop: 2 };
@@ -281,7 +281,7 @@ export function TeamPage({ teamId, teams, projects, profiles, isAdmin, canGoUp, 
         ]}
       />
 
-      <div className={team.id !== NO_TEAM ? 'lk-detail-grid' : undefined}>
+      <div className={team.id !== NO_TEAM ? 'lk-detail-grid roomy' : undefined}>
         <div className="lk-detail-main">
           <CountChips
             label="Filter projects by health"
@@ -304,7 +304,7 @@ export function TeamPage({ teamId, teams, projects, profiles, isAdmin, canGoUp, 
               columns={[
                 { label: 'Project', sort: (p) => p.name.toLowerCase(), render: (p) => <b style={{ fontWeight: 600 }}>{p.name}</b>, tdStyle: { minWidth: 180 } },
                 { label: 'Health', sort: (p) => rankOf(byId, p.id), render: (p) => (
-                  <span style={{ display: 'block', maxWidth: 280 }}>
+                  <span style={{ display: 'block', minWidth: 220, maxWidth: 320 }}>
                     <HealthCell h={known ? byId[p.id] ?? null : undefined} />
                     {byId[p.id]?.reason && <span style={{ ...sub, display: 'block' }}>{byId[p.id].reason}</span>}
                   </span>

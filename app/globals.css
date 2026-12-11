@@ -597,6 +597,8 @@ a:hover { text-decoration: underline; }
 .lk-detail-main, .lk-detail-side { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
 @media (min-width: 1700px) { .lk-detail-grid { grid-template-columns: minmax(0, 1fr) 420px; } }
 @media (max-width: 1100px) { .lk-detail-grid { grid-template-columns: minmax(0, 1fr); } }
+/* .roomy: the main table needs the width, so the side panel goes below it on laptops */
+@media (max-width: 1500px) { .lk-detail-grid.roomy { grid-template-columns: minmax(0, 1fr); } }
 
 /* the shared table (DataTable): compact rows, columns that step aside on smaller screens */
 /* position: relative keeps screen-reader-only labels (.sr-only) inside the
