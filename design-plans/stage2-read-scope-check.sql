@@ -32,7 +32,7 @@ begin
        and role in ('Admin', 'Manager', 'Project Manager', 'Team Lead', 'Developer', 'QA')
      order by role, created_at
   loop
-    allp := u.role in ('Admin', 'Project Manager');  -- Managers: their teams (stage 3)
+    allp := u.role in ('Admin', 'Project Manager', 'Manager');  -- the Manager covers the whole department
     -- the app's rule, worked out here without the new functions
     select coalesce(array_agg(distinct id), '{}') into expected from (
       select m.project_id as id from public.project_members m
@@ -41,10 +41,7 @@ begin
       select p.id from public.projects p
        where u.team_id is not null
          and (p.team_id = u.team_id or (p.cms_team_id = u.team_id and 'cms' = any(coalesce(p.components, '{}'))))
-      union
-      select p.id from public.projects p join public.team_managers tm
-        on tm.manager_id = u.id and u.role = 'Manager'
-       and (p.team_id = tm.team_id or (p.cms_team_id = tm.team_id and 'cms' = any(coalesce(p.components, '{}'))))
+
     ) x;
     select count(*) into e_projects from public.projects where allp or id = any(expected);
     select count(*) into e_builds from public.releases where allp or project_id = any(expected);
