@@ -8,7 +8,7 @@
 
 import { WBS_TRACK_ORDER, wbsTrackLabel, isActiveBug, isSqaTrack, isBlockingSeverity, formatVersion } from '@/constants.js';
 
-const workItems = (items) => (items || []).filter((i) => i.type !== 'milestone');
+export const workItems = (items) => (items || []).filter((i) => i.type !== 'milestone');
 
 /* done/total as a %, never rounding up to a false 100: 223 of 224 reads 99%. */
 export function capPct(done, total) {
