@@ -1,0 +1,1575 @@
+{
+ "activity_7d": 0,
+ "bugs_old5": 93,
+ "bugs_open_sev": {
+  "major": 199,
+  "minor": 80
+ },
+ "bugs_status": {
+  "disputed": 4,
+  "fixed": 161,
+  "open": 93,
+  "pending_tl": 21,
+  "verified": 260
+ },
+ "bugs_weekly": [
+  {
+   "fixed": 0,
+   "found": 0,
+   "wk": "02 Nov"
+  },
+  {
+   "fixed": 0,
+   "found": 0,
+   "wk": "07 Dec"
+  },
+  {
+   "fixed": 2,
+   "found": 3,
+   "wk": "09 Nov"
+  },
+  {
+   "fixed": 0,
+   "found": 0,
+   "wk": "16 Nov"
+  },
+  {
+   "fixed": 0,
+   "found": 0,
+   "wk": "19 Oct"
+  },
+  {
+   "fixed": 0,
+   "found": 0,
+   "wk": "23 Nov"
+  },
+  {
+   "fixed": 0,
+   "found": 0,
+   "wk": "26 Oct"
+  },
+  {
+   "fixed": 0,
+   "found": 0,
+   "wk": "30 Nov"
+  }
+ ],
+ "builds": {
+  "approved": 75,
+  "qa_done": 1,
+  "qa_in_progress": 9,
+  "qa_pending": 19,
+  "sent_back": 24
+ },
+ "builds_30d": {
+  "approved": 2,
+  "sent_back": 0,
+  "submitted": 3
+ },
+ "builds_no_tester": 1,
+ "builds_past_limit": 11,
+ "cms": {
+  "done": 88,
+  "in_progress": 19
+ },
+ "hours_30d": 0,
+ "hours_7d": 0,
+ "people": {
+  "Admin": 2,
+  "Developer": 24,
+  "Manager": 1,
+  "Project Manager": 1,
+  "QA": 5,
+  "Team Lead": 3
+ },
+ "targets_next30": 0,
+ "targets_passed_open": 4,
+ "teams": [
+  {
+   "blocking": 0,
+   "builds30": 0,
+   "in_qa": 0,
+   "name": "CMS",
+   "people": 2,
+   "projects": 70
+  },
+  {
+   "blocking": 100,
+   "builds30": 0,
+   "in_qa": 6,
+   "name": "Dev Dynasty",
+   "people": 8,
+   "projects": 14
+  },
+  {
+   "blocking": 83,
+   "builds30": 3,
+   "in_qa": 8,
+   "name": "Gamma Unit",
+   "people": 11,
+   "projects": 15
+  },
+  {
+   "blocking": 16,
+   "builds30": 0,
+   "in_qa": 14,
+   "name": "Unit T",
+   "people": 12,
+   "projects": 29
+  }
+ ],
+ "wbs": {
+  "completed": 598,
+  "in_progress": 195,
+  "in_qa": 218,
+  "not_started": 2032
+ },
+ "wbs_nodate": 2445,
+ "wbs_overdue": 0,
+ "first_pass": {
+  "approved_first": 53,
+  "decided": 99
+ },
+ "gamma_people": [
+  {
+   "bugs_to_fix": 0,
+   "builds_to_test": 8,
+   "load": 98,
+   "name": "Kainat Jabbar",
+   "role": "QA",
+   "tasks_in_progress": 0,
+   "to_retest": 90
+  },
+  {
+   "bugs_to_fix": 19,
+   "builds_to_test": 0,
+   "load": 19,
+   "name": "shayan",
+   "role": "Developer",
+   "tasks_in_progress": 0,
+   "to_retest": 0
+  },
+  {
+   "bugs_to_fix": 9,
+   "builds_to_test": 0,
+   "load": 9,
+   "name": "Syed Ansar",
+   "role": "Developer",
+   "tasks_in_progress": 0,
+   "to_retest": 0
+  },
+  {
+   "bugs_to_fix": 5,
+   "builds_to_test": 0,
+   "load": 5,
+   "name": "Rashid Ali",
+   "role": "Developer",
+   "tasks_in_progress": 0,
+   "to_retest": 0
+  },
+  {
+   "bugs_to_fix": 5,
+   "builds_to_test": 0,
+   "load": 5,
+   "name": "Shujaat ullah Khan",
+   "role": "Developer",
+   "tasks_in_progress": 0,
+   "to_retest": 0
+  },
+  {
+   "bugs_to_fix": 2,
+   "builds_to_test": 0,
+   "load": 2,
+   "name": "Abdul Wasi",
+   "role": "Developer",
+   "tasks_in_progress": 0,
+   "to_retest": 0
+  },
+  {
+   "bugs_to_fix": 1,
+   "builds_to_test": 0,
+   "load": 1,
+   "name": "Ahmed Shah",
+   "role": "Developer",
+   "tasks_in_progress": 0,
+   "to_retest": 0
+  },
+  {
+   "bugs_to_fix": 0,
+   "builds_to_test": 0,
+   "load": 1,
+   "name": "testing qa",
+   "role": "QA",
+   "tasks_in_progress": 0,
+   "to_retest": 1
+  },
+  {
+   "bugs_to_fix": 0,
+   "builds_to_test": 0,
+   "load": 0,
+   "name": "hammad khan",
+   "role": "Developer",
+   "tasks_in_progress": 0,
+   "to_retest": 0
+  },
+  {
+   "bugs_to_fix": 0,
+   "builds_to_test": 0,
+   "load": 0,
+   "name": "Ahmed Hakim Ali",
+   "role": "Manager",
+   "tasks_in_progress": 0,
+   "to_retest": 0
+  },
+  {
+   "bugs_to_fix": 0,
+   "builds_to_test": 0,
+   "load": 0,
+   "name": "Jawad Dawood",
+   "role": "QA",
+   "tasks_in_progress": 0,
+   "to_retest": 0
+  }
+ ],
+ "gamma_projects": [
+  {
+   "blocking": 33,
+   "done": 200,
+   "in_qa": 3,
+   "name": "Otaku Haven",
+   "next_date": null,
+   "tasks": 223
+  },
+  {
+   "blocking": 13,
+   "done": 77,
+   "in_qa": 2,
+   "name": "Fraime",
+   "next_date": "24 Jul 2026",
+   "tasks": 197
+  },
+  {
+   "blocking": 9,
+   "done": 0,
+   "in_qa": 0,
+   "name": "VoiceCast",
+   "next_date": null,
+   "tasks": 70
+  },
+  {
+   "blocking": 9,
+   "done": 6,
+   "in_qa": 0,
+   "name": "Grantopia",
+   "next_date": "04 Sep 2026",
+   "tasks": 157
+  },
+  {
+   "blocking": 5,
+   "done": 63,
+   "in_qa": 0,
+   "name": "Get Right",
+   "next_date": null,
+   "tasks": 197
+  },
+  {
+   "blocking": 5,
+   "done": 0,
+   "in_qa": 0,
+   "name": "RivalFit",
+   "next_date": null,
+   "tasks": 277
+  },
+  {
+   "blocking": 5,
+   "done": 1,
+   "in_qa": 0,
+   "name": "Memory Meg",
+   "next_date": null,
+   "tasks": 115
+  },
+  {
+   "blocking": 2,
+   "done": 50,
+   "in_qa": 3,
+   "name": "LyfeStyle",
+   "next_date": null,
+   "tasks": 191
+  },
+  {
+   "blocking": 1,
+   "done": 0,
+   "in_qa": 0,
+   "name": "Wait4Me",
+   "next_date": null,
+   "tasks": 0
+  },
+  {
+   "blocking": 1,
+   "done": 0,
+   "in_qa": 0,
+   "name": "Univiz",
+   "next_date": null,
+   "tasks": 0
+  },
+  {
+   "blocking": 0,
+   "done": 79,
+   "in_qa": 0,
+   "name": "MindOver",
+   "next_date": "25 May 2026",
+   "tasks": 92
+  },
+  {
+   "blocking": 0,
+   "done": 0,
+   "in_qa": 0,
+   "name": "myS8",
+   "next_date": null,
+   "tasks": 0
+  },
+  {
+   "blocking": 0,
+   "done": 0,
+   "in_qa": 0,
+   "name": "ACTIVE SOS",
+   "next_date": null,
+   "tasks": 0
+  },
+  {
+   "blocking": 0,
+   "done": 0,
+   "in_qa": 0,
+   "name": "Ez-madrex",
+   "next_date": null,
+   "tasks": 0
+  },
+  {
+   "blocking": 0,
+   "done": 0,
+   "in_qa": 0,
+   "name": "Gardners",
+   "next_date": null,
+   "tasks": 0
+  }
+ ],
+ "oldest_waiting_days": 169,
+ "passed_targets": [
+  {
+   "completion": "2026-08-21",
+   "deployment": "2026-09-04",
+   "platform": "Mobile App",
+   "project": "Grantopia"
+  },
+  {
+   "completion": "2026-08-27",
+   "deployment": "2026-08-31",
+   "platform": "Mobile App",
+   "project": "Align Folks"
+  },
+  {
+   "completion": "2026-05-12",
+   "deployment": "2026-05-25",
+   "platform": "Mobile App",
+   "project": "MindOver"
+  },
+  {
+   "completion": "2026-07-03",
+   "deployment": "2026-07-24",
+   "platform": "Web App",
+   "project": "Fraime"
+  }
+ ],
+ "pending_tl_by_team": {
+  "Dev Dynasty": 2,
+  "Gamma Unit": 19
+ },
+ "health": {
+  "at_risk": 4,
+  "attention": 8,
+  "on_track": 25,
+  "not_active": 91,
+  "total": 128
+ },
+ "at_risk_projects": [
+  {
+   "name": "Grantopia",
+   "team": "Gamma Unit",
+   "why": "Mobile App deployment date passed 4 Sep (5% done)",
+   "major": 9
+  },
+  {
+   "name": "Align Folks",
+   "team": "Unit T",
+   "why": "Mobile App deployment date passed 31 Aug (0% done)",
+   "major": 0
+  },
+  {
+   "name": "Fraime",
+   "team": "Gamma Unit",
+   "why": "Web App deployment date passed 24 Jul (0% done)",
+   "major": 7
+  },
+  {
+   "name": "MindOver",
+   "team": "Unit T",
+   "why": "Mobile App deployment date passed 25 May (86% done)",
+   "major": 0
+  }
+ ],
+ "attention_projects": [
+  {
+   "name": "Get Right",
+   "team": "Gamma Unit",
+   "why": "5 major bugs open"
+  },
+  {
+   "name": "Otaku Haven",
+   "team": "Gamma Unit",
+   "why": "4 major bugs open"
+  },
+  {
+   "name": "Legacy Elite Pro",
+   "team": "Unit T",
+   "why": "4 major bugs open"
+  },
+  {
+   "name": "POOT",
+   "team": "Unit T",
+   "why": "7 major bugs open"
+  },
+  {
+   "name": "Highland Care",
+   "team": "Dev Dynasty",
+   "why": "19 major bugs open"
+  },
+  {
+   "name": "Tank Track",
+   "team": "Dev Dynasty",
+   "why": "17 major bugs open"
+  }
+ ],
+ "team_leads": {
+  "CMS": "Asad Ali",
+  "Dev Dynasty": "Syed Mohtashim Kamal",
+  "Gamma Unit": null,
+  "Unit T": "Taimoor Hussain"
+ },
+ "_note": "Read-only aggregates from STAGING on 2026-12-11. Real records; do not invent other numbers.",
+ "full": {
+  "people": [
+   {
+    "bugs_to_fix": 0,
+    "bugs_verified_all": 0,
+    "builds_90d": 0,
+    "builds_approved_all": 0,
+    "builds_sent_back_all": 0,
+    "builds_tested_all": 0,
+    "builds_to_test": 0,
+    "name": "Danish Imran",
+    "role": "Developer",
+    "tasks_active": 0,
+    "team": "CMS",
+    "to_retest": 0
+   },
+   {
+    "bugs_to_fix": 0,
+    "bugs_verified_all": 0,
+    "builds_90d": 0,
+    "builds_approved_all": 0,
+    "builds_sent_back_all": 0,
+    "builds_tested_all": 0,
+    "builds_to_test": 0,
+    "name": "Asad Ali",
+    "role": "Team Lead",
+    "tasks_active": 0,
+    "team": "CMS",
+    "to_retest": 0
+   },
+   {
+    "bugs_to_fix": 0,
+    "bugs_verified_all": 0,
+    "builds_90d": 0,
+    "builds_approved_all": 6,
+    "builds_sent_back_all": 2,
+    "builds_tested_all": 0,
+    "builds_to_test": 0,
+    "name": "Arqam",
+    "role": "Developer",
+    "tasks_active": 0,
+    "team": "Dev Dynasty",
+    "to_retest": 0
+   },
+   {
+    "bugs_to_fix": 0,
+    "bugs_verified_all": 0,
+    "builds_90d": 0,
+    "builds_approved_all": 5,
+    "builds_sent_back_all": 3,
+    "builds_tested_all": 0,
+    "builds_to_test": 0,
+    "name": "Muhammad Essa",
+    "role": "Developer",
+    "tasks_active": 0,
+    "team": "Dev Dynasty",
+    "to_retest": 0
+   },
+   {
+    "bugs_to_fix": 19,
+    "bugs_verified_all": 0,
+    "builds_90d": 0,
+    "builds_approved_all": 2,
+    "builds_sent_back_all": 1,
+    "builds_tested_all": 0,
+    "builds_to_test": 0,
+    "name": "Usman Siddiqui",
+    "role": "Developer",
+    "tasks_active": 0,
+    "team": "Dev Dynasty",
+    "to_retest": 0
+   },
+   {
+    "bugs_to_fix": 0,
+    "bugs_verified_all": 0,
+    "builds_90d": 0,
+    "builds_approved_all": 2,
+    "builds_sent_back_all": 1,
+    "builds_tested_all": 0,
+    "builds_to_test": 0,
+    "name": "Rashid Khan",
+    "role": "Developer",
+    "tasks_active": 0,
+    "team": "Dev Dynasty",
+    "to_retest": 0
+   },
+   {
+    "bugs_to_fix": 0,
+    "bugs_verified_all": 0,
+    "builds_90d": 0,
+    "builds_approved_all": 5,
+    "builds_sent_back_all": 0,
+    "builds_tested_all": 0,
+    "builds_to_test": 0,
+    "name": "Muhammad Zubair",
+    "role": "Developer",
+    "tasks_active": 0,
+    "team": "Dev Dynasty",
+    "to_retest": 0
+   },
+   {
+    "bugs_to_fix": 24,
+    "bugs_verified_all": 0,
+    "builds_90d": 0,
+    "builds_approved_all": 3,
+    "builds_sent_back_all": 1,
+    "builds_tested_all": 0,
+    "builds_to_test": 0,
+    "name": "Syed Maaz",
+    "role": "Developer",
+    "tasks_active": 0,
+    "team": "Dev Dynasty",
+    "to_retest": 0
+   },
+   {
+    "bugs_to_fix": 0,
+    "bugs_verified_all": 412,
+    "builds_90d": 0,
+    "builds_approved_all": 0,
+    "builds_sent_back_all": 0,
+    "builds_tested_all": 32,
+    "builds_to_test": 5,
+    "name": "M.Uzair",
+    "role": "QA",
+    "tasks_active": 0,
+    "team": "Dev Dynasty",
+    "to_retest": 64
+   },
+   {
+    "bugs_to_fix": 0,
+    "bugs_verified_all": 4,
+    "builds_90d": 0,
+    "builds_approved_all": 0,
+    "builds_sent_back_all": 0,
+    "builds_tested_all": 0,
+    "builds_to_test": 0,
+    "name": "Syed Mohtashim Kamal",
+    "role": "Team Lead",
+    "tasks_active": 0,
+    "team": "Dev Dynasty",
+    "to_retest": 0
+   },
+   {
+    "bugs_to_fix": 1,
+    "bugs_verified_all": 0,
+    "builds_90d": 0,
+    "builds_approved_all": 0,
+    "builds_sent_back_all": 1,
+    "builds_tested_all": 0,
+    "builds_to_test": 0,
+    "name": "Ahmed Shah",
+    "role": "Developer",
+    "tasks_active": 0,
+    "team": "Gamma Unit",
+    "to_retest": 0
+   },
+   {
+    "bugs_to_fix": 9,
+    "bugs_verified_all": 0,
+    "builds_90d": 0,
+    "builds_approved_all": 0,
+    "builds_sent_back_all": 2,
+    "builds_tested_all": 0,
+    "builds_to_test": 0,
+    "name": "Syed Ansar",
+    "role": "Developer",
+    "tasks_active": 0,
+    "team": "Gamma Unit",
+    "to_retest": 0
+   },
+   {
+    "bugs_to_fix": 5,
+    "bugs_verified_all": 0,
+    "builds_90d": 0,
+    "builds_approved_all": 3,
+    "builds_sent_back_all": 3,
+    "builds_tested_all": 0,
+    "builds_to_test": 0,
+    "name": "Rashid Ali",
+    "role": "Developer",
+    "tasks_active": 0,
+    "team": "Gamma Unit",
+    "to_retest": 0
+   },
+   {
+    "bugs_to_fix": 2,
+    "bugs_verified_all": 0,
+    "builds_90d": 0,
+    "builds_approved_all": 8,
+    "builds_sent_back_all": 2,
+    "builds_tested_all": 0,
+    "builds_to_test": 0,
+    "name": "Abdul Wasi",
+    "role": "Developer",
+    "tasks_active": 0,
+    "team": "Gamma Unit",
+    "to_retest": 0
+   },
+   {
+    "bugs_to_fix": 0,
+    "bugs_verified_all": 0,
+    "builds_90d": 0,
+    "builds_approved_all": 0,
+    "builds_sent_back_all": 1,
+    "builds_tested_all": 0,
+    "builds_to_test": 0,
+    "name": "hammad khan",
+    "role": "Developer",
+    "tasks_active": 0,
+    "team": "Gamma Unit",
+    "to_retest": 0
+   },
+   {
+    "bugs_to_fix": 19,
+    "bugs_verified_all": 0,
+    "builds_90d": 0,
+    "builds_approved_all": 0,
+    "builds_sent_back_all": 2,
+    "builds_tested_all": 0,
+    "builds_to_test": 0,
+    "name": "shayan",
+    "role": "Developer",
+    "tasks_active": 0,
+    "team": "Gamma Unit",
+    "to_retest": 0
+   },
+   {
+    "bugs_to_fix": 5,
+    "bugs_verified_all": 0,
+    "builds_90d": 0,
+    "builds_approved_all": 5,
+    "builds_sent_back_all": 3,
+    "builds_tested_all": 0,
+    "builds_to_test": 0,
+    "name": "Shujaat ullah Khan",
+    "role": "Developer",
+    "tasks_active": 0,
+    "team": "Gamma Unit",
+    "to_retest": 0
+   },
+   {
+    "bugs_to_fix": 0,
+    "bugs_verified_all": 16,
+    "builds_90d": 3,
+    "builds_approved_all": 2,
+    "builds_sent_back_all": 0,
+    "builds_tested_all": 0,
+    "builds_to_test": 0,
+    "name": "Ahmed Hakim Ali",
+    "role": "Manager",
+    "tasks_active": 0,
+    "team": "Gamma Unit",
+    "to_retest": 0
+   },
+   {
+    "bugs_to_fix": 0,
+    "bugs_verified_all": 373,
+    "builds_90d": 0,
+    "builds_approved_all": 0,
+    "builds_sent_back_all": 0,
+    "builds_tested_all": 28,
+    "builds_to_test": 8,
+    "name": "Kainat Jabbar",
+    "role": "QA",
+    "tasks_active": 0,
+    "team": "Gamma Unit",
+    "to_retest": 90
+   },
+   {
+    "bugs_to_fix": 0,
+    "bugs_verified_all": 0,
+    "builds_90d": 0,
+    "builds_approved_all": 0,
+    "builds_sent_back_all": 0,
+    "builds_tested_all": 0,
+    "builds_to_test": 0,
+    "name": "Jawad Dawood",
+    "role": "QA",
+    "tasks_active": 0,
+    "team": "Gamma Unit",
+    "to_retest": 0
+   },
+   {
+    "bugs_to_fix": 0,
+    "bugs_verified_all": 2,
+    "builds_90d": 0,
+    "builds_approved_all": 0,
+    "builds_sent_back_all": 0,
+    "builds_tested_all": 1,
+    "builds_to_test": 0,
+    "name": "testing qa",
+    "role": "QA",
+    "tasks_active": 0,
+    "team": "Gamma Unit",
+    "to_retest": 1
+   },
+   {
+    "bugs_to_fix": 0,
+    "bugs_verified_all": 0,
+    "builds_90d": 0,
+    "builds_approved_all": 0,
+    "builds_sent_back_all": 0,
+    "builds_tested_all": 0,
+    "builds_to_test": 0,
+    "name": "ahmed.shabbir@jumppace.com",
+    "role": "Developer",
+    "tasks_active": 0,
+    "team": "Unit T",
+    "to_retest": 0
+   },
+   {
+    "bugs_to_fix": 0,
+    "bugs_verified_all": 0,
+    "builds_90d": 0,
+    "builds_approved_all": 0,
+    "builds_sent_back_all": 0,
+    "builds_tested_all": 0,
+    "builds_to_test": 0,
+    "name": "adil jamil",
+    "role": "Developer",
+    "tasks_active": 0,
+    "team": "Unit T",
+    "to_retest": 0
+   },
+   {
+    "bugs_to_fix": 0,
+    "bugs_verified_all": 0,
+    "builds_90d": 0,
+    "builds_approved_all": 0,
+    "builds_sent_back_all": 0,
+    "builds_tested_all": 0,
+    "builds_to_test": 0,
+    "name": "Hammad Qazi",
+    "role": "Developer",
+    "tasks_active": 0,
+    "team": "Unit T",
+    "to_retest": 0
+   },
+   {
+    "bugs_to_fix": 0,
+    "bugs_verified_all": 0,
+    "builds_90d": 0,
+    "builds_approved_all": 4,
+    "builds_sent_back_all": 0,
+    "builds_tested_all": 0,
+    "builds_to_test": 0,
+    "name": "Asadullah Phull",
+    "role": "Developer",
+    "tasks_active": 0,
+    "team": "Unit T",
+    "to_retest": 0
+   },
+   {
+    "bugs_to_fix": 0,
+    "bugs_verified_all": 0,
+    "builds_90d": 0,
+    "builds_approved_all": 0,
+    "builds_sent_back_all": 0,
+    "builds_tested_all": 0,
+    "builds_to_test": 0,
+    "name": "Muhammad Khubaib chohan",
+    "role": "Developer",
+    "tasks_active": 0,
+    "team": "Unit T",
+    "to_retest": 0
+   },
+   {
+    "bugs_to_fix": 0,
+    "bugs_verified_all": 0,
+    "builds_90d": 0,
+    "builds_approved_all": 12,
+    "builds_sent_back_all": 0,
+    "builds_tested_all": 0,
+    "builds_to_test": 0,
+    "name": "Muhammad Almas",
+    "role": "Developer",
+    "tasks_active": 0,
+    "team": "Unit T",
+    "to_retest": 0
+   },
+   {
+    "bugs_to_fix": 0,
+    "bugs_verified_all": 0,
+    "builds_90d": 0,
+    "builds_approved_all": 2,
+    "builds_sent_back_all": 0,
+    "builds_tested_all": 0,
+    "builds_to_test": 0,
+    "name": "danish patel",
+    "role": "Developer",
+    "tasks_active": 0,
+    "team": "Unit T",
+    "to_retest": 0
+   },
+   {
+    "bugs_to_fix": 8,
+    "bugs_verified_all": 0,
+    "builds_90d": 0,
+    "builds_approved_all": 7,
+    "builds_sent_back_all": 2,
+    "builds_tested_all": 0,
+    "builds_to_test": 0,
+    "name": "Kashan Ali",
+    "role": "Developer",
+    "tasks_active": 0,
+    "team": "Unit T",
+    "to_retest": 0
+   },
+   {
+    "bugs_to_fix": 5,
+    "bugs_verified_all": 0,
+    "builds_90d": 0,
+    "builds_approved_all": 6,
+    "builds_sent_back_all": 0,
+    "builds_tested_all": 0,
+    "builds_to_test": 0,
+    "name": "Muhammad Mustafa",
+    "role": "Developer",
+    "tasks_active": 2,
+    "team": "Unit T",
+    "to_retest": 0
+   },
+   {
+    "bugs_to_fix": 0,
+    "bugs_verified_all": 0,
+    "builds_90d": 0,
+    "builds_approved_all": 3,
+    "builds_sent_back_all": 0,
+    "builds_tested_all": 0,
+    "builds_to_test": 0,
+    "name": "Muhammad Farooq",
+    "role": "Developer",
+    "tasks_active": 0,
+    "team": "Unit T",
+    "to_retest": 0
+   },
+   {
+    "bugs_to_fix": 0,
+    "bugs_verified_all": 23,
+    "builds_90d": 0,
+    "builds_approved_all": 0,
+    "builds_sent_back_all": 0,
+    "builds_tested_all": 30,
+    "builds_to_test": 14,
+    "name": "Muhammad Usama",
+    "role": "QA",
+    "tasks_active": 0,
+    "team": "Unit T",
+    "to_retest": 3
+   },
+   {
+    "bugs_to_fix": 0,
+    "bugs_verified_all": 0,
+    "builds_90d": 0,
+    "builds_approved_all": 0,
+    "builds_sent_back_all": 0,
+    "builds_tested_all": 0,
+    "builds_to_test": 0,
+    "name": "Taimoor Hussain",
+    "role": "Team Lead",
+    "tasks_active": 0,
+    "team": "Unit T",
+    "to_retest": 0
+   },
+   {
+    "bugs_to_fix": 0,
+    "bugs_verified_all": 0,
+    "builds_90d": 0,
+    "builds_approved_all": 0,
+    "builds_sent_back_all": 0,
+    "builds_tested_all": 0,
+    "builds_to_test": 0,
+    "name": "Wajahatullah Khan",
+    "role": "Admin",
+    "tasks_active": 0,
+    "team": null,
+    "to_retest": 0
+   },
+   {
+    "bugs_to_fix": 0,
+    "bugs_verified_all": 0,
+    "builds_90d": 0,
+    "builds_approved_all": 0,
+    "builds_sent_back_all": 0,
+    "builds_tested_all": 0,
+    "builds_to_test": 0,
+    "name": "JumpTest Admin",
+    "role": "Admin",
+    "tasks_active": 0,
+    "team": null,
+    "to_retest": 0
+   },
+   {
+    "bugs_to_fix": 0,
+    "bugs_verified_all": 0,
+    "builds_90d": 0,
+    "builds_approved_all": 0,
+    "builds_sent_back_all": 0,
+    "builds_tested_all": 0,
+    "builds_to_test": 0,
+    "name": "Aarij Ahmed",
+    "role": "Project Manager",
+    "tasks_active": 0,
+    "team": null,
+    "to_retest": 0
+   }
+  ],
+  "projects": [
+   {
+    "blocking": 8,
+    "decisions": 0,
+    "done": 85,
+    "in_qa": 0,
+    "last_build": "2026-07-24",
+    "name": "POOT",
+    "tasks": 187,
+    "team": "Unit T"
+   },
+   {
+    "blocking": 1,
+    "decisions": 0,
+    "done": 0,
+    "in_qa": 0,
+    "last_build": "2026-08-06",
+    "name": "Wait4Me",
+    "tasks": 0,
+    "team": "Gamma Unit"
+   },
+   {
+    "blocking": 0,
+    "decisions": 0,
+    "done": 0,
+    "in_qa": 0,
+    "last_build": "2026-07-16",
+    "name": "myS8",
+    "tasks": 0,
+    "team": "Gamma Unit"
+   },
+   {
+    "blocking": 0,
+    "decisions": 0,
+    "done": 33,
+    "in_qa": 0,
+    "last_build": "2026-08-13",
+    "name": "Wild Womb",
+    "tasks": 75,
+    "team": "Dev Dynasty"
+   },
+   {
+    "blocking": 5,
+    "decisions": 8,
+    "done": 63,
+    "in_qa": 0,
+    "last_build": "2026-07-24",
+    "name": "Get Right",
+    "tasks": 197,
+    "team": "Gamma Unit"
+   },
+   {
+    "blocking": 13,
+    "decisions": 6,
+    "done": 77,
+    "in_qa": 2,
+    "last_build": "2026-07-29",
+    "name": "Fraime",
+    "tasks": 197,
+    "team": "Gamma Unit"
+   },
+   {
+    "blocking": 0,
+    "decisions": 0,
+    "done": 0,
+    "in_qa": 0,
+    "last_build": null,
+    "name": "InkBliss",
+    "tasks": 150,
+    "team": "Unit T"
+   },
+   {
+    "blocking": 5,
+    "decisions": 0,
+    "done": 0,
+    "in_qa": 0,
+    "last_build": "2026-08-12",
+    "name": "RivalFit",
+    "tasks": 277,
+    "team": "Gamma Unit"
+   },
+   {
+    "blocking": 48,
+    "decisions": 0,
+    "done": 0,
+    "in_qa": 1,
+    "last_build": "2026-08-10",
+    "name": "Highland Care",
+    "tasks": 0,
+    "team": "Dev Dynasty"
+   },
+   {
+    "blocking": 1,
+    "decisions": 0,
+    "done": 0,
+    "in_qa": 0,
+    "last_build": "2026-07-07",
+    "name": "Warrior For Children",
+    "tasks": 0,
+    "team": "Dev Dynasty"
+   },
+   {
+    "blocking": 2,
+    "decisions": 0,
+    "done": 0,
+    "in_qa": 0,
+    "last_build": "2026-07-14",
+    "name": "Chaperon",
+    "tasks": 0,
+    "team": "Dev Dynasty"
+   },
+   {
+    "blocking": 1,
+    "decisions": 0,
+    "done": 0,
+    "in_qa": 2,
+    "last_build": "2026-08-11",
+    "name": "SOSitter",
+    "tasks": 0,
+    "team": "Unit T"
+   },
+   {
+    "blocking": 2,
+    "decisions": 0,
+    "done": 0,
+    "in_qa": 0,
+    "last_build": "2026-07-31",
+    "name": "Kenosha Broad Casting",
+    "tasks": 0,
+    "team": "Unit T"
+   },
+   {
+    "blocking": 24,
+    "decisions": 1,
+    "done": 0,
+    "in_qa": 2,
+    "last_build": "2026-08-07",
+    "name": "OnQ",
+    "tasks": 0,
+    "team": "Dev Dynasty"
+   },
+   {
+    "blocking": 0,
+    "decisions": 0,
+    "done": 0,
+    "in_qa": 0,
+    "last_build": "2026-07-24",
+    "name": "Remember me well",
+    "tasks": 0,
+    "team": "Unit T"
+   },
+   {
+    "blocking": 0,
+    "decisions": 0,
+    "done": 0,
+    "in_qa": 1,
+    "last_build": "2026-08-14",
+    "name": "Pavblock",
+    "tasks": 0,
+    "team": "Unit T"
+   },
+   {
+    "blocking": 0,
+    "decisions": 0,
+    "done": 0,
+    "in_qa": 0,
+    "last_build": null,
+    "name": "God's Coloring Book",
+    "tasks": 0,
+    "team": "Unit T"
+   },
+   {
+    "blocking": 0,
+    "decisions": 0,
+    "done": 0,
+    "in_qa": 0,
+    "last_build": null,
+    "name": "BMS",
+    "tasks": 0,
+    "team": "Unit T"
+   },
+   {
+    "blocking": 0,
+    "decisions": 0,
+    "done": 0,
+    "in_qa": 0,
+    "last_build": null,
+    "name": "Horizon Pathways",
+    "tasks": 0,
+    "team": "Unit T"
+   },
+   {
+    "blocking": 0,
+    "decisions": 0,
+    "done": 0,
+    "in_qa": 0,
+    "last_build": "2026-07-01",
+    "name": "Prometrica",
+    "tasks": 0,
+    "team": "Unit T"
+   },
+   {
+    "blocking": 0,
+    "decisions": 0,
+    "done": 0,
+    "in_qa": 0,
+    "last_build": null,
+    "name": "Quick Connect",
+    "tasks": 0,
+    "team": "Unit T"
+   },
+   {
+    "blocking": 0,
+    "decisions": 0,
+    "done": 0,
+    "in_qa": 0,
+    "last_build": null,
+    "name": "Klenzera",
+    "tasks": 0,
+    "team": "Unit T"
+   },
+   {
+    "blocking": 0,
+    "decisions": 0,
+    "done": 0,
+    "in_qa": 0,
+    "last_build": null,
+    "name": "Flow Master",
+    "tasks": 0,
+    "team": "Unit T"
+   },
+   {
+    "blocking": 0,
+    "decisions": 0,
+    "done": 0,
+    "in_qa": 0,
+    "last_build": null,
+    "name": "Agents of Security",
+    "tasks": 0,
+    "team": "Unit T"
+   },
+   {
+    "blocking": 0,
+    "decisions": 0,
+    "done": 0,
+    "in_qa": 0,
+    "last_build": null,
+    "name": "GFG",
+    "tasks": 0,
+    "team": "Unit T"
+   },
+   {
+    "blocking": 0,
+    "decisions": 0,
+    "done": 0,
+    "in_qa": 0,
+    "last_build": null,
+    "name": "CRAVE",
+    "tasks": 0,
+    "team": "Unit T"
+   },
+   {
+    "blocking": 0,
+    "decisions": 0,
+    "done": 0,
+    "in_qa": 1,
+    "last_build": "2026-08-11",
+    "name": "Match Punk",
+    "tasks": 0,
+    "team": "Unit T"
+   },
+   {
+    "blocking": 0,
+    "decisions": 0,
+    "done": 0,
+    "in_qa": 0,
+    "last_build": null,
+    "name": "MEZA",
+    "tasks": 0,
+    "team": "Unit T"
+   },
+   {
+    "blocking": 1,
+    "decisions": 0,
+    "done": 0,
+    "in_qa": 0,
+    "last_build": "2026-07-24",
+    "name": "Univiz",
+    "tasks": 0,
+    "team": "Gamma Unit"
+   },
+   {
+    "blocking": 1,
+    "decisions": 0,
+    "done": 0,
+    "in_qa": 0,
+    "last_build": "2026-07-20",
+    "name": "VEVR",
+    "tasks": 0,
+    "team": "Unit T"
+   },
+   {
+    "blocking": 2,
+    "decisions": 1,
+    "done": 0,
+    "in_qa": 0,
+    "last_build": "2026-08-06",
+    "name": "Poke Rank",
+    "tasks": 0,
+    "team": "Dev Dynasty"
+   },
+   {
+    "blocking": 0,
+    "decisions": 0,
+    "done": 0,
+    "in_qa": 0,
+    "last_build": "2026-07-03",
+    "name": "JMD",
+    "tasks": 0,
+    "team": "Unit T"
+   },
+   {
+    "blocking": 0,
+    "decisions": 0,
+    "done": 0,
+    "in_qa": 0,
+    "last_build": null,
+    "name": "uKinnect",
+    "tasks": 0,
+    "team": "Unit T"
+   },
+   {
+    "blocking": 0,
+    "decisions": 0,
+    "done": 0,
+    "in_qa": 0,
+    "last_build": "2026-08-06",
+    "name": "MAHA",
+    "tasks": 0,
+    "team": "Unit T"
+   },
+   {
+    "blocking": 0,
+    "decisions": 0,
+    "done": 0,
+    "in_qa": 0,
+    "last_build": null,
+    "name": "Equilibrio",
+    "tasks": 0,
+    "team": "Unit T"
+   },
+   {
+    "blocking": 0,
+    "decisions": 0,
+    "done": 0,
+    "in_qa": 0,
+    "last_build": null,
+    "name": "Cantina",
+    "tasks": 0,
+    "team": "Dev Dynasty"
+   },
+   {
+    "blocking": 0,
+    "decisions": 0,
+    "done": 0,
+    "in_qa": 0,
+    "last_build": null,
+    "name": "ResQ",
+    "tasks": 0,
+    "team": "Dev Dynasty"
+   },
+   {
+    "blocking": 0,
+    "decisions": 0,
+    "done": 0,
+    "in_qa": 0,
+    "last_build": null,
+    "name": "GeezerGuide",
+    "tasks": 0,
+    "team": "Dev Dynasty"
+   },
+   {
+    "blocking": 0,
+    "decisions": 0,
+    "done": 0,
+    "in_qa": 0,
+    "last_build": null,
+    "name": "ACTIVE SOS",
+    "tasks": 0,
+    "team": "Gamma Unit"
+   },
+   {
+    "blocking": 0,
+    "decisions": 0,
+    "done": 0,
+    "in_qa": 0,
+    "last_build": null,
+    "name": "Ez-madrex",
+    "tasks": 0,
+    "team": "Gamma Unit"
+   },
+   {
+    "blocking": 0,
+    "decisions": 0,
+    "done": 0,
+    "in_qa": 0,
+    "last_build": null,
+    "name": "Gardners",
+    "tasks": 0,
+    "team": "Gamma Unit"
+   },
+   {
+    "blocking": 0,
+    "decisions": 0,
+    "done": 0,
+    "in_qa": 0,
+    "last_build": "2026-07-29",
+    "name": "Ready Go Delivery",
+    "tasks": 0,
+    "team": "Dev Dynasty"
+   },
+   {
+    "blocking": 0,
+    "decisions": 0,
+    "done": 4,
+    "in_qa": 0,
+    "last_build": null,
+    "name": "Buildify",
+    "tasks": 198,
+    "team": "Unit T"
+   },
+   {
+    "blocking": 9,
+    "decisions": 1,
+    "done": 0,
+    "in_qa": 0,
+    "last_build": "2026-07-29",
+    "name": "VoiceCast",
+    "tasks": 70,
+    "team": "Gamma Unit"
+   },
+   {
+    "blocking": 0,
+    "decisions": 0,
+    "done": 0,
+    "in_qa": 1,
+    "last_build": "2026-07-27",
+    "name": "Align Folks",
+    "tasks": 176,
+    "team": "Unit T"
+   },
+   {
+    "blocking": 0,
+    "decisions": 0,
+    "done": 0,
+    "in_qa": 1,
+    "last_build": "2026-07-14",
+    "name": "Cloud MD Connect",
+    "tasks": 255,
+    "team": "Unit T"
+   },
+   {
+    "blocking": 0,
+    "decisions": 0,
+    "done": 0,
+    "in_qa": 0,
+    "last_build": "2026-08-10",
+    "name": "Mind Body Building",
+    "tasks": 0,
+    "team": "Dev Dynasty"
+   },
+   {
+    "blocking": 0,
+    "decisions": 0,
+    "done": 0,
+    "in_qa": 0,
+    "last_build": null,
+    "name": "Friendli",
+    "tasks": 75,
+    "team": "Unit T"
+   },
+   {
+    "blocking": 33,
+    "decisions": 2,
+    "done": 200,
+    "in_qa": 3,
+    "last_build": "2026-08-14",
+    "name": "Otaku Haven",
+    "tasks": 223,
+    "team": "Gamma Unit"
+   },
+   {
+    "blocking": 0,
+    "decisions": 0,
+    "done": 0,
+    "in_qa": 0,
+    "last_build": null,
+    "name": "Welljourney",
+    "tasks": 118,
+    "team": "Unit T"
+   },
+   {
+    "blocking": 4,
+    "decisions": 0,
+    "done": 0,
+    "in_qa": 8,
+    "last_build": "2026-07-20",
+    "name": "Legacy Elite Pro",
+    "tasks": 156,
+    "team": "Unit T"
+   },
+   {
+    "blocking": 5,
+    "decisions": 2,
+    "done": 1,
+    "in_qa": 0,
+    "last_build": "2026-07-31",
+    "name": "Memory Meg",
+    "tasks": 115,
+    "team": "Gamma Unit"
+   },
+   {
+    "blocking": 0,
+    "decisions": 0,
+    "done": 0,
+    "in_qa": 0,
+    "last_build": "2026-07-28",
+    "name": "Covalent",
+    "tasks": 0,
+    "team": "Dev Dynasty"
+   },
+   {
+    "blocking": 2,
+    "decisions": 0,
+    "done": 50,
+    "in_qa": 3,
+    "last_build": "2026-08-11",
+    "name": "LyfeStyle",
+    "tasks": 191,
+    "team": "Gamma Unit"
+   },
+   {
+    "blocking": 21,
+    "decisions": 0,
+    "done": 0,
+    "in_qa": 2,
+    "last_build": "2026-08-14",
+    "name": "Tank Track",
+    "tasks": 134,
+    "team": "Dev Dynasty"
+   },
+   {
+    "blocking": 2,
+    "decisions": 0,
+    "done": 0,
+    "in_qa": 1,
+    "last_build": "2026-08-12",
+    "name": "Rozz Fix",
+    "tasks": 0,
+    "team": "Dev Dynasty"
+   },
+   {
+    "blocking": 9,
+    "decisions": 0,
+    "done": 6,
+    "in_qa": 0,
+    "last_build": "2026-11-13",
+    "name": "Grantopia",
+    "tasks": 157,
+    "team": "Gamma Unit"
+   },
+   {
+    "blocking": 0,
+    "decisions": 0,
+    "done": 79,
+    "in_qa": 0,
+    "last_build": "2026-08-12",
+    "name": "MindOver",
+    "tasks": 92,
+    "team": "Gamma Unit"
+   }
+  ],
+  "team_plan": [
+   {
+    "done": 0,
+    "done_90d": 0,
+    "name": "CMS",
+    "tasks": 0
+   },
+   {
+    "done": 33,
+    "done_90d": 0,
+    "name": "Dev Dynasty",
+    "tasks": 209
+   },
+   {
+    "done": 476,
+    "done_90d": 6,
+    "name": "Gamma Unit",
+    "tasks": 1519
+   },
+   {
+    "done": 89,
+    "done_90d": 0,
+    "name": "Unit T",
+    "tasks": 1315
+   }
+  ]
+ }
+}

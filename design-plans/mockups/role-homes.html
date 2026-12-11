@@ -1,0 +1,342 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Miaro Verify · Role homes (design mockup)</title>
+<link rel="stylesheet" href="kit.css">
+</head>
+<body>
+
+<div class="mc" role="region" aria-label="Mockup controls">
+  <span class="mc-title">Mockup controls</span>
+  <div class="mc-group"><span>Role</span><div class="seg" id="sw-role"></div></div>
+  <div class="mc-group"><span>State</span><div class="seg" id="sw-view"></div></div>
+  <div class="mc-group"><span>Width</span><div class="seg" id="sw-width"></div></div>
+  <span class="mc-note" id="mc-note"></span>
+</div>
+<div class="stage"><div class="frame-wrap" id="wrap"><div class="frame fixed" id="frame"></div></div></div>
+<script src="kit.js"></script>
+
+<script>
+/* ---------------------------------------------------------------------------
+   Six role homes on ONE pattern (plan §5, "Decided: B · Team matrix"):
+   header · one-line summary · [line above] · matrix · strip · 480px side panel.
+   Only rows, columns and words change per role.
+   Data: staging-data-2026-12-11.json, including its "full" rows. Read-only.
+--------------------------------------------------------------------------- */
+const FULL = {"people":[{"bugs_to_fix":0,"bugs_verified_all":0,"builds_90d":0,"builds_approved_all":0,"builds_sent_back_all":0,"builds_tested_all":0,"builds_to_test":0,"name":"Danish Imran","role":"Developer","tasks_active":0,"team":"CMS","to_retest":0},{"bugs_to_fix":0,"bugs_verified_all":0,"builds_90d":0,"builds_approved_all":0,"builds_sent_back_all":0,"builds_tested_all":0,"builds_to_test":0,"name":"Asad Ali","role":"Team Lead","tasks_active":0,"team":"CMS","to_retest":0},{"bugs_to_fix":0,"bugs_verified_all":0,"builds_90d":0,"builds_approved_all":6,"builds_sent_back_all":2,"builds_tested_all":0,"builds_to_test":0,"name":"Arqam","role":"Developer","tasks_active":0,"team":"Dev Dynasty","to_retest":0},{"bugs_to_fix":0,"bugs_verified_all":0,"builds_90d":0,"builds_approved_all":5,"builds_sent_back_all":3,"builds_tested_all":0,"builds_to_test":0,"name":"Muhammad Essa","role":"Developer","tasks_active":0,"team":"Dev Dynasty","to_retest":0},{"bugs_to_fix":19,"bugs_verified_all":0,"builds_90d":0,"builds_approved_all":2,"builds_sent_back_all":1,"builds_tested_all":0,"builds_to_test":0,"name":"Usman Siddiqui","role":"Developer","tasks_active":0,"team":"Dev Dynasty","to_retest":0},{"bugs_to_fix":0,"bugs_verified_all":0,"builds_90d":0,"builds_approved_all":2,"builds_sent_back_all":1,"builds_tested_all":0,"builds_to_test":0,"name":"Rashid Khan","role":"Developer","tasks_active":0,"team":"Dev Dynasty","to_retest":0},{"bugs_to_fix":0,"bugs_verified_all":0,"builds_90d":0,"builds_approved_all":5,"builds_sent_back_all":0,"builds_tested_all":0,"builds_to_test":0,"name":"Muhammad Zubair","role":"Developer","tasks_active":0,"team":"Dev Dynasty","to_retest":0},{"bugs_to_fix":24,"bugs_verified_all":0,"builds_90d":0,"builds_approved_all":3,"builds_sent_back_all":1,"builds_tested_all":0,"builds_to_test":0,"name":"Syed Maaz","role":"Developer","tasks_active":0,"team":"Dev Dynasty","to_retest":0},{"bugs_to_fix":0,"bugs_verified_all":412,"builds_90d":0,"builds_approved_all":0,"builds_sent_back_all":0,"builds_tested_all":32,"builds_to_test":5,"name":"M.Uzair","role":"QA","tasks_active":0,"team":"Dev Dynasty","to_retest":64},{"bugs_to_fix":0,"bugs_verified_all":4,"builds_90d":0,"builds_approved_all":0,"builds_sent_back_all":0,"builds_tested_all":0,"builds_to_test":0,"name":"Syed Mohtashim Kamal","role":"Team Lead","tasks_active":0,"team":"Dev Dynasty","to_retest":0},{"bugs_to_fix":1,"bugs_verified_all":0,"builds_90d":0,"builds_approved_all":0,"builds_sent_back_all":1,"builds_tested_all":0,"builds_to_test":0,"name":"Ahmed Shah","role":"Developer","tasks_active":0,"team":"Gamma Unit","to_retest":0},{"bugs_to_fix":9,"bugs_verified_all":0,"builds_90d":0,"builds_approved_all":0,"builds_sent_back_all":2,"builds_tested_all":0,"builds_to_test":0,"name":"Syed Ansar","role":"Developer","tasks_active":0,"team":"Gamma Unit","to_retest":0},{"bugs_to_fix":5,"bugs_verified_all":0,"builds_90d":0,"builds_approved_all":3,"builds_sent_back_all":3,"builds_tested_all":0,"builds_to_test":0,"name":"Rashid Ali","role":"Developer","tasks_active":0,"team":"Gamma Unit","to_retest":0},{"bugs_to_fix":2,"bugs_verified_all":0,"builds_90d":0,"builds_approved_all":8,"builds_sent_back_all":2,"builds_tested_all":0,"builds_to_test":0,"name":"Abdul Wasi","role":"Developer","tasks_active":0,"team":"Gamma Unit","to_retest":0},{"bugs_to_fix":0,"bugs_verified_all":0,"builds_90d":0,"builds_approved_all":0,"builds_sent_back_all":1,"builds_tested_all":0,"builds_to_test":0,"name":"hammad khan","role":"Developer","tasks_active":0,"team":"Gamma Unit","to_retest":0},{"bugs_to_fix":19,"bugs_verified_all":0,"builds_90d":0,"builds_approved_all":0,"builds_sent_back_all":2,"builds_tested_all":0,"builds_to_test":0,"name":"shayan","role":"Developer","tasks_active":0,"team":"Gamma Unit","to_retest":0},{"bugs_to_fix":5,"bugs_verified_all":0,"builds_90d":0,"builds_approved_all":5,"builds_sent_back_all":3,"builds_tested_all":0,"builds_to_test":0,"name":"Shujaat ullah Khan","role":"Developer","tasks_active":0,"team":"Gamma Unit","to_retest":0},{"bugs_to_fix":0,"bugs_verified_all":16,"builds_90d":3,"builds_approved_all":2,"builds_sent_back_all":0,"builds_tested_all":0,"builds_to_test":0,"name":"Ahmed Hakim Ali","role":"Manager","tasks_active":0,"team":"Gamma Unit","to_retest":0},{"bugs_to_fix":0,"bugs_verified_all":373,"builds_90d":0,"builds_approved_all":0,"builds_sent_back_all":0,"builds_tested_all":28,"builds_to_test":8,"name":"Kainat Jabbar","role":"QA","tasks_active":0,"team":"Gamma Unit","to_retest":90},{"bugs_to_fix":0,"bugs_verified_all":0,"builds_90d":0,"builds_approved_all":0,"builds_sent_back_all":0,"builds_tested_all":0,"builds_to_test":0,"name":"Jawad Dawood","role":"QA","tasks_active":0,"team":"Gamma Unit","to_retest":0},{"bugs_to_fix":0,"bugs_verified_all":2,"builds_90d":0,"builds_approved_all":0,"builds_sent_back_all":0,"builds_tested_all":1,"builds_to_test":0,"name":"testing qa","role":"QA","tasks_active":0,"team":"Gamma Unit","to_retest":1},{"bugs_to_fix":0,"bugs_verified_all":0,"builds_90d":0,"builds_approved_all":0,"builds_sent_back_all":0,"builds_tested_all":0,"builds_to_test":0,"name":"(no display name)","role":"Developer","tasks_active":0,"team":"Unit T","to_retest":0},{"bugs_to_fix":0,"bugs_verified_all":0,"builds_90d":0,"builds_approved_all":0,"builds_sent_back_all":0,"builds_tested_all":0,"builds_to_test":0,"name":"adil jamil","role":"Developer","tasks_active":0,"team":"Unit T","to_retest":0},{"bugs_to_fix":0,"bugs_verified_all":0,"builds_90d":0,"builds_approved_all":0,"builds_sent_back_all":0,"builds_tested_all":0,"builds_to_test":0,"name":"Hammad Qazi","role":"Developer","tasks_active":0,"team":"Unit T","to_retest":0},{"bugs_to_fix":0,"bugs_verified_all":0,"builds_90d":0,"builds_approved_all":4,"builds_sent_back_all":0,"builds_tested_all":0,"builds_to_test":0,"name":"Asadullah Phull","role":"Developer","tasks_active":0,"team":"Unit T","to_retest":0},{"bugs_to_fix":0,"bugs_verified_all":0,"builds_90d":0,"builds_approved_all":0,"builds_sent_back_all":0,"builds_tested_all":0,"builds_to_test":0,"name":"Muhammad Khubaib chohan","role":"Developer","tasks_active":0,"team":"Unit T","to_retest":0},{"bugs_to_fix":0,"bugs_verified_all":0,"builds_90d":0,"builds_approved_all":12,"builds_sent_back_all":0,"builds_tested_all":0,"builds_to_test":0,"name":"Muhammad Almas","role":"Developer","tasks_active":0,"team":"Unit T","to_retest":0},{"bugs_to_fix":0,"bugs_verified_all":0,"builds_90d":0,"builds_approved_all":2,"builds_sent_back_all":0,"builds_tested_all":0,"builds_to_test":0,"name":"danish patel","role":"Developer","tasks_active":0,"team":"Unit T","to_retest":0},{"bugs_to_fix":8,"bugs_verified_all":0,"builds_90d":0,"builds_approved_all":7,"builds_sent_back_all":2,"builds_tested_all":0,"builds_to_test":0,"name":"Kashan Ali","role":"Developer","tasks_active":0,"team":"Unit T","to_retest":0},{"bugs_to_fix":5,"bugs_verified_all":0,"builds_90d":0,"builds_approved_all":6,"builds_sent_back_all":0,"builds_tested_all":0,"builds_to_test":0,"name":"Muhammad Mustafa","role":"Developer","tasks_active":2,"team":"Unit T","to_retest":0},{"bugs_to_fix":0,"bugs_verified_all":0,"builds_90d":0,"builds_approved_all":3,"builds_sent_back_all":0,"builds_tested_all":0,"builds_to_test":0,"name":"Muhammad Farooq","role":"Developer","tasks_active":0,"team":"Unit T","to_retest":0},{"bugs_to_fix":0,"bugs_verified_all":23,"builds_90d":0,"builds_approved_all":0,"builds_sent_back_all":0,"builds_tested_all":30,"builds_to_test":14,"name":"Muhammad Usama","role":"QA","tasks_active":0,"team":"Unit T","to_retest":3},{"bugs_to_fix":0,"bugs_verified_all":0,"builds_90d":0,"builds_approved_all":0,"builds_sent_back_all":0,"builds_tested_all":0,"builds_to_test":0,"name":"Taimoor Hussain","role":"Team Lead","tasks_active":0,"team":"Unit T","to_retest":0},{"bugs_to_fix":0,"bugs_verified_all":0,"builds_90d":0,"builds_approved_all":0,"builds_sent_back_all":0,"builds_tested_all":0,"builds_to_test":0,"name":"Wajahatullah Khan","role":"Admin","tasks_active":0,"team":null,"to_retest":0},{"bugs_to_fix":0,"bugs_verified_all":0,"builds_90d":0,"builds_approved_all":0,"builds_sent_back_all":0,"builds_tested_all":0,"builds_to_test":0,"name":"JumpTest Admin","role":"Admin","tasks_active":0,"team":null,"to_retest":0},{"bugs_to_fix":0,"bugs_verified_all":0,"builds_90d":0,"builds_approved_all":0,"builds_sent_back_all":0,"builds_tested_all":0,"builds_to_test":0,"name":"Aarij Ahmed","role":"Project Manager","tasks_active":0,"team":null,"to_retest":0}],"projects":[{"blocking":8,"decisions":0,"done":85,"in_qa":0,"last_build":"2026-07-24","name":"POOT","tasks":187,"team":"Unit T"},{"blocking":1,"decisions":0,"done":0,"in_qa":0,"last_build":"2026-08-06","name":"Wait4Me","tasks":0,"team":"Gamma Unit"},{"blocking":0,"decisions":0,"done":0,"in_qa":0,"last_build":"2026-07-16","name":"myS8","tasks":0,"team":"Gamma Unit"},{"blocking":0,"decisions":0,"done":33,"in_qa":0,"last_build":"2026-08-13","name":"Wild Womb","tasks":75,"team":"Dev Dynasty"},{"blocking":5,"decisions":8,"done":63,"in_qa":0,"last_build":"2026-07-24","name":"Get Right","tasks":197,"team":"Gamma Unit"},{"blocking":13,"decisions":6,"done":77,"in_qa":2,"last_build":"2026-07-29","name":"Fraime","tasks":197,"team":"Gamma Unit"},{"blocking":0,"decisions":0,"done":0,"in_qa":0,"last_build":null,"name":"InkBliss","tasks":150,"team":"Unit T"},{"blocking":5,"decisions":0,"done":0,"in_qa":0,"last_build":"2026-08-12","name":"RivalFit","tasks":277,"team":"Gamma Unit"},{"blocking":48,"decisions":0,"done":0,"in_qa":1,"last_build":"2026-08-10","name":"Highland Care","tasks":0,"team":"Dev Dynasty"},{"blocking":1,"decisions":0,"done":0,"in_qa":0,"last_build":"2026-07-07","name":"Warrior For Children","tasks":0,"team":"Dev Dynasty"},{"blocking":2,"decisions":0,"done":0,"in_qa":0,"last_build":"2026-07-14","name":"Chaperon","tasks":0,"team":"Dev Dynasty"},{"blocking":1,"decisions":0,"done":0,"in_qa":2,"last_build":"2026-08-11","name":"SOSitter","tasks":0,"team":"Unit T"},{"blocking":2,"decisions":0,"done":0,"in_qa":0,"last_build":"2026-07-31","name":"Kenosha Broad Casting","tasks":0,"team":"Unit T"},{"blocking":24,"decisions":1,"done":0,"in_qa":2,"last_build":"2026-08-07","name":"OnQ","tasks":0,"team":"Dev Dynasty"},{"blocking":0,"decisions":0,"done":0,"in_qa":0,"last_build":"2026-07-24","name":"Remember me well","tasks":0,"team":"Unit T"},{"blocking":0,"decisions":0,"done":0,"in_qa":1,"last_build":"2026-08-14","name":"Pavblock","tasks":0,"team":"Unit T"},{"blocking":0,"decisions":0,"done":0,"in_qa":0,"last_build":null,"name":"God's Coloring Book","tasks":0,"team":"Unit T"},{"blocking":0,"decisions":0,"done":0,"in_qa":0,"last_build":null,"name":"BMS","tasks":0,"team":"Unit T"},{"blocking":0,"decisions":0,"done":0,"in_qa":0,"last_build":null,"name":"Horizon Pathways","tasks":0,"team":"Unit T"},{"blocking":0,"decisions":0,"done":0,"in_qa":0,"last_build":"2026-07-01","name":"Prometrica","tasks":0,"team":"Unit T"},{"blocking":0,"decisions":0,"done":0,"in_qa":0,"last_build":null,"name":"Quick Connect","tasks":0,"team":"Unit T"},{"blocking":0,"decisions":0,"done":0,"in_qa":0,"last_build":null,"name":"Klenzera","tasks":0,"team":"Unit T"},{"blocking":0,"decisions":0,"done":0,"in_qa":0,"last_build":null,"name":"Flow Master","tasks":0,"team":"Unit T"},{"blocking":0,"decisions":0,"done":0,"in_qa":0,"last_build":null,"name":"Agents of Security","tasks":0,"team":"Unit T"},{"blocking":0,"decisions":0,"done":0,"in_qa":0,"last_build":null,"name":"GFG","tasks":0,"team":"Unit T"},{"blocking":0,"decisions":0,"done":0,"in_qa":0,"last_build":null,"name":"CRAVE","tasks":0,"team":"Unit T"},{"blocking":0,"decisions":0,"done":0,"in_qa":1,"last_build":"2026-08-11","name":"Match Punk","tasks":0,"team":"Unit T"},{"blocking":0,"decisions":0,"done":0,"in_qa":0,"last_build":null,"name":"MEZA","tasks":0,"team":"Unit T"},{"blocking":1,"decisions":0,"done":0,"in_qa":0,"last_build":"2026-07-24","name":"Univiz","tasks":0,"team":"Gamma Unit"},{"blocking":1,"decisions":0,"done":0,"in_qa":0,"last_build":"2026-07-20","name":"VEVR","tasks":0,"team":"Unit T"},{"blocking":2,"decisions":1,"done":0,"in_qa":0,"last_build":"2026-08-06","name":"Poke Rank","tasks":0,"team":"Dev Dynasty"},{"blocking":0,"decisions":0,"done":0,"in_qa":0,"last_build":"2026-07-03","name":"JMD","tasks":0,"team":"Unit T"},{"blocking":0,"decisions":0,"done":0,"in_qa":0,"last_build":null,"name":"uKinnect","tasks":0,"team":"Unit T"},{"blocking":0,"decisions":0,"done":0,"in_qa":0,"last_build":"2026-08-06","name":"MAHA","tasks":0,"team":"Unit T"},{"blocking":0,"decisions":0,"done":0,"in_qa":0,"last_build":null,"name":"Equilibrio","tasks":0,"team":"Unit T"},{"blocking":0,"decisions":0,"done":0,"in_qa":0,"last_build":null,"name":"Cantina","tasks":0,"team":"Dev Dynasty"},{"blocking":0,"decisions":0,"done":0,"in_qa":0,"last_build":null,"name":"ResQ","tasks":0,"team":"Dev Dynasty"},{"blocking":0,"decisions":0,"done":0,"in_qa":0,"last_build":null,"name":"GeezerGuide","tasks":0,"team":"Dev Dynasty"},{"blocking":0,"decisions":0,"done":0,"in_qa":0,"last_build":null,"name":"ACTIVE SOS","tasks":0,"team":"Gamma Unit"},{"blocking":0,"decisions":0,"done":0,"in_qa":0,"last_build":null,"name":"Ez-madrex","tasks":0,"team":"Gamma Unit"},{"blocking":0,"decisions":0,"done":0,"in_qa":0,"last_build":null,"name":"Gardners","tasks":0,"team":"Gamma Unit"},{"blocking":0,"decisions":0,"done":0,"in_qa":0,"last_build":"2026-07-29","name":"Ready Go Delivery","tasks":0,"team":"Dev Dynasty"},{"blocking":0,"decisions":0,"done":4,"in_qa":0,"last_build":null,"name":"Buildify","tasks":198,"team":"Unit T"},{"blocking":9,"decisions":1,"done":0,"in_qa":0,"last_build":"2026-07-29","name":"VoiceCast","tasks":70,"team":"Gamma Unit"},{"blocking":0,"decisions":0,"done":0,"in_qa":1,"last_build":"2026-07-27","name":"Align Folks","tasks":176,"team":"Unit T"},{"blocking":0,"decisions":0,"done":0,"in_qa":1,"last_build":"2026-07-14","name":"Cloud MD Connect","tasks":255,"team":"Unit T"},{"blocking":0,"decisions":0,"done":0,"in_qa":0,"last_build":"2026-08-10","name":"Mind Body Building","tasks":0,"team":"Dev Dynasty"},{"blocking":0,"decisions":0,"done":0,"in_qa":0,"last_build":null,"name":"Friendli","tasks":75,"team":"Unit T"},{"blocking":33,"decisions":2,"done":200,"in_qa":3,"last_build":"2026-08-14","name":"Otaku Haven","tasks":223,"team":"Gamma Unit"},{"blocking":0,"decisions":0,"done":0,"in_qa":0,"last_build":null,"name":"Welljourney","tasks":118,"team":"Unit T"},{"blocking":4,"decisions":0,"done":0,"in_qa":8,"last_build":"2026-07-20","name":"Legacy Elite Pro","tasks":156,"team":"Unit T"},{"blocking":5,"decisions":2,"done":1,"in_qa":0,"last_build":"2026-07-31","name":"Memory Meg","tasks":115,"team":"Gamma Unit"},{"blocking":0,"decisions":0,"done":0,"in_qa":0,"last_build":"2026-07-28","name":"Covalent","tasks":0,"team":"Dev Dynasty"},{"blocking":2,"decisions":0,"done":50,"in_qa":3,"last_build":"2026-08-11","name":"LyfeStyle","tasks":191,"team":"Gamma Unit"},{"blocking":21,"decisions":0,"done":0,"in_qa":2,"last_build":"2026-08-14","name":"Tank Track","tasks":134,"team":"Dev Dynasty"},{"blocking":2,"decisions":0,"done":0,"in_qa":1,"last_build":"2026-08-12","name":"Rozz Fix","tasks":0,"team":"Dev Dynasty"},{"blocking":9,"decisions":0,"done":6,"in_qa":0,"last_build":"2026-11-13","name":"Grantopia","tasks":157,"team":"Gamma Unit"},{"blocking":0,"decisions":0,"done":79,"in_qa":0,"last_build":"2026-08-12","name":"MindOver","tasks":92,"team":"Gamma Unit"}],"team_plan":[{"done":0,"done_90d":0,"name":"CMS","tasks":0},{"done":33,"done_90d":0,"name":"Dev Dynasty","tasks":209},{"done":476,"done_90d":6,"name":"Gamma Unit","tasks":1519},{"done":89,"done_90d":0,"name":"Unit T","tasks":1315}]};
+const TODAY = new Date('2026-12-11');
+const S = {role:'manager',view:'normal',width:1440,open:{},sub:{},mode:'people',cell:null,retrying:false};
+
+/* ---------- derived data ---------- */
+const P = FULL.people.map(p=>Object.assign({},p,{load:p.bugs_to_fix+p.to_retest+p.builds_to_test+p.tasks_active,
+  shown:p.name.includes('@')?'(no display name)':p.name}));
+const PR = FULL.projects.map(p=>Object.assign({},p,{pct:p.tasks?Math.round(p.done/p.tasks*100):null,
+  days:p.last_build?Math.round((TODAY-new Date(p.last_build))/864e5):null}));
+const median = a => { const s=a.slice().sort((x,y)=>x-y), n=s.length; return n?(n%2?s[(n-1)/2]:(s[n/2-1]+s[n/2])/2):0; };
+const OVER = {MindOver:['Mobile App','25 May',200,86],Fraime:['Web App','24 Jul',140,0],'Align Folks':['Mobile App','31 Aug',102,0],Grantopia:['Mobile App','4 Sep',98,5]};
+const TEAMS = [['Gamma Unit',null,15,3],['Dev Dynasty','Syed Mohtashim Kamal',14,0],['Unit T','Taimoor Hussain',29,0],['CMS','Asad Ali',70,0]].map(([n,lead,projects,b30])=>{
+  const people=P.filter(p=>p.team===n).sort((a,b)=>b.load-a.load), projs=PR.filter(p=>p.team===n);
+  const plan=FULL.team_plan.find(t=>t.name===n), sum=k=>projs.reduce((s,p)=>s+p[k],0), psum=k=>people.reduce((s,p)=>s+p[k],0);
+  return {n,lead,projects,b30,people,projs,plan,pct:plan.tasks?Math.round(plan.done/plan.tasks*100):null,
+    blocking:sum('blocking'),inQa:sum('in_qa'),dec:sum('decisions'),retest:psum('to_retest'),toTest:psum('builds_to_test'),
+    normal:median(people.map(p=>p.load)),busy:people[0],qa:people.filter(p=>p.role==='QA').length,
+    over:projs.filter(p=>OVER[p.name]).sort((a,b)=>OVER[b.name][2]-OVER[a.name][2])};
+});
+const team = n => TEAMS.find(t=>t.n===n);
+const N = n => n.toLocaleString('en-US');
+const fmtDate = s => new Date(s).toLocaleDateString('en-GB',{day:'numeric',month:'short'});
+const oTeam = n => 'Opens Team page · '+n, oPers = n => 'Opens person · '+n+' · open items', oProj = n => 'Opens project · '+n;
+const im = pct => `<span class="im"><b style="width:${Math.max(0,Math.min(100,pct))}%"></b></span>`;
+const C = (k,w,fig,sb,m) => ({k,w,fig,sb,m});
+const topOf = (list,key,n=2) => list.filter(x=>x[key]>0).sort((a,b)=>b[key]-a[key]).slice(0,n).map(x=>`${x.shown||x.name} ${x[key]}`).join(' · ');
+
+/* ---------- cells: team rows ---------- */
+function teamCell(t,c){
+  if(c==='progress'){
+    if(t.n==='CMS') return C('good','Steady','88<small>CMS tasks done</small>','19 in progress · no plan tasks',82);
+    const sb=`${N(t.plan.done)} of ${N(t.plan.tasks)} tasks · ${t.b30} builds in 30 days`;
+    return t.b30 ? C('good','Shipping',t.pct+'%<small>of plan</small>',sb,t.pct) : C('warn','No builds in 30 days',t.pct+'%<small>of plan</small>',sb,t.pct);
+  }
+  if(c==='quality'){
+    const k=t.blocking>=50?'risk':'good', w=t.blocking>=100?'Highest':t.blocking>=50?'High':t.blocking?'Low':'Clear';
+    return C(k,w,t.blocking+'<small>blocking</small>',topOf(t.projs,'blocking')||'No bugs recorded',t.blocking);
+  }
+  if(c==='flow'){
+    if(!t.inQa&&!t.retest) return C('neutral','No builds','0<small>in QA</small>','CMS work only',0);
+    if(t.retest>=50) return C(t.dec&&!t.lead?'risk':'warn',t.dec&&!t.lead?'Blocked on QA':'Waiting on QA',t.retest+'<small>re-tests waiting</small>',`${t.inQa} builds in QA · ${t.dec} decisions${t.lead?'':', no lead'}`,t.retest/161*100);
+    return C('warn','Most builds in QA',t.inQa+'<small>builds in QA</small>',`${t.retest} re-tests · ${t.dec} decisions waiting`,t.inQa/29*100);
+  }
+  if(c==='workload'){
+    const b=t.busy, free=t.people.filter(p=>p.load===0&&!['Team Lead','Manager'].includes(p.role)).length;
+    if(!b.load) return C('good','Even','0<small>items waiting</small>',t.people.length+' people · nothing waiting',0);
+    return C(b.load>=50?'risk':'warn',b.load>=50?'Uneven':'One busy tester',b.load+`<small>vs normal ${t.normal}</small>`,`${b.shown} · ${free} people free`,b.load);
+  }
+  if(c==='dates'){
+    if(!t.over.length) return C('neutral','Nothing due','0<small>in 30 days</small>','No dates passed',0);
+    const o=OVER[t.over[0].name];
+    return C('risk',t.over.length+(t.over.length>1?' dates passed':' date passed'),o[2]+'<small>days, oldest</small>',t.over.map(p=>p.name).join(' · '),o[2]/2);
+  }
+  /* setup (Admin) */
+  if(!t.lead) return C('risk','No Team Lead','1<small>gap</small>',`QA assigned: ${t.qa} · Manager still listed here`,100);
+  if(t.n==='Unit T') return C('warn','1 profile incomplete','1<small>gap</small>','Lead set · 1 QA · 1 person has no display name',50);
+  if(!t.qa) return C('neutral','No QA assigned','0<small>gaps</small>','Lead set · CMS work needs no QA',0);
+  return C('good','Complete','0<small>gaps</small>',`Lead set · ${t.qa} QA for ${t.people.length} people`,0);
+}
+/* ---------- cells: person rows (Team Lead) ---------- */
+function personCell(p,c,t){
+  if(c==='work') return p.tasks_active ? C('good','In progress',p.tasks_active+'<small>tasks</small>','in progress now',p.tasks_active/2*100) : C('neutral','Nothing active','0<small>tasks</small>','none in progress',0);
+  if(c==='bugs') return p.bugs_to_fix ? C(p.bugs_to_fix>=8?'warn':'neutral',p.bugs_to_fix>=8?'Most on the team':'Normal',p.bugs_to_fix+'<small>to fix</small>','blocking, open',p.bugs_to_fix/8*100) : C('good','Clear','0<small>to fix</small>','none waiting',0);
+  if(c==='qa'){ const q=p.builds_to_test+p.to_retest;
+    if(p.role!=='QA') return C('neutral','Not a tester','0<small>in queue</small>',p.role,0);
+    return q ? C(q>=10?'warn':'neutral',q>=10?'Whole team queue':'Normal',q+'<small>in queue</small>',`${p.builds_to_test} builds · ${p.to_retest} re-tests`,q/17*100) : C('good','Clear','0<small>in queue</small>','nothing to test',0); }
+  if(c==='back') return p.builds_sent_back_all ? C('warn','Sent back',p.builds_sent_back_all+'<small>to date</small>',`${p.builds_approved_all} approved`,p.builds_sent_back_all/3*100) : C(p.builds_approved_all?'good':'neutral',p.builds_approved_all?'None sent back':'No builds yet','0<small>to date</small>',`${p.builds_approved_all} approved`,0);
+  return p.load ? C(p.load>=10?'risk':p.load>t.normal?'warn':'neutral',p.load>=10?'Overloaded':'Above normal',p.load+`<small>vs normal ${t.normal}</small>`,'waiting on them',p.load/17*100) : C('good','Free','0<small>items</small>','can take work',0);
+}
+/* ---------- cells: project rows ---------- */
+function projCell(p,c){
+  if(c==='progress') return p.pct==null ? C('neutral','No plan','0<small>tasks</small>','none set',0) : C(p.pct>=80?'good':p.pct>0?'neutral':'warn',p.pct>=80?'Nearly done':p.pct>0?'In progress':'Not started',p.pct+'%',`${p.done} of ${p.tasks}`,p.pct);
+  if(c==='blocking'||c==='quality') return p.blocking ? C(p.blocking>=20?'risk':p.blocking>=4?'warn':'neutral',p.blocking>=20?'High':p.blocking>=4?'Needs attention':'Low',p.blocking+'<small>blocking</small>','critical + major',p.blocking/48*100) : C('good','Clear','0<small>blocking</small>','none open',0);
+  if(c==='inqa'||c==='flow') return p.in_qa ? C(p.in_qa>=5?'warn':'neutral',p.in_qa>=5?'Queue building':'In QA',p.in_qa+'<small>builds in QA</small>',`${p.decisions} decisions`,p.in_qa/8*100) : C('neutral','Nothing in QA','0<small>builds</small>',`${p.decisions} decisions`,0);
+  if(c==='decisions') return p.decisions ? C('warn','Waiting',p.decisions+'<small>decisions</small>','to approve or reject',p.decisions/8*100) : C('good','None','0<small>decisions</small>','nothing to decide',0);
+  if(c==='date'){ const o=OVER[p.name]; return o ? C('risk','Overdue',o[2]+'<small>days</small>',`${o[0]} · ${o[1]}`,o[2]/2) : C('neutral','Nothing due','0<small>in 30 days</small>','no date passed',0); }
+  /* last build */
+  if(p.days==null) return C('neutral','No builds yet','0<small>builds</small>','none submitted',0);
+  return C(p.days<=30?'good':'warn',p.days<=30?'Recent':'Quiet',p.days+'<small>days ago</small>','since '+fmtDate(p.last_build),Math.min(100,p.days/170*100));
+}
+
+/* ---------- people lists used by strips ---------- */
+const byLoad = P.slice().sort((a,b)=>b.load-a.load);
+const pl = (p,txt) => ({t:lk(p.shown,oPers(p.name)),s:txt});
+const SUPPORT = byLoad.slice(0,3).map(p=>pl(p,`${p.role}, ${p.team} · ${p.load} items, team normal ${team(p.team).normal}`));
+const WELL = [
+  pl(P.find(p=>p.name==='Muhammad Almas'),'12 builds approved, none sent back, to date'),
+  pl(P.find(p=>p.name==='M.Uzair'),'412 bugs verified, 32 builds tested, to date'),
+  pl(P.find(p=>p.name==='Kainat Jabbar'),'373 bugs verified, 28 builds tested, to date')];
+
+/* ---------- side panel bodies ---------- */
+const rows = list => `<div class="pl-list">${list.map(r=>`<div class="pl-row"><span>${r[0]}</span><div class="meter-bar"><b style="width:${Math.min(100,r[1])}%"></b></div><span class="v">${r[2]}</span></div>`).join('')}</div>`;
+const facts = list => `<dl class="facts" style="padding:0">${list.map(f=>`<dt>${f[0]}</dt><dd>${f[1]}</dd>`).join('')}</dl>`;
+function panelTeam(t,c,role){
+  const A = (primary,opens) => [btn(primary,opens,'btn-primary'),btn('Open Team page',oTeam(t.n))];
+  if(c==='workload'){ const mx=Math.max(1,t.busy.load);
+    return {body:`<p class="sec-t">People, by waiting items · team normal ${t.normal}</p>${rows(t.people.map(p=>[lk(p.shown,oPers(p.name))+` <span class="muted">${p.role}</span>`,p.load/mx*100,p.load]))}`,
+      acts:A('Move a person to another team','Opens People · '+t.n+' · change team')}; }
+  if(c==='quality'){ const l=t.projs.filter(p=>p.blocking).sort((a,b)=>b.blocking-a.blocking);
+    return {body:`<p class="sec-t">Projects with blocking bugs · ${t.blocking} in total</p>${l.length?rows(l.map(p=>[lk(p.name,oProj(p.name)),p.blocking/l[0].blocking*100,p.blocking])):'<span class="muted">No bugs recorded.</span>'}`,
+      acts:A('Open bugs by project','Opens Bugs · '+t.n+' · critical + major, by project')}; }
+  if(c==='flow'){ const l=t.projs.filter(p=>p.in_qa).sort((a,b)=>b.in_qa-a.in_qa);
+    return {body:facts([['Builds in QA',lk(t.inQa,'Opens Builds · '+t.n+' · in QA')+' <span class="muted">of 29 company-wide</span>'],['Bugs QA must re-test',lk(t.retest,'Opens Bugs · '+t.n+' · fixed, waiting for QA to re-test')+' <span class="muted">of 161 company-wide</span>'],['Decisions waiting',(t.dec?lk(t.dec,'Opens Bugs · '+t.n+' · waiting for a Team Lead decision'):'0')+(t.lead?'':' '+st('risk','No Team Lead'))],['Testers',t.qa+' for '+t.people.length+' people']])
+      +(l.length?`<p class="sec-t" style="margin-top:8px">Builds in QA, by project</p>${rows(l.map(p=>[lk(p.name,oProj(p.name)),p.in_qa/l[0].in_qa*100,p.in_qa]))}`:'')
+      +`<div class="pnote">The Team Lead works these items one by one. Here they are a signal for the team${t.lead?'.':', and yours until it has a lead.'}</div>`,
+      acts:A(t.lead?'Assign a tester':'Assign a Team Lead',t.lead?'Opens People · '+t.n+' · QA':'Opens People · filtered to Team Leads')}; }
+  if(c==='dates') return {body:t.over.length?`<p class="sec-t">Platform dates passed</p>${rows(t.over.map(p=>{const o=OVER[p.name];return [lk(p.name,'Opens '+p.name+' · Plan tab at '+o[0])+` <span class="muted">${o[0]} · ${o[1]} · ${o[3]}% done</span>`,o[2]/2,o[2]+'d'];}))}<div class="pnote">Nothing is due in the next 30 days.</div>`:`<div class="pnote">No platform dates have passed and none fall in the next 30 days.</div>`,
+      acts:A('Open project plans','Opens Projects · '+t.n+' · date passed')};
+  if(c==='setup') return {body:facts([['Team Lead',t.lead||st('risk','Not set')],['QA assigned',t.qa?t.qa+' ('+t.people.filter(p=>p.role==='QA').map(p=>p.shown).join(', ')+')':'None'],['People',t.people.length],['Projects',t.projects]])
+      +(t.lead?'':'<div class="pnote">Ahmed Hakim Ali is now the department Manager but is still listed in Gamma Unit. The team has no Team Lead.</div>')+(t.n==='Unit T'?'<div class="pnote">1 person in Unit T has an email address in place of a display name.</div>':''),
+      acts:[btn(t.lead?'Edit team':'Assign a Team Lead',t.lead?'Opens Teams & leads · '+t.n:'Opens People · filtered to Team Leads','btn-primary'),btn('Open People','Opens People · '+t.n)]};
+  const l=t.projs.filter(p=>p.tasks).sort((a,b)=>b.pct-a.pct);
+  return {body:(l.length?`<p class="sec-t">Plan progress by project</p>${rows(l.map(p=>[lk(p.name,oProj(p.name)),p.pct,p.pct+'%']))}`:'')+`<div class="pnote">${t.n==='CMS'?'CMS has no plan tasks: 88 CMS tasks are done and 19 are in progress.':`${N(t.plan.done)} of ${N(t.plan.tasks)} plan tasks done · ${t.plan.done_90d} completed in the last 90 days · ${t.b30} builds submitted in 30 days.`}</div>`,
+    acts:A('Open plan','Opens WBS · '+t.n)};
+}
+function panelPerson(p,role){
+  const t=team(p.team);
+  return {body:facts([['Role',p.role+' · '+p.team],['Waiting on them',`<b class="num">${p.load}</b> <span class="muted">· team normal ${t.normal}</span>`],['Tasks active',p.tasks_active],['Bugs to fix',p.bugs_to_fix?lk(p.bugs_to_fix,'Opens Bugs · assigned to '+p.shown):'0'],['Builds to test',p.builds_to_test?lk(p.builds_to_test,'Opens Builds · tester '+p.shown+' · in QA'):'0'],['Bugs to re-test',p.to_retest?lk(p.to_retest,'Opens Bugs · '+p.shown+' to re-test'):'0']])
+    +`<hr class="rule"><p class="sec-t">To date</p>`+facts([['Builds approved',p.builds_approved_all],['Builds sent back',p.builds_sent_back_all],['Builds tested',p.builds_tested_all],['Bugs verified',N(p.bugs_verified_all)]]),
+    acts:[btn('Re-balance work','Opens Team page · '+p.team+' · workload','btn-primary'),btn('Open profile',oPers(p.name))]};
+}
+function panelProject(p,role){
+  const o=OVER[p.name];
+  return {body:facts([['Team',lk(p.team,oTeam(p.team))],['Plan',p.pct==null?'No plan tasks':`${p.done} of ${p.tasks} tasks · ${p.pct}%`],['Blocking bugs',p.blocking?lk(p.blocking,'Opens Bugs · '+p.name+' · critical + major, open'):'0'],['Builds in QA',p.in_qa?lk(p.in_qa,'Opens Builds · '+p.name+' · in QA'):'0'],['Decisions waiting',p.decisions?lk(p.decisions,'Opens Bugs · '+p.name+' · waiting for a Team Lead decision'):'0'],['Last build',p.last_build?fmtDate(p.last_build)+' · '+p.days+' days ago':'None yet'],['Next date',o?st('risk','Overdue')+` ${o[2]} days · ${o[0]} deployment, ${o[1]}`:'Nothing in the next 30 days']]),
+    acts:[btn(role==='pm'&&o?'Re-plan':role==='qa'?'Start testing':role==='dev'?'Open my bugs':'Open plan','Opens '+p.name+' · Plan tab','btn-primary'),btn('Open project',oProj(p.name))]};
+}
+
+/* ---------- role definitions: rows + columns + words ---------- */
+const TCOLS = [['progress','Progress','Plan done · builds shipped'],['quality','Quality','Open blocking bugs'],['flow','Flow','Work waiting in QA'],['workload','Workload','Busiest person vs team normal'],['dates','Dates','Platform dates passed or due']];
+const PCOLS = [['progress','Progress','Plan tasks done'],['blocking','Blocking bugs','Critical and major, open'],['inqa','In QA','Builds waiting or being tested'],['decisions','Decisions','Bug closes waiting for you'],['last','Last build','Days since the last build']];
+const teamRows = cols => TEAMS.map(t=>({id:t.n,kind:'team',ref:t,name:lk(t.n,oTeam(t.n)),ld:t.lead||st('risk','No Team Lead'),mt:`${t.people.length} people · ${t.projects} projects`,expand:true,cells:cols.map(c=>teamCell(t,c[0]))}));
+const projRow = (p,cols,extra) => ({id:p.name,kind:'project',ref:p,name:lk(p.name,oProj(p.name)),mt:extra||p.team,cells:cols.map(c=>projCell(p,c[0]))});
+const active = p => p.tasks||p.blocking||p.in_qa||p.decisions;
+const UT = team('Unit T'), GU = team('Gamma Unit');
+const shayan = P.find(p=>p.name==='shayan'), kainat = P.find(p=>p.name==='Kainat Jabbar');
+const EXS = '<span class="mock-tag" data-tip="The staging data has this person\'s totals but not the split per project. Totals are real; the split is illustrative">Example split</span>';
+const chip = (n,label,opens,k) => `<a href="#" class="achip" data-tip="${esc(opens)}">${k?st(k,''):''}<b>${n}</b>${label}<span class="go">→</span></a>`;
+
+const ROLES = {
+manager:{tab:'Manager',greet:'Good afternoon, Ahmed',who:'Manager · All teams',initials:'AH',nav:['home','projects','wbs','builds','bugs','insights','people','settings'],scope:'Team',
+  sum:`<b>37</b> active projects · ${lk('25 on track','Opens Projects · on track')} · ${lk('4 at risk','Opens Projects · at risk')} · ${st('risk','2 escalations')} · first-time pass ${lk('54%','Opens Builds · decided, grouped by first-time result')}, target 75%`,
+  cols:TCOLS, rows:()=>teamRows(TCOLS),
+  strip:[['risk','Escalations',[{t:'Gamma Unit has no Team Lead',s:lk('Assign a Team Lead','Opens People · filtered to Team Leads')},{t:'19 bug decisions are yours until Gamma Unit has a lead',s:lk('Review','Opens Bugs · Gamma Unit · waiting for a Team Lead decision')}]],['warn','Needs support',SUPPORT],['good','Doing well, to date',WELL]],
+  foot:'Status words compare the four teams with each other. Meters share one scale per column.',
+  empty:['No teams yet.','Teams appear here once they have people and projects.','Open People','Opens People']},
+
+admin:{tab:'Admin',greet:'Good afternoon',who:'Admin · Company',initials:'AD',nav:['home','projects','wbs','builds','bugs','insights','people','teams','brands','settings'],scope:'Team',
+  sum:`<b>36</b> people in 4 teams · ${st('risk','3 setup gaps')} · <b>37</b> active projects, ${lk('25 on track','Opens Projects · on track')} · first-time pass ${lk('54%','Opens Builds · decided, grouped by first-time result')} of a 75% target`,
+  cols:[...TCOLS.slice(0,4),['setup','Setup','Team Lead · QA · profiles']], rows:()=>teamRows([...TCOLS.slice(0,4),['setup']]),
+  strip:[['risk','Setup gaps',[{t:'Gamma Unit has no Team Lead',s:lk('Assign a Team Lead','Opens People · filtered to Team Leads')},{t:'The Manager is still listed in Gamma Unit',s:lk('Edit team','Opens Teams & leads · Gamma Unit')},{t:'1 person in Unit T has no display name',s:lk('Open People','Opens People · Unit T')}]],
+    ['warn','Escalations',[{t:'Dev Dynasty has 1 tester for 8 people',s:'M.Uzair holds 69 items'},{t:'11 builds are past the QA limit',s:'company-wide, oldest 169 days'},{t:'No time logged in 30 days',s:'all 36 people'}]],
+    ['good','Company wins, to date',[{t:lk('75 builds approved','Opens Builds · approved'),s:'53 of 99 decided passed first time'},{t:lk('260 bugs verified','Opens Bugs · verified'),s:'on live builds'},{t:lk('25 of 37','Opens Projects · on track'),s:'active projects on track'}]]],
+  foot:'Company level and setup only. Builds and bugs are worked by Team Leads; here they show as a signal per team.',
+  empty:['No teams yet.','Create a team and add people to it to see it here.','Create a team','Opens Teams & leads · new team']},
+
+lead:{tab:'Team Lead',greet:'Good afternoon, Taimoor',who:'Team Lead · Unit T (example)',initials:'TH',nav:['home','myteam','projects','wbs','builds','bugs','insights','settings'],fixed:'Unit T',
+  sum:`${lk('14 builds in QA','Opens Builds · Unit T · in QA')} with one tester · ${lk('16 blocking bugs','Opens Bugs · Unit T · critical + major, open')} · ${st('risk','1 date passed')} · 12 people, 29 projects`,
+  above:`<span class="lbl">Needs you</span>${chip(14,'builds in QA','Opens Builds · Unit T · in QA, oldest first','warn')}${chip(3,'bugs to re-test','Opens Bugs · Unit T · fixed, waiting for QA to re-test')}${chip(16,'blocking bugs open','Opens Bugs · Unit T · critical + major, open','warn')}${chip(1,'date passed · Align Folks','Opens Align Folks · Plan tab at Mobile App','risk')}${chip(0,'decisions waiting','Opens Bugs · Unit T · waiting for a Team Lead decision','good')}${chip(0,'builds with no tester','Opens Builds · Unit T · no tester assigned','good')}`,
+  modes:{people:{label:'People',cols:[['work','Current work','Plan tasks active'],['bugs','Bugs to fix','Blocking bugs with them'],['qa','QA queue','Builds to test + re-tests'],['back','Sent back','Builds returned by QA, to date'],['load','Load','Waiting items vs team normal']],
+      rows:()=>UT.people.map(p=>({id:p.name,kind:'person',ref:p,name:lk(p.shown,oPers(p.name)),mt:p.role,cells:['work','bugs','qa','back','load'].map(c=>personCell(p,c,UT))}))},
+    projects:{label:'Projects',cols:PCOLS,rows:()=>UT.projs.filter(active).sort((a,b)=>b.in_qa*100+b.blocking-(a.in_qa*100+a.blocking)).map(p=>projRow(p,PCOLS,p.tasks?p.tasks+' plan tasks':'No plan'))}},
+  strip:[['warn','Needs support',UT.people.filter(p=>p.load).map(p=>pl(p,`${p.load} items: ${[p.builds_to_test&&p.builds_to_test+' builds to test',p.to_retest&&p.to_retest+' re-tests',p.bugs_to_fix&&p.bugs_to_fix+' bugs',p.tasks_active&&p.tasks_active+' tasks'].filter(Boolean).join(', ')}`))],
+    ['neutral','Free to take work',[{t:'8 developers have nothing waiting',s:'team normal is 0'},pl(P.find(p=>p.name==='Muhammad Almas'),'12 builds approved to date'),pl(P.find(p=>p.name==='Asadullah Phull'),'4 builds approved to date')]],
+    ['good','Doing well, to date',[pl(P.find(p=>p.name==='Muhammad Almas'),'12 builds approved, none sent back'),pl(P.find(p=>p.name==='Muhammad Usama'),'30 builds tested, 23 bugs verified'),pl(P.find(p=>p.name==='Muhammad Mustafa'),'6 builds approved, none sent back')]]],
+  foot:'Team normal is the median of waiting items across the team: 0 for Unit T.',
+  empty:['Nobody is on this team yet.','People appear here once an Admin adds them to Unit T.','Open People','Opens People · Unit T']},
+
+pm:{tab:'Project Manager',greet:'Good afternoon, Aarij',who:'Project Manager · All teams',initials:'AA',nav:['home','projects','wbs','builds','bugs','insights','settings'],scope:'Team',
+  sum:`${st('risk','4 dates passed')} · ${lk('0 due in 30 days','Opens Projects · due in the next 30 days')} · <b>${PR.filter(active).length}</b> projects with open work · ${lk('199 blocking bugs','Opens Bugs · critical + major, open')} · ${lk('29 builds in QA','Opens Builds · in QA')}`,
+  cols:[['progress','Progress','Plan tasks done'],['date','Next date','Overdue first'],['quality','Quality','Open blocking bugs'],['flow','Flow','Builds in QA'],['last','Last build','Days since the last build']],
+  groups:()=>TEAMS.filter(t=>t.projs.length).map(t=>{ const l=t.projs.filter(active).sort((a,b)=>(OVER[b.name]?1e4:0)+b.blocking-((OVER[a.name]?1e4:0)+a.blocking));
+    return {id:t.n,head:`<b>${t.n}</b><span>${l.length} projects with open work</span><span>${t.pct}% of plan</span><span>${t.blocking} blocking</span><span>${t.inQa} in QA</span>${t.over.length?st('risk',t.over.length+' overdue'):''}`,
+      rows:l.map(p=>projRow(p,[['progress'],['date'],['quality'],['flow'],['last']],p.tasks?p.tasks+' plan tasks':'No plan'))}; }),
+  strip:[['risk','Dates passed',Object.entries(OVER).slice(0,3).map(([n,o])=>({t:lk(n,'Opens '+n+' · Plan tab at '+o[0]),s:`${o[2]} days · ${o[3]}% done`}))],
+    ['warn','No dates set',[{t:lk('2,445 open tasks','Opens WBS · open tasks without a date'),s:'have no usable date'},{t:lk('RivalFit','Opens RivalFit · Plan tab'),s:'277 tasks, none started'},{t:lk('Cloud MD Connect','Opens Cloud MD Connect · Plan tab'),s:'255 tasks, none started'}]],
+    ['good','On track',[{t:lk('25 of 37','Opens Projects · on track'),s:'active projects on track'},{t:lk('Otaku Haven',oProj('Otaku Haven')),s:'90% of plan done'},{t:lk('Grantopia',oProj('Grantopia')),s:'last build 28 days ago, the most recent'}]]],
+  foot:'Shows projects with a plan, open blocking bugs, builds in QA or decisions waiting. CMS projects are tracked as CMS tasks.',
+  empty:['No projects with open work.','Projects appear here once they have a plan, a build or open bugs.','New project','Opens the New project page']},
+
+dev:{tab:'Developer',greet:'Good afternoon, shayan',who:'Developer · Gamma Unit (example)',initials:'S',nav:['home','projects','wbs','builds','bugs','settings'],fixed:'My work',
+  sum:`${lk('19 bugs to fix','Opens Bugs · assigned to me · critical + major, open')} · <b>0</b> tasks active · <b>2</b> builds sent back to date · team normal is <b>2</b> items`,
+  above:`<span class="lbl">Next up</span><span class="nx">Fix your blocking bugs on <b>Otaku Haven</b> first. It has the most open of any Gamma Unit project (33).</span>${btn('Open my Otaku Haven bugs','Opens Bugs · Otaku Haven · assigned to me, oldest first','btn-sm btn-primary')}`,
+  cols:[['tasks','My tasks','Plan tasks active'],['bugs','Bugs to fix','Blocking bugs assigned to me'],['qa','My builds in QA','Waiting or being tested'],['back','Sent back','Returned by QA, to date']],
+  rows:()=>[['Otaku Haven',11,1,1],['Fraime',5,1,1],['Grantopia',3,0,0]].map(([n,b,q,sb])=>{ const p=PR.find(x=>x.name===n);
+    return {id:n,kind:'project',ref:p,name:lk(n,oProj(n)),mt:`${p.blocking} blocking on the project`,cells:[
+      C('neutral','Nothing active','0<small>tasks</small>','No plan task in progress',0),
+      C(b>=8?'risk':'warn',b>=8?'Do first':'Waiting',b+'<small>to fix</small>',`of ${p.blocking} on the project`,b/11*100),
+      q?C('neutral','In QA',q+'<small>build</small>',`${p.in_qa} builds in QA on the project`,q/3*100):C('neutral','Nothing in QA','0<small>builds</small>','No build submitted',0),
+      sb?C('warn','Fix and resubmit',sb+'<small>sent back</small>','Returned by QA',sb/2*100):C('good','None','0<small>sent back</small>','Nothing returned',0)]}; }),
+  strip:[['risk','Waiting on me',[{t:lk('19 bugs to fix','Opens Bugs · assigned to me'),s:'the most in Gamma Unit, with Syed Ansar next at 9'},{t:'0 tasks active',s:'no plan task in progress'}]],
+    ['neutral','Waiting on others',[{t:'Gamma Unit has no Team Lead',s:'19 bug closes wait for a decision'},{t:lk('Kainat Jabbar',oPers('Kainat Jabbar')),s:'has 90 re-tests in her queue'}]],
+    ['good','To date',[{t:'0 builds approved',s:'2 sent back'},{t:'Team: 3 builds submitted',s:'in the last 30 days'}]]],
+  foot:`${EXS}&nbsp; Totals are real (19 bugs, 0 tasks, 2 sent back to date). The split per project and “my builds in QA” are illustrative.`,
+  empty:['Nothing is waiting on you.','Bugs, sent-back builds and tasks appear here when they are assigned to you.','Open plan','Opens WBS · assigned to me']},
+
+qa:{tab:'QA',greet:'Good afternoon, Kainat',who:'QA · Gamma Unit (example)',initials:'KJ',nav:['home','projects','wbs','builds','bugs','settings'],fixed:'My work',
+  sum:`${lk('8 builds to test','Opens Builds · assigned to me · in QA, oldest first')} · ${lk('90 bugs to re-test','Opens Bugs · mine to re-test, oldest first')} · <b>98</b> items against a team normal of <b>2</b> · QA limit: 24h to start`,
+  above:`<span class="lbl">Next up</span><span class="nx">Start with <b>Otaku Haven</b>: 3 builds to test and the most blocking bugs (33). Then LyfeStyle (3 builds) and Fraime (2).</span>${btn('Start testing','Opens the oldest Otaku Haven build in your queue','btn-sm btn-primary')}`,
+  cols:[['test','To test','Builds in my queue'],['retest','Re-tests','Fixed bugs waiting for me'],['limit','Past limit','Builds over the QA limit'],['disp','Reopened / disputed','Bugs I reported, in question']],
+  rows:()=>[['Otaku Haven',52],['LyfeStyle',8],['Fraime',24],['Get Right',6]].map(([n,r])=>{ const p=PR.find(x=>x.name===n);
+    return {id:n,kind:'project',ref:p,name:lk(n,oProj(n)),mt:`${p.blocking} blocking · last build ${fmtDate(p.last_build)}`,cells:[
+      p.in_qa?C(p.in_qa>=3?'warn':'neutral',p.in_qa>=3?'Test first':'In queue',p.in_qa+'<small>builds</small>','Assigned to me',p.in_qa/3*100):C('good','Clear','0<small>builds</small>','Nothing to test',0),
+      C(r>=20?'risk':'warn',r>=20?'Large backlog':'Waiting',r+'<small>re-tests</small>','Fixed by developers',r/52*100),
+      C('neutral','No figure','0<small>known</small>','11 past limit company-wide',0),
+      C('neutral','No figure','0<small>known</small>','4 disputed company-wide',0)]}; }),
+  strip:[['risk','My queue',[{t:lk('90 bugs to re-test','Opens Bugs · mine to re-test'),s:'of 91 in Gamma Unit'},{t:lk('8 builds to test','Opens Builds · assigned to me · in QA'),s:'all of Gamma Unit\'s builds in QA'}]],
+    ['neutral','Who could help',[pl(P.find(p=>p.name==='Jawad Dawood'),'QA, Gamma Unit · 0 items'),pl(P.find(p=>p.name==='testing qa'),'QA, Gamma Unit · 1 item')]],
+    ['good','To date',[{t:'373 bugs verified',s:'second most in the company'},{t:'28 builds tested',s:''}]]],
+  foot:`${EXS}&nbsp; Builds to test per project and the 90 total are real. The re-test split per project is illustrative. Past-limit and disputed counts per tester are not in the staging data.`,
+  empty:['No builds waiting.','Builds appear here when a developer submits one and it is assigned to you.','Open Builds','Opens Builds · in QA']},
+};
+
+/* ---------- the one page ---------- */
+function Head(r){
+  return `<div class="mh"><h1>${r.greet}</h1><span class="who">${r.who}</span><span class="sum">${S.view==='loading'?'':r.sum}</span>
+    <span class="ctl2">${r.fixed?`<span class="ctl ctl-fixed" data-tip="Your scope is fixed by your role"><small>Scope</small>${r.fixed}</span>`:`<span class="ctl" data-tip="Choose all teams or one team"><small>Team</small>All ▾</span>`}<span class="pseg" data-tip="Period drives changes and trends. 'Now' figures ignore it"><span>7 days</span><span class="on">30 days</span><span>90 days</span></span></span></div>`;
+}
+function cellHtml(d,rowId,col,i,ri){
+  if(S.view==='loading') return `<div class="cell skel"><span style="width:60%;height:10px;margin-top:4px"></span><span style="width:40%;height:16px;margin-top:4px"></span><span style="width:75%;height:8px;margin-top:4px"></span></div>`;
+  if(S.view==='error'&&ri===0&&i===2) return S.retrying ? `<div class="cell skel"><span style="width:60%;height:10px"></span><span style="width:40%;height:16px"></span></div>`
+    : `<div class="cell err" role="alert">${st('risk','Couldn\'t load')}<button class="btn btn-sm" id="retry">Retry</button></div>`;
+  const on=S.cell&&S.cell[0]===rowId&&S.cell[1]===col[0];
+  return `<button class="cell t-${d.k} ${on?'on':''}" data-cell="${esc(rowId)}|${col[0]}" data-tip="${esc('Opens the side panel: '+rowId+' · '+col[1])}">${st(d.k,d.w)}<span class="fig">${d.fig}</span><span class="sb">${d.sb}</span><span class="mb"><b style="width:${Math.max(0,Math.min(100,d.m))}%"></b></span></button>`;
+}
+function subRows(t){
+  const mode=S.sub[t.n]||'projects';
+  let h=`<div class="sr-h"><span class="seg2"><button data-sub="${t.n}|projects" aria-pressed="${mode==='projects'}">Projects</button><button data-sub="${t.n}|people" aria-pressed="${mode==='people'}">People</button></span>`;
+  const n=S.role==='admin'?5:5, pad=()=>'<div class="sr"></div>';
+  if(mode==='projects'){ const l=t.projs.filter(active).sort((a,b)=>b.blocking-a.blocking);
+    h+=`<span>${Math.min(3,l.length)} of ${t.projects} projects, most blocking bugs first</span><span style="margin-left:auto">${lk('All '+t.projects+' projects →','Opens Projects · '+t.n)}</span></div>`;
+    if(!l.length) h+=`<div class="sr-h" style="padding-left:38px">No plan tasks, builds or bugs on this team's projects. CMS work is tracked as CMS tasks.</div>`;
+    l.slice(0,3).forEach(p=>{ const o=OVER[p.name];
+      h+=`<div class="sr nm">${lk(p.name,oProj(p.name))}</div>
+        <div class="sr">${p.pct==null?'<span class="muted">No plan</span>':im(p.pct)+`<span class="num">${p.pct}%</span><span class="muted num">${p.done}/${p.tasks}</span>`}</div>
+        <div class="sr">${p.blocking?lk(p.blocking,'Opens Bugs · '+p.name+' · critical + major, open'):'0'}<span class="muted">blocking</span></div>
+        <div class="sr">${p.in_qa?lk(p.in_qa,'Opens Builds · '+p.name+' · in QA')+'<span class="muted">in QA</span>':'<span class="muted">Nothing in QA</span>'}</div>
+        <div class="sr"><span class="muted">${p.decisions?p.decisions+' decisions waiting':'No decisions waiting'}</span></div>
+        <div class="sr">${S.role==='admin'?'<span class="muted">'+(p.last_build?'Last build '+fmtDate(p.last_build):'No builds yet')+'</span>':o?st('risk','Overdue')+`<span class="muted num">${o[2]} days</span>`:'<span class="muted">Nothing due</span>'}</div>`; });
+  } else { const mx=Math.max(1,t.busy.load);
+    h+=`<span>${Math.min(3,t.people.length)} of ${t.people.length} people, most waiting items first · team normal ${t.normal}</span><span style="margin-left:auto">${lk('All '+t.people.length+' people →','Opens People · '+t.n)}</span></div>`;
+    t.people.slice(0,3).forEach(p=>{
+      h+=`<div class="sr nm">${lk(p.shown,oPers(p.name))}<span class="muted" style="font-weight:400">${p.role}</span></div>
+        <div class="sr"><span class="muted">${p.builds_approved_all} approved · ${p.builds_tested_all} tested, to date</span></div>
+        <div class="sr"><span class="num">${p.bugs_to_fix}</span><span class="muted">bugs to fix</span></div>
+        <div class="sr"><span class="muted">${p.builds_to_test} to test · ${p.to_retest} re-tests</span></div>
+        <div class="sr">${im(p.load/mx*100)}<span class="num">${p.load}</span>${p.load>=19?st('risk','Overloaded'):''}</div>
+        <div class="sr"><span class="muted">${S.role==='admin'?p.role:''}</span></div>`; });
+  }
+  return h;
+}
+function Matrix(r){
+  const cfg=r.modes?r.modes[S.mode]:r, cols=cfg.cols, compact=!!(r.modes||r.groups||S.role==='dev'||S.role==='qa');
+  let h=`<div class="mx-hd">${r.modes?cfg.label:r.groups?'Project':compact?'Project':'Team'}</div>${cols.map(c=>`<div class="mx-hd">${c[1]}<small>${c[2]}</small></div>`).join('')}`;
+  let ri=0;
+  const row = x => { let o=`<div class="mx-team ${x.expand?'ind':''}"><div class="nm">${x.expand?`<button class="tg" data-toggle="${x.id}" aria-expanded="${!!S.open[x.id]}" aria-label="Show ${x.id} detail">${S.open[x.id]?'▼':'▶'}</button>`:''}${S.view==='loading'?'<span class="skl" style="width:110px"></span>':x.name}</div>${S.view==='loading'?'':(x.ld?`<div class="ld">${x.ld}</div>`:'')+`<div class="mt">${x.mt}</div>`}</div>`;
+    x.cells.forEach((d,i)=>o+=cellHtml(d,x.id,cols[i],i,ri)); ri++;
+    if(x.expand&&S.open[x.id]&&S.view!=='loading') o+=subRows(x.ref); return o; };
+  if(S.view==='empty') h+=`<div class="mx-empty empty"><p><b>${r.empty[0]}</b>${r.empty[1]}</p>${btn(r.empty[2],r.empty[3],'btn-primary')}</div>`;
+  else if(r.groups) r.groups().forEach(g=>{ const open=S.open[g.id]!==false;
+    h+=`<div class="mx-grp"><button class="tg" data-toggle="${g.id}" aria-expanded="${open}" aria-label="Show ${g.id} projects">${open?'▼':'▶'}</button>${g.head}</div>`;
+    if(open) h+=g.rows.map(row).join(''); });
+  else h+=cfg.rows().map(row).join('');
+  h+=`<div class="mx-foot"><span>${r.foot}</span>${lk('Open in Insights →','Opens Insights')}</div>`;
+  const bar = r.modes ? `<div class="mx-bar"><span class="seg2">${Object.entries(r.modes).map(([k,m])=>`<button data-mode="${k}" aria-pressed="${S.mode===k}">${m.label}</button>`).join('')}</span><span>${S.mode==='people'?'12 people, most waiting items first':'Projects with open work, most in QA first'}</span>${S.view==='empty'?'<span class="mock-tag">Mockup: empty-state example</span>':''}${S.view==='error'?'<span class="mock-tag">Mockup: one cell failed to load</span>':''}</div>`
+    : (S.view==='empty'||S.view==='error') ? `<div class="mx-bar"><span class="mock-tag">${S.view==='empty'?'Mockup: empty-state example':'Mockup: one cell failed to load, the rest still show'}</span></div>` : '';
+  return `<section class="panel" aria-label="Matrix" aria-busy="${S.view==='loading'}" style="overflow:hidden">${bar}<div class="mx ${compact?'compact':''}" style="--cols:${cols.length}">${h}</div></section>`;
+}
+function Strip(r){
+  return `<section class="panel strip" aria-label="Lists">${r.strip.map(([k,w,list])=>`<div><div class="hd">${st(k,w)}<span class="muted num">${list.length}</span></div>${S.view==='loading'?'<span class="skl" style="width:70%;margin:8px 0"></span><span class="skl" style="width:55%"></span>':list.map(i=>`<div class="ln"><b>${i.t}</b>${i.s?' · '+i.s:''}</div>`).join('')}</div>`).join('')}</section>`;
+}
+function Panel(r){
+  if(!S.cell||S.view!=='normal') return '';
+  const cfg=r.modes?r.modes[S.mode]:r, [id,ck]=S.cell, col=cfg.cols.find(c=>c[0]===ck);
+  const all=r.groups?r.groups().flatMap(g=>g.rows):cfg.rows(), x=all.find(q=>q.id===id); if(!x||!col) return '';
+  const d=x.cells[cfg.cols.indexOf(col)];
+  const p = x.kind==='team'?panelTeam(x.ref,ck,S.role):x.kind==='person'?panelPerson(x.ref,S.role):panelProject(x.ref,S.role);
+  return `<aside class="sidep" aria-label="${esc(id)} ${col[1]}">
+    <div class="sidep-h"><div style="min-width:0"><h2>${id} · ${col[1]}</h2><div class="muted" style="font-size:12px">${col[2]}</div></div><span style="margin-left:auto"></span><button class="icon-btn" id="closep" aria-label="Close panel">✕</button></div>
+    <div class="sidep-b"><div style="display:flex;align-items:baseline;gap:12px">${st(d.k,d.w)}<span style="font-family:var(--font-display);font-size:22px;font-weight:600;color:var(--title-navy)">${d.fig.replace('<small>',' <small style="font-family:var(--font);font-size:12px;font-weight:400;color:var(--text-2)">')}</span></div>
+      <div class="muted" style="margin-top:-8px">${d.sb}</div><hr class="rule"><div style="display:grid;gap:12px">${p.body}</div></div>
+    <div class="sidep-f">${p.acts.slice().reverse().join('')}</div></aside>`;
+}
+function render(){
+  const f=document.getElementById('frame'), r=ROLES[S.role];
+  const old=f.querySelector('.content'), sc=old?old.scrollTop:0;
+  f.className='frame fixed w-'+S.width;
+  f.innerHTML=Shell(r,`${Head(r)}${r.above?`<section class="panel above" aria-label="${r.above.includes('Next up')?'Next up':'Needs you'}">${S.view==='loading'?'<span class="skl" style="width:50%"></span>':r.above}</section>`:''}${Matrix(r)}${Strip(r)}`);
+  const ct=f.querySelector('.content'); ct.classList.add('cx'); ct.scrollTop=sc;
+  f.querySelector('.fold').style.display='none';
+  f.querySelector('.main').insertAdjacentHTML('beforeend',Panel(r));
+  fitFrame(S.width);
+  mkSwitch('sw-role','role',Object.entries(ROLES).map(([k,v])=>[k,v.tab]),S);
+  mkSwitch('sw-view','view',[['normal','Normal'],['loading','Loading'],['empty','Empty example'],['error','Error example']],S);
+  mkSwitch('sw-width','width',[[1440,'1440'],[1280,'1280'],[1024,'1024']],S);
+}
+document.addEventListener('click',e=>{
+  const b=e.target.closest('.mc button');
+  if(b){ const k=b.dataset.k; if(k==='role'){ S.cell=null; S.mode='people'; S.open=b.dataset.v==='manager'||b.dataset.v==='admin'?{'Gamma Unit':true}:{'Dev Dynasty':false,'Unit T':false}; }
+    S[k]=k==='width'?+b.dataset.v:b.dataset.v; S.retrying=false; render(); return; }
+  if(e.target.closest('#retry')){ S.retrying=true; render(); setTimeout(()=>{ if(S.retrying){ S.retrying=false; S.view='normal'; render(); } },900); return; }
+  if(e.target.closest('#closep')){ S.cell=null; render(); return; }
+  const tg=e.target.closest('[data-toggle]'); if(tg){ const id=tg.dataset.toggle; S.open[id]=ROLES[S.role].groups?S.open[id]===false:!S.open[id]; render(); return; }
+  const sb=e.target.closest('[data-sub]'); if(sb){ const [t,m]=sb.dataset.sub.split('|'); S.sub[t]=m; render(); return; }
+  const md=e.target.closest('[data-mode]'); if(md){ S.mode=md.dataset.mode; S.cell=null; render(); return; }
+  const c=e.target.closest('[data-cell]'); if(c){ S.cell=c.dataset.cell.split('|'); render(); return; }
+  if(e.target.closest('a[href="#"]')) e.preventDefault();
+});
+addEventListener('resize',()=>fitFrame(S.width));
+/* initial state from the address, e.g. #role=lead&width=1280&mode=projects&cell=Unit%20T|flow */
+new URLSearchParams(location.hash.slice(1)).forEach((v,k)=>{ if(k in S) S[k]=k==='width'?+v:k==='cell'?v.split('|'):v; });
+S.open = S.role==='manager'||S.role==='admin' ? {'Gamma Unit':true} : {'Dev Dynasty':false,'Unit T':false};
+render();
+</script>
+</body>
+</html>

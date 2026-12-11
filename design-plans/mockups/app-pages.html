@@ -1,0 +1,257 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Miaro Verify · App page system (design mockup)</title>
+<link rel="stylesheet" href="kit.css">
+</head>
+<body>
+
+<div class="mc" role="region" aria-label="Mockup controls">
+  <span class="mc-title">Mockup controls</span>
+  <div class="mc-group"><span>Page</span><div class="seg" id="sw-page"></div></div>
+  <div class="mc-group"><span>Width</span><div class="seg" id="sw-width"></div></div>
+  <div class="mc-group" id="g-panel"><span>Side panel</span><div class="seg" id="sw-panel"></div></div>
+  <span class="mc-note" id="mc-note"></span>
+</div>
+
+<div class="stage"><div class="frame-wrap" id="wrap"><div class="frame fixed" id="frame"></div></div></div>
+<script src="kit.js"></script>
+
+<script>
+/* ---------------------------------------------------------------------------
+   Static design mockup of the app-wide page system (plan §13).
+   Totals, team, project and people names come from staging-data-2026-12-11.json.
+   Tables captioned "Example rows" use real names but illustrative per-row detail.
+--------------------------------------------------------------------------- */
+const S = {page:'builds',width:1440,panel:'closed',person:'Kainat Jabbar'};
+const VIEWER = {who:'Manager · All teams',initials:'AH',nav:['home','projects','wbs','builds','bugs','insights','people','settings']};
+const initials = n => n.split(' ').map(w=>w[0]).slice(0,2).join('').toUpperCase();
+const who = n => `<span class="who"><span class="av" aria-hidden="true">${initials(n)}</span>${n}</span>`;
+
+/* ---------- shared parts (one of each) ---------- */
+function PageHeader({bc,title,ctx,status='',actions=[]}){
+  return `<header class="pgh">
+    <div><nav class="pgh-bc" aria-label="Breadcrumb">${bc.map((b,i)=>i<bc.length-1?lk(b,'Opens '+b)+'<span>›</span>':`<span>${b}</span>`).join('')}</nav>
+      <div class="pgh-t"><h1>${title}</h1>${status}<span class="pgh-ctx">${ctx.join('<span class="sep">·</span>')}</span></div></div>
+    <div class="pgh-actions">${actions.join('')}</div>
+  </header>`;
+}
+function Tabs(tabs,label){
+  return `<div class="tabs" role="tablist" aria-label="${label}">${tabs.map((t,i)=>`<a href="#" class="tab" role="tab" aria-selected="${i===0}" data-tip="${esc(t[2]||'Filters the table. Kept in the address')}">${t[0]}${t[1]!=null?` <span class="n">${t[1]}</span>`:''}</a>`).join('')}</div>`;
+}
+function FilterBar({search,filters,count,chips}){
+  return `<div class="fbar"><div class="fsearch">${ico('search',15)}<span>${search}</span></div>
+    ${filters.map(f=>`<span class="fl" data-tip="Filter. Kept in the address">${f[0]} <b>${f[1]}</b> ▾</span>`).join('')}
+    <span class="fl" data-tip="Opens the More filters side panel">More filters</span>
+    <span class="fl" data-tip="Saved views: your own filter sets">View <b>Default</b> ▾</span>
+    <span class="fcount">${count}</span></div>
+    ${chips?`<div class="chips">${chips}</div>`:''}`;
+}
+function DataTable({cols,rows,sel=-1,sort}){
+  return `<div class="tw"><table class="dt"><thead><tr>${cols.map((h,i)=>`<th class="${h.r?'r':''}" ${h.tip?`data-tip="${esc(h.tip)}"`:''}>${h.h}${sort===i?' ↑':''}</th>`).join('')}</tr></thead>
+    <tbody>${rows.map((r,ri)=>`<tr class="${ri===sel?'sel':''}" data-row="${ri}">${r.map((c,i)=>`<td class="${cols[i].r?'r':''}">${c}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
+}
+const pager = (text,pages) => `<div class="pf" style="align-items:center"><span>${text}</span><span class="pager">${pages}</span></div>`;
+
+/* ---------- 1. Builds list (Type B) ---------- */
+const stPill = {wait:pill('warn','Waiting for a tester'),test:pill('neutral','Being tested'),sign:pill('warn','Waiting for sign-off'),back:pill('risk','Sent back'),ok:pill('good','Approved')};
+const lim = {over:d=>st('risk','Over by '+d),left:h=>st('warn',h+' left to start'),ok:st('good','Started in time'),na:'<span class="muted">—</span>'};
+const BUILDS = [
+  ['1.8.0','Highland Care','Web App','wait','169 days',lim.over('168 days'),null,19,'Syed Ansar','25 Jun 2026'],
+  ['2.4.1','Otaku Haven','Mobile App','wait','12 days',lim.over('11 days'),'Kainat Jabbar',14,'shayan','29 Nov 2026'],
+  ['2.4.0','Otaku Haven','Web App','wait','9 days',lim.over('8 days'),'Kainat Jabbar',11,'shayan','2 Dec 2026'],
+  ['1.2.3','Fraime','Web App','wait','6 days',lim.over('5 days'),'Kainat Jabbar',7,'Rashid Ali','5 Dec 2026'],
+  ['3.0.2','LyfeStyle','Mobile App','wait','3 days',lim.over('2 days'),'Kainat Jabbar',2,'Abdul Wasi','8 Dec 2026'],
+  ['0.9.4','Tank Track','Web App','wait','2 days',lim.over('1 day'),'Jawad Dawood',17,'Ahmed Shah','9 Dec 2026'],
+  ['1.5.0','POOT','Mobile App','wait','20h',lim.left('4h'),'testing qa',7,'hammad khan','10 Dec 2026'],
+  ['2.1.0','Legacy Elite Pro','Web App','wait','6h',lim.left('18h'),'Jawad Dawood',4,'Shujaat ullah Khan','11 Dec 2026'],
+  ['2.3.9','Otaku Haven','Mobile App','test','2 days',lim.ok,'Kainat Jabbar',8,'Syed Ansar','7 Dec 2026'],
+  ['1.2.2','Fraime','Mobile App','test','1 day',lim.ok,'Kainat Jabbar',6,'Rashid Ali','9 Dec 2026'],
+  ['3.0.1','LyfeStyle','Web App','test','5h',lim.ok,'Kainat Jabbar',0,'Abdul Wasi','10 Dec 2026'],
+  ['3.0.0','LyfeStyle','Mobile App','test','3h',lim.ok,'Kainat Jabbar',0,'Ahmed Shah','10 Dec 2026'],
+  ['1.4.0','Get Right','Mobile App','sign','1 day',lim.na,'Kainat Jabbar',0,'Shujaat ullah Khan','8 Dec 2026'],
+  ['0.6.2','Grantopia','Mobile App','back','14 days',lim.na,'Kainat Jabbar',9,'shayan','24 Nov 2026'],
+  ['0.3.1','VoiceCast','Web App','back','21 days',lim.na,'Jawad Dawood',9,'hammad khan','18 Nov 2026'],
+  ['1.1.0','Memory Meg','Mobile App','back','30 days',lim.na,'testing qa',5,'Syed Ansar','9 Nov 2026'],
+  ['1.9.0','MindOver','Mobile App','ok','18 days',lim.na,'Kainat Jabbar',0,'Rashid Ali','20 Nov 2026'],
+  ['1.3.9','Get Right','Web App','ok','25 days',lim.na,'Jawad Dawood',0,'Abdul Wasi','14 Nov 2026'],
+];
+function BuildsPage(){
+  const rows=BUILDS.map(b=>[
+    lk(b[0],'Opens the build record · '+b[1]+' '+b[0]), lk(b[1],'Opens project · '+b[1]), b[2], stPill[b[3]], `<span class="num">${b[4]}</span>`, b[5],
+    b[6]?who(b[6]):`${st('risk','No tester')} ${lk('Assign','Opens the Assign a tester side panel')}`,
+    b[7]?lk(b[7],'Opens Bugs · this build · open'):'0', who(b[8]), `<span class="num">${b[9].replace(' 2026','')}</span>`]);
+  return `<div class="maxw">${PageHeader({bc:['Home','Builds'],title:'Builds',
+      ctx:[`<b class="num">128</b> live builds`,`${st('risk','11 past the QA limit')}`,`oldest waiting <b class="num">169 days</b>`,`QA limit: 24h to start`],
+      actions:[btn('Export','Downloads this list as CSV'),btn('Submit a build','Opens the Submit a build page','btn-primary')]})}
+    <section class="panel" aria-label="Builds">
+      ${Tabs([['All',128],['Waiting for a tester',19,'19 builds no tester has started'],['Being tested',9],['Waiting for sign-off',1],['Sent back',24],['Approved',75]],'Build status')}
+      ${FilterBar({search:'Search builds by project or version',filters:[['Team','All'],['Tester','Anyone'],['QA limit','Any']],count:'128 builds · sorted by longest waiting'})}
+      ${DataTable({sort:4,cols:[{h:'Build'},{h:'Project'},{h:'Platform'},{h:'Status'},{h:'In status',r:1,tip:'Time since the build entered this status'},{h:'QA limit',tip:'24h to start testing. Shows time left, or how far past the limit'},{h:'Tester'},{h:'Open bugs',r:1},{h:'Submitted by'},{h:'Submitted',r:1}],rows})}
+      ${pager('<span><span class="mock-tag">Example rows</span>&nbsp; Tab counts, project and people names are real staging data. Versions, times and per-build figures are illustrative.</span>','<span class="num">1–18 of 128</span> <a href="#" class="btn btn-sm" aria-label="Previous page">‹</a><a href="#" class="btn btn-sm" aria-label="Next page">›</a>')}
+    </section></div>`;
+}
+
+/* ---------- 2. People list (Type B) + 480px side panel ---------- */
+const PEOPLE = [
+  ['Kainat Jabbar','QA','Gamma Unit',98,0,8,90],['shayan','Developer','Gamma Unit',19,19,0,0],['Syed Ansar','Developer','Gamma Unit',9,9,0,0],
+  ['Rashid Ali','Developer','Gamma Unit',5,5,0,0],['Shujaat ullah Khan','Developer','Gamma Unit',5,5,0,0],['Abdul Wasi','Developer','Gamma Unit',2,2,0,0],
+  ['Ahmed Shah','Developer','Gamma Unit',1,1,0,0],['testing qa','QA','Gamma Unit',1,0,0,1],['hammad khan','Developer','Gamma Unit',0,0,0,0],
+  ['Jawad Dawood','QA','Gamma Unit',0,0,0,0],['Ahmed Hakim Ali','Manager','All teams',0,0,0,0],
+  ['Syed Mohtashim Kamal','Team Lead','Dev Dynasty',null],['Taimoor Hussain','Team Lead','Unit T',null],['Asad Ali','Team Lead','CMS',null],
+];
+const NA = '<span class="dash" data-tip="Not in the staging extract">—</span>';
+function PeoplePage(){
+  const sel = S.panel==='open' ? PEOPLE.findIndex(p=>p[0]===S.person) : -1;
+  const rows=PEOPLE.map(p=>[
+    who(p[0]), p[1], p[2],
+    p[3]==null?NA:`<div class="meter" style="min-width:150px"><div class="meter-bar"><b style="width:${p[3]/98*100}%"></b><u style="left:${2/98*100}%"></u></div><span class="v">${p[3]}</span></div>`,
+    p[3]==null?NA:p[3]>=19?st('risk','Overloaded'):'<span class="muted">Normal</span>',
+    p[3]==null?NA:p[4], p[3]==null?NA:p[5], p[3]==null?NA:p[6], NA, NA]);
+  return `<div class="maxw">${PageHeader({bc:['Home','People'],title:'People',
+      ctx:[`<b class="num">36</b> people in 4 teams`,`${st('risk','2 overloaded')} in Gamma Unit`,`no time logged in 30 days`],
+      actions:[btn('Export','Downloads this list as CSV'),btn('Add a person','Opens the Add a person page','btn-primary')]})}
+    <section class="panel" aria-label="People">
+      ${Tabs([['All',36],['Developers',24],['QA',5],['Team Leads',3],['Project Managers',1],['Manager',1],['Admins',2]],'Role')}
+      ${FilterBar({search:'Search people by name or email',filters:[['Team','All'],['Workload','Any']],count:'36 people · sorted by open items'})}
+      ${DataTable({sel,sort:3,cols:[{h:'Name'},{h:'Role'},{h:'Team'},{h:'Open items',tip:'Bugs to fix + builds to test + bugs to re-test. The tick marks the team normal (median): 2'},{h:'Workload'},{h:'Bugs to fix',r:1},{h:'Builds to test',r:1},{h:'Bugs to re-test',r:1},{h:'Logged, 30 days',r:1,tip:'0 hours were logged on staging in the last 30 days'},{h:'First-time pass',r:1,tip:'Builds approved on the first QA round. Target 75%'}],rows})}
+      ${pager('<span>Click a row to edit role and team in the side panel. Row detail in the staging extract covers Gamma Unit and the Team Leads; the other 22 people are on the next pages.</span>','<span class="num">1–14 of 36</span> <a href="#" class="btn btn-sm" aria-label="Previous page">‹</a><a href="#" class="btn btn-sm" aria-label="Next page">›</a>')}
+    </section></div>`;
+}
+function PersonPanel(){
+  const p=PEOPLE.find(x=>x[0]===S.person);
+  const known=p[3]!=null;
+  return `<aside class="sidep" aria-label="Edit person">
+    <div class="sidep-h"><span class="avatar" aria-hidden="true">${initials(p[0])}</span><div style="min-width:0"><h2>${p[0]}</h2><div class="muted" style="font-size:12px">${p[1]} · ${p[2]}</div></div>
+      <span class="sp" style="margin-left:auto"></span>${lk('Open full profile →','Opens the person record')}<button class="icon-btn" id="closep" aria-label="Close panel">✕</button></div>
+    <div class="sidep-b">
+      <div><p class="sec-t">Role and team</p>
+        <div style="display:grid;gap:12px">
+          <div class="field"><label>Role</label><div class="inp">${p[1]}<span class="muted">▾</span></div></div>
+          <div class="field"><label>Team</label><div class="inp">${p[2]}<span class="muted">▾</span></div><span class="hint">Moving a person keeps their open items. They show under the new team from tomorrow's numbers.</span></div>
+        </div></div>
+      <hr class="rule">
+      <div><p class="sec-t">Open items</p>
+        ${known?`<dl class="facts" style="padding:0">
+          <dt>Waiting on them</dt><dd><b class="num">${p[3]}</b> ${p[3]>=19?st('risk','Overloaded'):''} <span class="muted">· team normal 2</span></dd>
+          <dt>Bugs to fix</dt><dd>${p[4]?lk(p[4],'Opens Bugs · assigned to '+p[0]):'0'}</dd>
+          <dt>Builds to test</dt><dd>${p[5]?lk(p[5],'Opens Builds · tester '+p[0]+' · in QA'):'0'}</dd>
+          <dt>Bugs to re-test</dt><dd>${p[6]?lk(p[6],'Opens Bugs · '+p[0]+' to re-test'):'0'}</dd>
+          <dt>Logged, 30 days</dt><dd>${NA}</dd></dl>`:`<span class="muted">Not in the staging extract.</span>`}
+      </div>
+    </div>
+    <div class="sidep-f"><button class="btn" id="cancelp">Cancel</button><button class="btn btn-primary">Save changes</button></div>
+  </aside>`;
+}
+
+/* ---------- 3. Build record (Type C) ---------- */
+function RecordPage(){
+  const bugs=[['Major','Checkout total is wrong after removing an item','shayan','Open, not fixed yet','9 days'],['Major','Profile photo upload fails on slow networks','Syed Ansar','Open, not fixed yet','7 days'],['Major','Push notification opens the wrong screen','shayan','Fixed. QA must re-test','3 days'],['Major','Search results ignore the category filter','Rashid Ali','Fixed. QA must re-test','2 days'],['Minor','Order history date uses the wrong format','shayan','Waiting for a Team Lead decision','2 days']];
+  return `<div class="maxw">${PageHeader({bc:['Home','Builds','Otaku Haven','Mobile App 2.3.9'],title:'Otaku Haven · Mobile App 2.3.9',status:stPill.test,
+      ctx:[`in QA for <b class="num">2 days</b>`,`${lk('8 open bugs','Opens the Bugs tab of this build')}`],
+      actions:[btn('Assign tester','Opens the Assign a tester side panel'),btn('Send back','Opens the Send back side panel: reason is required'),btn('Approve','Approves this build. Asks to confirm in a side panel','btn-primary')]})}
+    <div class="panel" style="border-radius:var(--r-card)">${Tabs([['Overview',null,'Shows this tab'],['Bugs',8,'Bugs found on this build'],['Checklist','6 of 9','QA checklist progress'],['Comments',3,'Discussion on this build']],'Build sections').replace('border-bottom:1px','')}</div>
+    <div class="row2" style="gap:16px">
+      <div class="side" style="gap:16px">
+        <section class="panel"><div class="ph"><h2>What is in this build</h2><span class="meta">From the developer</span><span class="mock-tag">Example record</span></div>
+          <div class="prose"><p>Second QA round for the mobile app. Fixes for the bugs sent back on build 2.3.8, plus the new order-history screen.</p>
+          <ul><li>Fixed: 6 of the 14 bugs from the previous round</li><li>New: order history, with filters by date</li><li>Known issue: checkout total after removing an item</li></ul></div></section>
+        <section class="panel" aria-label="Open bugs on this build"><div class="ph"><h2>Open bugs on this build</h2><span class="meta">5 of 8 shown · blocking first</span><span class="sp"></span>${lk('See all 8 →','Opens the Bugs tab of this build')}</div>
+          ${DataTable({cols:[{h:'Bug'},{h:'Severity'},{h:'Stage'},{h:'With'},{h:'In stage',r:1}],rows:bugs.map(b=>[lk(b[1],'Opens the bug in the side panel'),b[0]==='Major'?st('warn','Major'):st('neutral','Minor'),b[3],who(b[2]),`<span class="num">${b[4]}</span>`])})}
+          <div class="pf"><span><span class="mock-tag">Example rows</span>&nbsp; Bug titles are illustrative. People are real.</span></div></section>
+        <section class="panel" aria-label="Checklist"><div class="ph"><h2>QA checklist</h2><span class="meta">6 of 9 done</span><span class="sp"></span>${lk('Open checklist →','Opens the Checklist tab')}</div>
+          <div class="ck"><span class="box on">✓</span>Installs and launches on a clean device</div>
+          <div class="ck"><span class="box on">✓</span>Sign in, sign out and password reset</div>
+          <div class="ck"><span class="box"></span>Checkout: add, remove, pay</div>
+          <div class="ck"><span class="box"></span>Re-test of bugs fixed in this build</div></section>
+      </div>
+      <div class="side" style="gap:16px">
+        <section class="panel" aria-label="Facts"><div class="ph"><h2>Facts</h2></div>
+          <dl class="facts">
+            <dt>Project</dt><dd>${lk('Otaku Haven','Opens project · Otaku Haven')}</dd>
+            <dt>Platform</dt><dd>Mobile App</dd>
+            <dt>Team</dt><dd>${lk('Gamma Unit','Opens Team page · Gamma Unit')}</dd>
+            <dt>Status</dt><dd>${stPill.test}</dd>
+            <dt>In status</dt><dd class="num">2 days</dd>
+            <dt>QA limit</dt><dd>${st('good','Started in time')} <span class="muted">· 24h to start</span></dd>
+            <dt>Tester</dt><dd>${who('Kainat Jabbar')}</dd>
+            <dt>Submitted by</dt><dd>${who('Syed Ansar')}</dd>
+            <dt>Submitted</dt><dd class="num">7 Dec 2026</dd>
+            <dt>QA round</dt><dd>2 <span class="muted">· ${lk('previous build 2.3.8','Opens build 2.3.8')} was sent back</span></dd>
+          </dl></section>
+        <section class="panel" aria-label="Tester workload"><div class="ph"><h2>Tester workload</h2><span class="meta">Why this may wait</span></div>
+          <dl class="facts">
+            <dt>Kainat Jabbar</dt><dd><b class="num">98</b> items ${st('risk','Overloaded')}</dd>
+            <dt>Breakdown</dt><dd>${lk('90 re-tests','Opens Bugs · Kainat Jabbar to re-test')} · ${lk('8 builds','Opens Builds · tester Kainat Jabbar · in QA')}</dd>
+            <dt>Free testers</dt><dd>Jawad Dawood 0 · testing qa 1</dd>
+          </dl></section>
+        <section class="panel" aria-label="Activity"><div class="ph"><h2>Activity</h2><span class="meta">This build</span></div>
+          <div class="empty" style="padding:16px"><p style="margin:0"><b>No activity in the last 7 days.</b>Status changes, comments and decisions on this build appear here.</p></div></section>
+      </div>
+    </div></div>`;
+}
+
+/* ---------- 4. Submit a build (Type E) ---------- */
+function FormPage(){
+  const f=(label,val,o={})=>`<div class="field ${o.full?'full':''}"><label>${label}${o.opt?' <em>optional</em>':''}</label><div class="inp ${o.ph?'ph':''} ${o.area?'area':''}">${val}${o.sel?'<span class="muted">▾</span>':''}</div>${o.hint?`<span class="hint">${o.hint}</span>`:''}</div>`;
+  return `<div class="form">${PageHeader({bc:['Home','Builds','Submit a build'],title:'Submit a build',ctx:['Sends a build to QA','QA limit: 24h to start'],actions:[]})}
+    <section class="panel"><div class="ph"><h2>Build</h2><span class="meta">What you are submitting</span></div>
+      <div class="fgrid">
+        ${f('Project','Otaku Haven',{sel:1})}${f('Platform','Mobile App',{sel:1})}
+        ${f('Version','2.4.2',{hint:'The last build for this platform was 2.4.1.'})}${f('Team','Gamma Unit',{hint:'Set by the project. Cannot be changed here.'})}
+        ${f('Build link','Paste the TestFlight, APK or staging link',{full:1,ph:1})}
+      </div></section>
+    <section class="panel"><div class="ph"><h2>What changed</h2><span class="meta">Helps the tester start faster</span></div>
+      <div class="fgrid">
+        ${f('Notes for QA','Describe what is new and what was fixed',{full:1,ph:1,area:1})}
+        ${f('Bugs fixed in this build','Select from your 19 bugs to fix',{full:1,ph:1,sel:1,hint:'Selected bugs move to “Fixed. QA must re-test” when you submit.'})}
+        ${f('Known issues','Anything QA should not report again',{full:1,ph:1,opt:1})}
+      </div></section>
+    <section class="panel"><div class="ph"><h2>Testing</h2><span class="meta">Who tests and what to check</span></div>
+      <div class="fgrid">
+        ${f('Tester','Assigned by the Team Lead',{ph:1,sel:1,opt:1,hint:'Gamma Unit has no Team Lead right now. Kainat Jabbar already has 98 items; Jawad Dawood has 0.'})}
+        ${f('Checklist','Mobile App · standard (9 checks)',{sel:1})}
+      </div></section>
+  </div>
+  <div class="actionbar"><div><span class="hint">All changes are saved as a draft.</span><a href="#" class="btn" data-tip="Returns to Builds. The draft is kept">Cancel</a><a href="#" class="btn" data-tip="Saves without sending to QA">Save draft</a><a href="#" class="btn btn-primary" data-tip="Sends the build to QA and opens its record">Submit for QA</a></div></div>`;
+}
+
+/* ---------- render ---------- */
+const PAGES = {
+  builds:{tab:'Builds list',type:'B · List',current:'builds',crumb:['Delivery','Builds'],render:BuildsPage},
+  people:{tab:'People list',type:'B · List',current:'people',crumb:['Admin setup','People'],render:PeoplePage},
+  record:{tab:'Build record',type:'C · Record',current:'builds',crumb:['Delivery','Builds'],render:RecordPage},
+  form:{tab:'Submit a build',type:'E · Form',current:'builds',crumb:['Delivery','Builds'],render:FormPage},
+};
+function render(){
+  const p=PAGES[S.page], f=document.getElementById('frame');
+  f.className='frame fixed w-'+S.width;
+  f.innerHTML=Shell(Object.assign({},VIEWER,{current:p.current,crumb:p.crumb}),p.render());
+  const main=f.querySelector('.main'); f.querySelector('.content').classList.add('tight');
+  f.querySelector('.fold').style.display='none';
+  if(S.page==='people'&&S.panel==='open') main.insertAdjacentHTML('beforeend',PersonPanel());
+  document.getElementById('g-panel').style.display=S.page==='people'?'':'none';
+  fitFrame(S.width);
+  document.getElementById('mc-note').textContent='Page type '+p.type+' · '+document.getElementById('mc-note').textContent;
+  mkSwitch('sw-page','page',Object.entries(PAGES).map(([k,v])=>[k,v.tab]),S);
+  mkSwitch('sw-width','width',[[1440,'1440'],[1280,'1280'],[1024,'1024']],S);
+  mkSwitch('sw-panel','panel',[['closed','Closed'],['open','Open']],S);
+}
+document.addEventListener('click',e=>{
+  const b=e.target.closest('.mc button');
+  if(b){ const k=b.dataset.k; S[k]=k==='width'?+b.dataset.v:b.dataset.v; render(); return; }
+  if(e.target.closest('#closep,#cancelp')){ S.panel='closed'; render(); return; }
+  const a=e.target.closest('a[href="#"]');
+  if(a) e.preventDefault();
+  const tr=e.target.closest('table.dt tbody tr');
+  if(tr&&S.page==='people'&&!a){ S.person=PEOPLE[+tr.dataset.row][0]; S.panel='open'; render(); }
+});
+addEventListener('resize',()=>fitFrame(S.width));
+/* initial state from the address, e.g. #concept=b&width=1280 */
+new URLSearchParams(location.hash.slice(1)).forEach((v,k)=>{ if(k in S) S[k]=k==='width'?+v:k==='cell'?v.split('|'):v; });
+render();
+</script>
+</body>
+</html>

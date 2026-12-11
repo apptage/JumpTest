@@ -1,0 +1,438 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Miaro Verify · Manager home: three layout concepts (design mockup)</title>
+<link rel="stylesheet" href="kit.css">
+<style>
+/* Concept-only styles. Frame, tokens, buttons, links, status labels, side panel come from kit.css. */
+.content.cx{padding:20px 24px 24px;gap:16px}
+.content.cx>*{min-width:0}
+.mh{display:flex;align-items:baseline;gap:12px;min-height:32px;min-width:0}
+.mh h1{font-family:var(--font-display);font-size:20px;font-weight:600;margin:0;color:var(--title-navy);letter-spacing:-.01em;white-space:nowrap}
+.mh .who{color:var(--text-2);white-space:nowrap}
+.mh .sum{color:var(--text-2);min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:1 1 0}
+.mh .sum b{color:var(--text);font-weight:500}
+.mh .ctl2{margin-left:auto;display:flex;gap:8px;align-self:center;flex:none}
+.mh .pseg,.mh .ctl{height:30px}
+.ex{font-size:10px;letter-spacing:.4px;text-transform:uppercase;border:1px dashed #9AA1B5;color:var(--text-3);border-radius:4px;padding:0 4px;white-space:nowrap;vertical-align:1px}
+.im{display:inline-block;width:44px;height:5px;border-radius:3px;background:var(--bg);vertical-align:middle;position:relative;margin:0 2px;overflow:hidden}
+.im b{position:absolute;left:0;top:0;bottom:0;background:#5B647F;border-radius:3px;min-width:2px}
+.spark{vertical-align:-3px;margin:0 2px}
+.kicker{font-size:11px;letter-spacing:.8px;text-transform:uppercase;color:var(--text-3);font-weight:500}
+.avs{display:inline-grid;place-items:center;border-radius:50%;background:var(--accent-soft);color:var(--text);font-weight:600;flex:none;text-decoration:none}
+.avs.hot{box-shadow:0 0 0 2px #fff,0 0 0 3.5px var(--c-red)}
+.avs.dot{background:#D5D9E4}
+
+/* ---------- A · Briefing ---------- */
+.a-grid{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:24px;align-items:start}
+.brief{padding:24px 40px 12px}
+.brief .date{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px}
+.brief h2.hl{font-family:var(--font-display);font-size:27px;line-height:1.25;font-weight:600;letter-spacing:-.02em;color:var(--title-navy);margin:0 0 10px;max-width:22em;text-wrap:balance}
+.brief .dek{font-size:15px;line-height:1.55;color:var(--text-2);margin:0 0 16px;max-width:46em}
+.bsec{display:grid;grid-template-columns:104px minmax(0,1fr);gap:16px;padding:12px 0;border-top:1px solid var(--hair)}
+.bsec h3{font-size:11px;letter-spacing:.8px;text-transform:uppercase;color:var(--text-3);font-weight:500;margin:4px 0 0}
+.bsec p{margin:0;font-size:14px;line-height:1.6;color:var(--text);max-width:50em}
+.bsec p+p{margin-top:6px}
+.bsec .lk{font-weight:500;font-variant-numeric:tabular-nums}
+.bsec .acts{display:flex;gap:8px;margin-top:8px}
+.board .trow{padding:12px 16px;border-top:1px solid var(--hair);display:grid;gap:8px}
+.board .trow:hover{background:#FAFAFC}
+.trow-h{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+.trow-h b{font-weight:600}
+.trow-h span{font-size:12px;color:var(--text-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tstats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.tstats div{min-width:0}
+.tstats dt,.tstats .l{font-size:11px;color:var(--text-3);white-space:nowrap}
+.tstats .v{font-size:14px;font-weight:600;font-variant-numeric:tabular-nums;color:var(--title-navy)}
+.tsig{font-size:12px;display:flex;gap:6px;align-items:baseline;white-space:nowrap;min-width:0}
+.tsig .muted{overflow:hidden;text-overflow:ellipsis}
+.mini{padding:8px 16px;border-top:1px solid var(--hair);display:flex;justify-content:space-between;gap:12px;font-size:12px}
+.mini .num{white-space:nowrap}
+
+/* ---------- B · Team matrix ---------- */
+.mx{display:grid;grid-template-columns:200px repeat(5,minmax(0,1fr))}
+.mx>*{min-width:0}
+.mx-hd{font-size:12px;font-weight:500;color:var(--text-2);padding:10px 12px;background:#FAFAFC;border-bottom:1px solid var(--border)}
+.mx-hd small{display:block;font-weight:400;color:var(--text-3);font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mx-team{padding:12px 12px 12px 16px;border-bottom:1px solid var(--hair);display:flex;flex-direction:column;gap:2px;justify-content:center}
+.mx-team .nm{display:flex;align-items:center;gap:6px;font-weight:600;font-size:14px}
+.mx-team .tg{width:20px;height:20px;border:0;border-radius:6px;background:transparent;cursor:pointer;color:var(--text-2);font-size:10px;margin-left:-4px}
+.mx-team .tg:hover{background:var(--rail-hover)}
+.mx-team .ld{font-size:12px;color:var(--text-2);padding-left:22px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mx-team .mt{font-size:11px;color:var(--text-3);padding-left:22px}
+.cell{display:grid;grid-template-rows:18px 26px 16px 8px;row-gap:2px;padding:10px 12px;border:0;border-bottom:1px solid var(--hair);border-left:1px solid #fff;text-align:left;cursor:pointer;font:inherit;color:inherit;background:#F7F8FB;position:relative}
+.cell.t-risk{background:#FEF4F4} .cell.t-warn{background:#FFFAEC} .cell.t-good{background:#EFFBF5} .cell.t-neutral{background:#F7F8FB}
+.cell:hover{box-shadow:inset 0 0 0 1.5px rgba(18,19,23,.35)}
+.cell.on{box-shadow:inset 0 0 0 2px var(--accent)}
+.cell:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+.cell .st{font-size:12px}
+.cell .fig{font-family:var(--font-display);font-size:19px;font-weight:600;line-height:26px;color:var(--title-navy);font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cell .fig small{font-family:var(--font);font-size:12px;font-weight:400;color:var(--text-2);margin-left:4px}
+.cell .sb{font-size:11px;color:var(--text-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cell .mb{height:4px;border-radius:2px;background:rgba(18,19,23,.08);position:relative;align-self:end}
+.cell .mb b{position:absolute;left:0;top:0;bottom:0;border-radius:2px;background:#5B647F;min-width:2px}
+.sub{display:contents}
+.sr{padding:0 12px;height:34px;display:flex;align-items:center;gap:8px;border-bottom:1px solid var(--hair);font-size:12px;background:#fff;white-space:nowrap;overflow:hidden}
+.sr.nm{padding-left:38px;font-weight:500}
+.sr .im{width:56px}
+.sr-h{grid-column:1/-1;display:flex;align-items:center;gap:12px;padding:6px 16px 6px 38px;font-size:12px;color:var(--text-3);background:#fff;border-bottom:1px solid var(--hair)}
+.sr-h .seg2{display:inline-flex;border:1px solid var(--border);border-radius:8px;padding:1px}
+.sr-h .seg2 button{border:0;background:transparent;font-size:12px;padding:2px 8px;border-radius:6px;cursor:pointer;color:var(--text-2)}
+.sr-h .seg2 button[aria-pressed="true"]{background:var(--accent);color:#fff}
+.mx-foot{grid-column:1/-1;padding:8px 16px;font-size:12px;color:var(--text-3);display:flex;justify-content:space-between;gap:16px}
+.pl-list{display:grid;gap:0}
+.pl-row{display:grid;grid-template-columns:minmax(0,1fr) 120px 40px;gap:12px;align-items:center;padding:7px 0;border-top:1px solid var(--hair);font-size:13px}
+.pl-row:first-child{border-top:0}
+.pl-row .meter-bar{height:5px}
+.pl-row .v{text-align:right;font-variant-numeric:tabular-nums}
+.pnote{background:var(--bg);border-radius:10px;padding:10px 12px;font-size:12px;color:var(--text-2)}
+
+/* ---------- C · Lanes + rail ---------- */
+.ribbon{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);min-height:92px}
+.rb-over{padding:10px 16px 12px;border-right:1px dashed #F3B4B4;background:#FEF7F7;border-radius:14px 0 0 14px}
+.rb-h{display:flex;gap:8px;align-items:baseline;font-size:12px;margin-bottom:8px}
+.rb-items{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.rb-i{min-width:0;border-left:2px solid var(--c-red);padding-left:8px;text-decoration:none;color:inherit}
+.rb-i b{display:block;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rb-i span{display:block;font-size:11px;color:var(--text-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums}
+.rb-next{padding:10px 16px 12px;display:flex;flex-direction:column}
+.rb-axis{flex:1;display:grid;grid-template-columns:repeat(6,1fr);align-items:end;border-bottom:2px solid var(--border);position:relative;min-height:28px}
+.rb-axis i{border-left:1px solid var(--border);height:10px}
+.rb-axis em{position:absolute;left:0;right:0;top:2px;text-align:center;font-style:normal;font-size:12px;color:var(--text-3)}
+.rb-wk{display:grid;grid-template-columns:repeat(6,1fr);font-size:11px;color:var(--text-3);margin-top:4px;font-variant-numeric:tabular-nums}
+.c-grid{display:grid;grid-template-columns:minmax(0,1fr) 304px;gap:16px;align-items:start}
+.lanes-h,.lane{display:grid;grid-template-columns:168px 132px 76px minmax(150px,1fr) 176px;gap:16px;align-items:center;padding:0 16px}
+.lanes-h{height:34px;font-size:12px;color:var(--text-2);font-weight:500;background:#FAFAFC;border-bottom:1px solid var(--border);border-radius:14px 14px 0 0}
+.lane{padding-top:10px;padding-bottom:2px;border-top:1px solid var(--hair)}
+.lanes-h+.lane{border-top:0}
+.lane>*{min-width:0}
+.lane .nm{font-weight:600;font-size:14px}
+.lane .ld{font-size:12px;color:var(--text-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.lane .mt{font-size:11px;color:var(--text-3)}
+.lane .pbar{height:6px;border-radius:3px;background:var(--bg);position:relative;margin-bottom:5px}
+.lane .pbar b{position:absolute;left:0;top:0;bottom:0;border-radius:3px;background:#5B647F}
+.lane .cap2{font-size:11px;color:var(--text-2);font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tp{display:flex;align-items:flex-end;gap:3px;height:18px;margin-bottom:3px}
+.tp i{width:8px;border-radius:2px;background:#5B647F}
+.tp i.z{height:2px;background:#C9CDDB}
+.crowd{display:flex;align-items:center;gap:4px;flex-wrap:wrap;min-height:40px}
+.issue{grid-column:1/-1;display:flex;gap:8px;align-items:baseline;padding:7px 0;font-size:13px;border-top:1px dashed var(--hair);margin-top:6px;white-space:nowrap}
+.issue .tx{overflow:hidden;text-overflow:ellipsis}
+.issue .st{flex:none}
+.issue span.tx{min-width:0}
+.rail .rh{display:flex;align-items:center;gap:8px;padding:10px 16px 4px}
+.rail .rh h2{font-family:var(--font-display);font-size:13px;font-weight:600;margin:0;color:var(--title-navy)}
+.rail .rh .cnt{font-size:12px;color:var(--text-3)}
+.fi{padding:7px 16px;display:grid;gap:1px;border-top:1px solid var(--hair)}
+.rh+.fi{border-top:0}
+.fi b{font-weight:500}
+.fi .w{font-size:12px;color:var(--text-2)}
+.fi .a{font-size:12px;display:flex;gap:12px;margin-top:2px}
+.rail hr{border:0;height:1px;background:var(--border);margin:6px 0 0}
+.w-1280 .brief{padding:20px 28px 8px}
+.w-1280 .brief h2.hl{font-size:22px}
+.w-1280 .bsec{grid-template-columns:104px minmax(0,1fr);gap:12px;padding:10px 0}
+.w-1280 .bsec p{font-size:13px}
+.w-1280 .brief .dek{font-size:14px;margin-bottom:12px}
+.w-1280 .lanes-h,.w-1280 .lane{grid-template-columns:140px 124px 60px minmax(96px,1fr) 164px;gap:12px}
+.w-1280 .lanes-h span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.strip{display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}
+.strip>div{padding:10px 16px 12px;border-left:1px solid var(--hair);min-width:0}
+.strip>div:first-child{border-left:0}
+.strip .ln{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:12px;color:var(--text-2);line-height:20px}
+.strip .ln b{font-weight:500;color:var(--text)}
+.strip .hd{display:flex;gap:8px;align-items:center;margin-bottom:2px;font-size:12px}
+.w-1280 .c-grid{grid-template-columns:minmax(0,1fr) 256px}
+.w-1280 .rail .fi b,.w-1280 .rail .fi .w{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.w-1280 .mx{grid-template-columns:172px repeat(5,minmax(0,1fr))}
+</style>
+</head>
+<body>
+
+<div class="mc" role="region" aria-label="Mockup controls">
+  <span class="mc-title">Mockup controls</span>
+  <div class="mc-group"><span>Concept</span><div class="seg" id="sw-concept"></div></div>
+  <div class="mc-group"><span>Width</span><div class="seg" id="sw-width"></div></div>
+  <span class="mc-note" id="mc-note"></span>
+</div>
+<div class="stage"><div class="frame-wrap" id="wrap"><div class="frame fixed" id="frame"></div></div></div>
+<script src="kit.js"></script>
+
+<script>
+/* ---------------------------------------------------------------------------
+   Manager home, three layout concepts. Content per plan §6.2 and the altitude
+   rule: team progress, project progress, workload, who is doing well / needs
+   support, small escalations. Numbers: staging-data-2026-12-11.json only.
+   "—" = not in the extract. Rows tagged EXAMPLE are illustrative.
+--------------------------------------------------------------------------- */
+const S = {concept:'a',width:1440,open:{'Gamma Unit':true},sub:'projects',cell:null};
+const VIEWER = {who:'Manager · All teams',initials:'AH',nav:['home','projects','wbs','builds','bugs','insights','people','settings']};
+const EX = '<span class="ex" data-tip="Illustrative. Per-person period results are not in the staging extract">Example</span>';
+const NA = '<span class="dash" data-tip="Not in the staging extract">—</span>';
+const T = [
+  {n:'Gamma Unit',lead:null,people:11,projects:15,blocking:83,inQa:8,b30:3,dec:19,retest:91,plan:[476,1519],risk:2,attn:2,
+   sig:'No Team Lead · one tester holds 98 items',issue:'No Team Lead. One tester holds 98 waiting items, and 19 bug decisions have no one to make them.',issueK:'risk',issueW:'People'},
+  {n:'Dev Dynasty',lead:'Syed Mohtashim Kamal',people:8,projects:14,blocking:100,inQa:6,b30:0,dec:2,plan:null,risk:0,attn:2,
+   sig:'Most blocking bugs · no builds in 30 days',issue:'100 blocking bugs, the most of any team. No builds submitted in 30 days.',issueK:'risk',issueW:'Quality'},
+  {n:'Unit T',lead:'Taimoor Hussain',people:12,projects:29,blocking:16,inQa:14,b30:0,dec:0,plan:null,risk:2,attn:2,
+   sig:'Most work in QA · 2 dates passed',issue:'14 builds sit in QA, the most of any team. 2 platform dates have passed.',issueK:'warn',issueW:'Flow and dates'},
+  {n:'CMS',lead:'Asad Ali',people:2,projects:70,blocking:0,inQa:0,b30:0,dec:0,plan:null,risk:0,attn:0,
+   sig:'No delivery issues recorded',issue:'No delivery issues recorded. 2 people cover 70 projects.',issueK:'good',issueW:'Steady'},
+];
+const GP = [['Kainat Jabbar','QA',98,'90 re-tests · 8 builds'],['shayan','Developer',19,'19 bugs to fix'],['Syed Ansar','Developer',9,'9 bugs to fix'],['Rashid Ali','Developer',5,'5 bugs to fix'],['Shujaat ullah Khan','Developer',5,'5 bugs to fix'],['Abdul Wasi','Developer',2,'2 bugs to fix'],['Ahmed Shah','Developer',1,'1 bug to fix'],['testing qa','QA',1,'1 re-test'],['hammad khan','Developer',0,'Free'],['Jawad Dawood','QA',0,'Free']];
+const GPR_ALL = [['Otaku Haven',33,200,223,3,null],['Fraime',13,77,197,2,'24 Jul · 140 days overdue'],['VoiceCast',9,0,70,0,null],['Grantopia',9,6,157,0,'4 Sep · 98 days overdue'],['Get Right',5,63,197,0,null],['LyfeStyle',2,50,191,3,null]];
+const GPR = GPR_ALL.slice(0,5);
+const OVER = [['MindOver','Mobile App','25 May',200,86,'Unit T'],['Fraime','Web App','24 Jul',140,0,'Gamma Unit'],['Align Folks','Mobile App','31 Aug',102,0,'Unit T'],['Grantopia','Mobile App','4 Sep',98,5,'Gamma Unit']];
+const WEEKLY = [[0,0],[0,0],[0,0],[3,2],[0,0],[0,0],[0,0],[0,0]];
+const oTeam = n => 'Opens Team page · '+n;
+const initials = n => n.split(' ').map(w=>w[0]).slice(0,2).join('').toUpperCase();
+const im = (pct,tip) => `<span class="im" ${tip?`data-tip="${esc(tip)}"`:''}><b style="width:${Math.max(0,Math.min(100,pct))}%"></b></span>`;
+function spark(vals,col='#272F4A',w=56,h=16,tip=''){
+  const max=Math.max(1,...vals), x=i=>1+(i/(vals.length-1))*(w-2), y=v=>h-2-(v/max)*(h-4);
+  return `<svg class="spark" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" role="img" aria-label="${esc(tip)}" data-tip="${esc(tip)}"><polyline fill="none" stroke="${col}" stroke-width="1.500" stroke-linejoin="round" points="${vals.map((v,i)=>x(i)+','+y(v)).join(' ')}"/></svg>`;
+}
+const sparkBugs = () => spark(WEEKLY.map(w=>w[0]),'#272F4A',56,16,'Bugs found per week, 8 weeks|0 · 0 · 0 · 3 · 0 · 0 · 0 · 0')+spark(WEEKLY.map(w=>w[1]),'#3B82F6',56,16,'Bugs fixed per week, 8 weeks|0 · 0 · 0 · 2 · 0 · 0 · 0 · 0');
+const healthSeg = (t,w='100%') => { const o=t.projects-t.risk-t.attn;
+  return `<div class="segbar" style="width:${w};flex:none" role="img" aria-label="${t.risk} at risk, ${t.attn} need attention, ${o} other" data-tip="${esc(`${t.n}: ${t.projects} projects|${t.risk} at risk · ${t.attn} need attention · ${o} other (on track or not active)`)}">${t.risk?`<b class="sg-risk" style="flex:${t.risk}"></b>`:''}${t.attn?`<b class="sg-warn" style="flex:${t.attn}"></b>`:''}<b style="flex:${o};background:#C9CDDB"></b></div>`; };
+function Head(sum){
+  return `<div class="mh"><h1>Good afternoon, Ahmed</h1><span class="who">Manager · All teams</span>${sum?`<span class="sum">${sum}</span>`:''}
+    <span class="ctl2"><span class="ctl" data-tip="Choose all teams or one team"><small>Team</small>All ▾</span><span class="pseg"><span>7 days</span><span class="on">30 days</span><span>90 days</span></span></span></div>`;
+}
+
+/* shared content: who is doing well / needs support / escalations */
+const ESC = [
+  {t:'Gamma Unit has no Team Lead',s:'Lead became the department Manager',w:'Its lead became the department Manager.',a:[lk('Assign a Team Lead','Opens People · filtered to Team Leads')]},
+  {t:'19 bug decisions have no one to make them',s:'Gamma Unit, waiting for a Team Lead',w:'Waiting for Gamma Unit\'s missing Team Lead.',a:[lk('Decide who covers','Opens Bugs · Gamma Unit · waiting for a Team Lead decision')]},
+];
+const WELL = [
+  {t:lk('Gamma Unit',oTeam('Gamma Unit')),s:'only team that shipped: 3 builds',w:'The only team that shipped: 3 builds in 30 days.'},
+  {t:lk('Unit T',oTeam('Unit T')),s:'fewest blocking bugs: 16',w:'Fewest blocking bugs of the product teams: 16.'},
+  {t:lk('Otaku Haven','Opens project · Otaku Haven'),s:'plan 90% done',w:'Plan 90% done: 200 of 223 tasks.'},
+  {t:lk('Syed Ansar','Opens person · Syed Ansar')+' '+EX,s:'builds approved first time',w:'Developer · builds approved first time.'},
+];
+const SUPPORT = [
+  {t:lk('Kainat Jabbar','Opens person · Kainat Jabbar · open items'),s:'QA · 98 items, team normal 2',w:'QA, Gamma Unit · 98 waiting items; team normal 2.',a:[lk('Move work','Opens Team page · Gamma Unit · workload'),lk('Open profile','Opens person · Kainat Jabbar')]},
+  {t:lk('shayan','Opens person · shayan · open items'),s:'Developer · 19 bugs to fix, team normal 2',w:'Developer, Gamma Unit · 19 bugs to fix; team normal 2.',a:[lk('Move work','Opens Team page · Gamma Unit · workload'),lk('Open profile','Opens person · shayan')]},
+];
+
+/* ================= A · Briefing ================= */
+function ConceptA(){
+  const g=T[0];
+  return `${Head('')}
+  <div class="a-grid">
+    <article class="panel brief" aria-label="Manager briefing">
+      <div class="date"><span class="kicker">Department brief · Friday 11 December · last 30 days</span>${lk('Open Insights →','Opens Insights · team comparison')}</div>
+      <h2 class="hl">One of three product teams shipped builds this month, and that team has no Team Lead.</h2>
+      <p class="dek">${lk('25 of 37','Opens Projects · active · on track')} active projects are on track. ${lk('4 are at risk','Opens Projects · at risk, with the reason')}, each because a platform date has passed. First-time pass is ${lk('54%','Opens Builds · decided, grouped by first-time result')} ${im(54,'53 of 99 decided builds passed first time · target 75%')} against a 75% target.</p>
+
+      <section class="bsec"><h3>Teams</h3><div>
+        <p><b>${lk('Gamma Unit',oTeam('Gamma Unit'))}</b> submitted all ${lk('3 builds','Opens Builds · Gamma Unit · last 30 days')} of the period. Its plan is ${lk('31% done','Opens WBS · Gamma Unit')} ${im(31,'476 of 1,519 plan tasks completed')} and it carries ${lk('83 blocking bugs','Opens Bugs · Gamma Unit · critical + major, open')}.
+        <b>${lk('Dev Dynasty',oTeam('Dev Dynasty'))}</b> has the most blocking bugs, ${lk('100','Opens Bugs · Dev Dynasty · critical + major, open')} ${im(100,'100 blocking bugs: the highest of the four teams')}, and submitted no builds.
+        <b>${lk('Unit T',oTeam('Unit T'))}</b> is the cleanest product team at ${lk('16','Opens Bugs · Unit T · critical + major, open')} ${im(16,'16 blocking bugs')} but has the most work sitting in QA: ${lk('14 builds','Opens Builds · Unit T · in QA')}. Bugs were quiet: 3 found, 2 fixed in eight weeks ${sparkBugs()}.</p>
+      </div></section>
+
+      <section class="bsec"><h3>Projects</h3><div>
+        <p>All four at-risk projects are late on a platform deployment: ${lk('MindOver','Opens MindOver · Plan tab at Mobile App')} by 200 days at 86% done ${im(86,'MindOver Mobile App: 86% done')}, ${lk('Fraime','Opens Fraime · Plan tab at Web App')} by 140, ${lk('Align Folks','Opens Align Folks · Plan tab at Mobile App')} by 102 and ${lk('Grantopia','Opens Grantopia · Plan tab at Mobile App')} by 98. ${lk('8 more','Opens Projects · needs attention')} need attention for major bugs, led by Highland Care (19) and Tank Track (17). Nothing is due in the next six weeks, but ${lk('2,445 open tasks','Opens WBS · open tasks without a date')} have no usable date, so lateness is under-counted.</p>
+      </div></section>
+
+      <section class="bsec"><h3>People</h3><div>
+        <p>${lk('Kainat Jabbar','Opens person · Kainat Jabbar · open items')} holds <b class="num">98</b> waiting items ${im(100,'98 items: 90 bugs to re-test, 8 builds to test')} against a team normal of 2, while ${lk('Jawad Dawood','Opens person · Jawad Dawood')}, also QA in Gamma Unit, holds 0 ${im(0,'0 items')}. Among developers, ${lk('shayan','Opens person · shayan · open items')} has 19 bugs to fix ${im(19,'19 items')} and ${lk('hammad khan','Opens person · hammad khan')} has none.</p>
+        <p>Doing well: Gamma Unit is the only team shipping, and ${lk('Otaku Haven','Opens project · Otaku Haven')} is 90% through its plan ${im(90,'200 of 223 tasks done')}. Per-person results are not in the staging extract yet. ${lk('Balance the workload →','Opens Team page · Gamma Unit · workload')}</p>
+      </div></section>
+
+      <section class="bsec"><h3>${st('risk','Escalations')}</h3><div>
+        <p>Two things are yours. <b>Gamma Unit needs a Team Lead</b>, and until it has one its ${lk('19 bug decisions','Opens Bugs · Gamma Unit · waiting for a Team Lead decision')} have nobody to make them.</p>
+        <div class="acts">${btn('Assign a Team Lead','Opens People · filtered to Team Leads','btn-sm btn-primary')}${btn('Decide who covers the 19','Opens Bugs · Gamma Unit · waiting for a Team Lead decision','btn-sm')}</div>
+      </div></section>
+    </article>
+
+    <aside class="panel board" aria-label="Team board">
+      <div class="ph"><h2>Team board</h2><span class="meta">Now</span><span class="sp"></span>${lk('Compare →','Opens Insights · team comparison')}</div>
+      ${T.map(t=>`<a href="#" class="trow" style="text-decoration:none;color:inherit" data-tip="${esc(oTeam(t.n))}">
+        <div class="trow-h"><b>${t.n}</b><span>${t.lead?t.lead:st('risk','No Team Lead')} · ${t.people} people</span></div>
+        <div class="tstats">
+          <div><div class="l">Projects</div><div class="v">${t.projects}</div></div>
+          <div data-tip="Open critical and major bugs"><div class="l">Blocking</div><div class="v">${t.blocking}</div></div>
+          <div><div class="l">In QA</div><div class="v">${t.inQa}</div></div>
+          <div><div class="l">Builds, 30d</div><div class="v">${t.b30}</div></div>
+        </div>
+        ${healthSeg(t)}
+        <div class="tsig">${st(t.issueK,t.issueW)}<span class="muted">${t.sig}</span></div>
+      </a>`).join('')}
+      <div class="ph" style="border-top:1px solid var(--border);min-height:40px;padding-bottom:6px"><h2 style="font-size:13px">Dates passed</h2><span class="meta">0 due in the next 6 weeks</span></div>
+      ${OVER.map(o=>`<div class="mini"><span>${lk(o[0],'Opens '+o[0]+' · Plan tab at '+o[1])} <span class="muted">· ${o[5]}</span></span><span class="num">${st('risk','Overdue')} ${o[3]} days</span></div>`).join('')}
+    </aside>
+  </div>`;
+}
+
+/* ================= B · Team matrix ================= */
+const COLS = [['progress','Progress','Plan done · builds shipped'],['quality','Quality','Open blocking bugs'],['flow','Flow','Work waiting in QA'],['workload','Workload','Busiest person vs team normal'],['dates','Dates','Platform dates passed or due']];
+function cellData(t,c){
+  const g=t.n==='Gamma Unit';
+  if(c==='progress'){
+    if(g) return {k:'good',w:'Shipping',fig:'31%<small>of plan</small>',sb:'476 of 1,519 tasks · 3 builds in 30 days',m:31};
+    if(t.n==='CMS') return {k:'good',w:'Steady',fig:'88<small>CMS tasks done</small>',sb:'19 in progress',m:82};
+    return {k:'warn',w:'No builds in 30 days',fig:'0<small>builds</small>',sb:'Plan progress: —',m:0};
+  }
+  if(c==='quality'){
+    if(t.blocking>=100) return {k:'risk',w:'Highest',fig:'100<small>blocking</small>',sb:'Highland Care 19 · Tank Track 17',m:100};
+    if(t.blocking>=50) return {k:'risk',w:'High',fig:'83<small>blocking</small>',sb:'Otaku Haven 33 · Fraime 13',m:83};
+    if(t.blocking>0) return {k:'good',w:'Low',fig:'16<small>blocking</small>',sb:'POOT 7 · Legacy Elite Pro 4',m:16};
+    return {k:'good',w:'Clear',fig:'0<small>blocking</small>',sb:'No bugs recorded',m:0};
+  }
+  if(c==='flow'){
+    if(g) return {k:'risk',w:'Blocked on QA',fig:'91<small>re-tests waiting</small>',sb:'8 builds in QA · 19 decisions, no lead',m:91/161*100};
+    if(t.inQa>=14) return {k:'warn',w:'Most in QA',fig:'14<small>builds in QA</small>',sb:'0 decisions waiting',m:14/29*100};
+    if(t.inQa>0) return {k:'neutral',w:'Normal',fig:'6<small>builds in QA</small>',sb:'2 decisions waiting',m:6/29*100};
+    return {k:'neutral',w:'No builds',fig:'0<small>in QA</small>',sb:'CMS work only',m:0};
+  }
+  if(c==='workload'){
+    if(g) return {k:'risk',w:'Uneven',fig:'98<small>vs normal 2</small>',sb:'Kainat Jabbar · 2 people free',m:100};
+    return {k:'neutral',w:'No figure',fig:'—',sb:t.people+' people · not in the extract',m:0};
+  }
+  if(t.risk) return g ? {k:'risk',w:'2 dates passed',fig:'140<small>days, oldest</small>',sb:'Fraime · Grantopia',m:70}
+                      : {k:'risk',w:'2 dates passed',fig:'200<small>days, oldest</small>',sb:'MindOver · Align Folks',m:100};
+  return {k:'neutral',w:'Nothing due',fig:'0<small>in 30 days</small>',sb:'No dates passed',m:0};
+}
+function ConceptB(){
+  let h=`<div class="mx-hd">Team</div>${COLS.map(c=>`<div class="mx-hd">${c[1]}<small>${c[2]}</small></div>`).join('')}`;
+  T.forEach(t=>{
+    const open=!!S.open[t.n], g=t.n==='Gamma Unit';
+    h+=`<div class="mx-team"><div class="nm"><button class="tg" data-toggle="${t.n}" aria-expanded="${open}" aria-label="Show ${t.n} detail">${open?'▼':'▶'}</button>${lk(t.n,oTeam(t.n))}</div>
+      <div class="ld">${t.lead?t.lead:st('risk','No Team Lead')}</div><div class="mt">${t.people} people · ${t.projects} projects</div></div>`;
+    COLS.forEach(c=>{ const d=cellData(t,c[0]); const on=S.cell&&S.cell[0]===t.n&&S.cell[1]===c[0];
+      h+=`<button class="cell t-${d.k} ${on?'on':''}" data-cell="${t.n}|${c[0]}" data-tip="${esc('Opens the side panel: '+t.n+' · '+c[1])}">${st(d.k,d.w)}<span class="fig">${d.fig}</span><span class="sb">${d.sb}</span><span class="mb"><b style="width:${d.m}%"></b></span></button>`; });
+    if(open){
+      if(!g){ h+=`<div class="sr-h">Projects and people for ${t.n} are not in the staging extract. In the product this row expands like Gamma Unit.</div>`; return; }
+      h+=`<div class="sr-h"><span class="seg2"><button data-sub="projects" aria-pressed="${S.sub==='projects'}">Projects</button><button data-sub="people" aria-pressed="${S.sub==='people'}">People</button></span>
+        <span>${S.sub==='projects'?'5 of 15 projects, most blocking bugs first':'5 of 11 people, most waiting items first'}</span><span style="margin-left:auto">${lk(S.sub==='projects'?'All 15 projects →':'All 11 people →',S.sub==='projects'?'Opens Projects · Gamma Unit':'Opens People · Gamma Unit')}</span></div>`;
+      if(S.sub==='projects') GPR.forEach(p=>{ const pct=Math.round(p[2]/p[3]*100);
+        h+=`<div class="sr nm">${lk(p[0],'Opens project · '+p[0])}</div>
+          <div class="sr">${im(pct)}<span class="num">${pct}%</span><span class="muted num">${p[2]}/${p[3]}</span></div>
+          <div class="sr">${lk(p[1],'Opens Bugs · '+p[0]+' · critical + major, open')}<span class="muted">blocking</span></div>
+          <div class="sr">${p[4]?lk(p[4],'Opens Builds · '+p[0]+' · in QA')+'<span class="muted">in QA</span>':'<span class="muted">Nothing in QA</span>'}</div>
+          <div class="sr">${NA}</div>
+          <div class="sr">${p[5]?st('risk','Overdue')+'<span class="muted num">'+p[5].split(' · ')[1].replace(' overdue','')+'</span>':'<span class="muted">No date set</span>'}</div>`; });
+      else GP.slice(0,5).forEach(p=>{
+        h+=`<div class="sr nm">${lk(p[0],'Opens person · '+p[0]+' · open items')}<span class="muted" style="font-weight:400">${p[1]}</span></div>
+          <div class="sr">${NA}</div>
+          <div class="sr">${p[1]==='Developer'?`<span class="num">${p[2]}</span><span class="muted">bugs to fix</span>`:NA}</div>
+          <div class="sr">${p[1]==='QA'?`<span class="muted">${p[3]}</span>`:NA}</div>
+          <div class="sr">${im(p[2]/98*100)}<span class="num">${p[2]}</span>${p[2]>=19?st('risk','Overloaded'):''}</div>
+          <div class="sr">${NA}</div>`; });
+    }
+  });
+  h+=`<div class="mx-foot"><span>Status words compare the four teams with each other. Meters share one scale per column. “—” means the figure is not in the staging extract.</span>${lk('Open in Insights →','Opens Insights · team comparison')}</div>`;
+  const sum=`<b>37</b> active projects · ${lk('25 on track','Opens Projects · on track')} · ${lk('4 at risk','Opens Projects · at risk')} · ${st('risk','2 escalations')} · first-time pass ${lk('54%','Opens Builds · decided, grouped by first-time result')} of a 75% target`;
+  return `${Head(sum)}<section class="panel" aria-label="Team matrix" style="overflow:hidden"><div class="mx">${h}</div></section>
+  <section class="panel strip" aria-label="Escalations and people">
+    ${[['risk','Escalations',ESC],['warn','Needs support',SUPPORT],['good','Doing well',WELL.slice(0,3)]].map(([k,w,list])=>`<div><div class="hd">${st(k,w)}<span class="muted num">${list.length}</span></div>${list.map(i=>`<div class="ln"><b>${i.t}</b> · ${i.s}</div>`).join('')}</div>`).join('')}
+  </section>`;
+}
+function PanelB(){
+  if(!S.cell) return '';
+  const [tn,c]=S.cell, t=T.find(x=>x.n===tn), col=COLS.find(x=>x[0]===c), d=cellData(t,c), g=tn==='Gamma Unit';
+  const rows = list => `<div class="pl-list">${list.map(r=>`<div class="pl-row"><span>${r[0]}</span><div class="meter-bar"><b style="width:${r[1]}%"></b></div><span class="v">${r[2]}</span></div>`).join('')}</div>`;
+  let body='', acts=[btn('Open Team page',oTeam(tn))];
+  const notIn=`<div class="pnote">People and project detail for ${tn} are not in the staging extract. The panel will list them as it does for Gamma Unit.</div>`;
+  if(c==='workload'){
+    body = g ? `<p class="sec-t">People, by waiting items · team normal 2</p>${rows(GP.map(p=>[lk(p[0],'Opens person · '+p[0]+' · open items')+` <span class="muted">${p[1]}</span>`,p[2]/98*100,p[2]]))}
+      <div class="pnote">Kainat Jabbar holds 98 of the team's 140 waiting items. Jawad Dawood (QA) and hammad khan (Developer) hold none.</div>` : notIn;
+    acts=[btn('Move a person to another team','Opens People · '+tn+' · change team','btn-primary'),btn('Open Team page',oTeam(tn))];
+  } else if(c==='quality'){
+    const src = g ? GPR.map(p=>[p[0],p[1]]) : tn==='Dev Dynasty' ? [['Highland Care',19],['Tank Track',17]] : tn==='Unit T' ? [['POOT',7],['Legacy Elite Pro',4]] : [];
+    body = `<p class="sec-t">Projects with the most ${g?'blocking':'major'} bugs</p>${src.length?rows(src.map(p=>[lk(p[0],'Opens project · '+p[0]),p[1]/33*100,p[1]])):'<span class="muted">No bugs recorded.</span>'}
+      ${g?'':`<div class="pnote">Only the projects flagged “needs attention” are named in the extract for ${tn}.</div>`}`;
+    acts=[btn('Open bugs by project','Opens Bugs · '+tn+' · critical + major, by project','btn-primary'),btn('Open Team page',oTeam(tn))];
+  } else if(c==='flow'){
+    body = `<dl class="facts" style="padding:0"><dt>Builds in QA</dt><dd>${lk(t.inQa,'Opens Builds · '+tn+' · in QA')} <span class="muted">of 29 company-wide</span></dd>
+      <dt>Bugs QA must re-test</dt><dd>${t.retest?lk(t.retest,'Opens Bugs · '+tn+' · fixed, waiting for QA to re-test')+' <span class="muted">of 161 company-wide</span>':NA}</dd>
+      <dt>Decisions waiting</dt><dd>${t.dec?lk(t.dec,'Opens Bugs · '+tn+' · waiting for a Team Lead decision'):'0'} ${g?st('risk','No Team Lead'):''}</dd>
+      <dt>Past the QA limit</dt><dd>${NA} <span class="muted">· 11 company-wide, oldest 169 days</span></dd></dl>
+      ${g?'<div class="pnote">The Team Lead works these items. They reach you only as this signal, or when escalated: here, because the team has no lead.</div>':''}`;
+    acts=[btn(g?'Assign a Team Lead':'Assign a tester',g?'Opens People · filtered to Team Leads':'Opens People · '+tn+' · QA','btn-primary'),btn('Open Team page',oTeam(tn))];
+  } else if(c==='dates'){
+    const mine=OVER.filter(o=>o[5]===tn);
+    body = mine.length ? `<p class="sec-t">Platform dates passed</p>${rows(mine.map(o=>[lk(o[0],'Opens '+o[0]+' · Plan tab at '+o[1])+` <span class="muted">${o[1]} · ${o[2]} · ${o[4]}% done</span>`,o[3]/200*100,o[3]+'d']))}<div class="pnote">Nothing is due in the next 30 days.</div>` : `<div class="pnote">No platform dates have passed and none fall in the next 30 days.</div>`;
+    acts=[btn('Open project plans','Opens Projects · '+tn+' · date passed','btn-primary'),btn('Open Team page',oTeam(tn))];
+  } else {
+    body = g ? `<p class="sec-t">Plan progress by project</p>${rows(GPR.map(p=>[lk(p[0],'Opens project · '+p[0]),p[2]/p[3]*100,Math.round(p[2]/p[3]*100)+'%']))}<div class="pnote">3 builds submitted in the last 30 days: the only team that shipped.</div>`
+      : `<dl class="facts" style="padding:0"><dt>Builds, 30 days</dt><dd>${t.b30}</dd><dt>Projects</dt><dd>${t.projects}</dd><dt>Plan progress</dt><dd>${tn==='CMS'?'88 CMS tasks done · 19 in progress':NA}</dd></dl>${tn==='CMS'?'':notIn}`;
+  }
+  return `<aside class="sidep" aria-label="${tn} ${col[1]}">
+    <div class="sidep-h"><div style="min-width:0"><h2>${tn} · ${col[1]}</h2><div class="muted" style="font-size:12px">${col[2]}</div></div><span style="margin-left:auto"></span><button class="icon-btn" id="closep" aria-label="Close panel">✕</button></div>
+    <div class="sidep-b"><div style="display:flex;align-items:baseline;gap:12px">${st(d.k,d.w)}<span class="fig" style="font-family:var(--font-display);font-size:22px;font-weight:600;color:var(--title-navy)">${d.fig.replace('<small>',' <small style="font-size:12px;font-weight:400;color:var(--text-2)">')}</span></div>
+      <div class="muted" style="margin-top:-8px">${d.sb}</div><hr class="rule"><div style="display:grid;gap:12px">${body}</div></div>
+    <div class="sidep-f">${acts.reverse().join('')}</div></aside>`;
+}
+
+/* ================= C · Lanes + rail ================= */
+function ConceptC(){
+  const crowd = t => {
+    if(t.n==='Gamma Unit') return GP.map(p=>{ const s=Math.round(18+Math.sqrt(p[2])*3); return `<a href="#" class="avs ${p[2]>=19?'hot':''}" style="width:${s}px;height:${s}px;font-size:${Math.max(8,Math.round(s/2.800))}px" data-tip="${esc(p[0]+' · '+p[1]+'|'+p[2]+' waiting items · '+p[3]+'|Opens person · open items')}">${initials(p[0])}</a>`; }).join('');
+    return Array.from({length:t.people},()=>`<span class="avs dot" style="width:14px;height:14px"></span>`).join('')+`<span class="cap2" style="margin-left:4px" data-tip="Per-person workload for ${t.n} is not in the staging extract">${t.people} people · load —</span>`;
+  };
+  const lane = t => { const pct=t.plan?Math.round(t.plan[0]/t.plan[1]*100):null, o=t.projects-t.risk-t.attn;
+    return `<div class="lane">
+      <div><div class="nm">${lk(t.n,oTeam(t.n))}</div><div class="ld">${t.lead?t.lead:st('risk','No Team Lead')}</div><div class="mt">${t.people} people · ${t.projects} projects</div></div>
+      <div>${pct!=null?`<div class="pbar"><b style="width:${pct}%"></b></div><div class="cap2">${lk(pct+'%','Opens WBS · '+t.n)} · ${t.plan[0]} of ${t.plan[1].toLocaleString('en-US')}</div>`
+        : t.n==='CMS'?`<div class="pbar"><b style="width:82%"></b></div><div class="cap2">${lk('88','Opens CMS tasks · done')} done · 19 in progress</div>`:`<div class="pbar"></div><div class="cap2">Plan progress ${NA}</div>`}</div>
+      <div><div class="tp" role="img" aria-label="${t.b30} builds submitted in 30 days">${t.b30?Array.from({length:t.b30},()=>'<i style="height:16px"></i>').join(''):'<i class="z"></i><i class="z"></i><i class="z"></i>'}</div><div class="cap2">${t.b30?lk(t.b30,'Opens Builds · '+t.n+' · last 30 days'):'0'} in 30d</div></div>
+      <div class="crowd">${crowd(t)}</div>
+      <div>${healthSeg(t)}<div class="cap2" style="margin-top:5px">${t.risk?st('risk',t.risk+' at risk')+' · ':''}${t.attn?t.attn+' attention · ':''}${o} other</div></div>
+      <div class="issue">${st(t.issueK,t.issueW)}<span class="tx">${t.issue}</span><span style="margin-left:auto;flex:none">${lk('Open team →',oTeam(t.n))}</span></div>
+    </div>`; };
+  const feed = (title,k,word,items) => `<div class="rh">${st(k,word)}<span class="cnt num">${items.length}</span></div>${items.map(i=>`<div class="fi"><b>${i.t}</b><span class="w">${i.w}</span>${i.a?`<span class="a">${i.a.join('')}</span>`:''}</div>`).join('')}`;
+  return `${Head('')}
+  <section class="panel ribbon" aria-label="Milestones">
+    <div class="rb-over"><div class="rb-h">${st('risk','4 platform dates passed')}<span class="muted">most overdue first</span></div>
+      <div class="rb-items">${OVER.map(o=>`<a href="#" class="rb-i" data-tip="${esc('Opens '+o[0]+' · Plan tab at '+o[1])}"><b>${o[0]}</b><span>${o[3]} days overdue</span><span>${o[5]} · ${o[4]}% done</span></a>`).join('')}</div></div>
+    <div class="rb-next"><div class="rb-h"><b style="font-weight:600">Next 6 weeks</b><span class="muted">platform completion and deployment dates</span><span style="margin-left:auto">${lk('All dates →','Opens Projects · by next date')}</span></div>
+      <div class="rb-axis"><i></i><i></i><i></i><i></i><i></i><i></i><em>No dates fall in the next 6 weeks</em></div>
+      <div class="rb-wk"><span>11 Dec</span><span>18 Dec</span><span>25 Dec</span><span>1 Jan</span><span>8 Jan</span><span>15 Jan</span></div></div>
+  </section>
+  <div class="c-grid">
+    <section class="panel" aria-label="Teams">
+      <div class="lanes-h"><span>Team</span><span>Plan progress</span><span data-tip="Builds submitted in the last 30 days. Weekly figures per team are not in the staging extract">Shipped</span><span data-tip="One circle per person. Size shows waiting items">People, sized by workload</span><span>Project health</span></div>
+      ${T.map(lane).join('')}
+    </section>
+    <aside class="panel rail" aria-label="Escalations and people">
+      ${feed('Escalations','risk','Escalations',ESC)}<hr>
+      ${feed('Needs support','warn','Needs support',SUPPORT.map(i=>({t:i.t,w:i.s,a:i.a})))}<hr>
+      ${feed('Doing well','good','Doing well',WELL.map(i=>({t:i.t,w:i.s[0].toUpperCase()+i.s.slice(1)})))}
+    </aside>
+  </div>`;
+}
+
+/* ---------- render ---------- */
+const CONCEPTS = {a:['A · Briefing',ConceptA],b:['B · Team matrix',ConceptB],c:['C · Lanes + rail',ConceptC]};
+function render(){
+  const f=document.getElementById('frame');
+  const sc=f.querySelector('.content')?f.querySelector('.content').scrollTop:0;
+  f.className='frame fixed w-'+S.width;
+  f.innerHTML=Shell(VIEWER,CONCEPTS[S.concept][1]());
+  f.querySelector('.content').classList.add('cx'); f.querySelector('.content').scrollTop=sc;
+  f.querySelector('.fold').style.display='none';
+  if(S.concept==='b') f.querySelector('.main').insertAdjacentHTML('beforeend',PanelB());
+  fitFrame(S.width);
+  mkSwitch('sw-concept','concept',Object.entries(CONCEPTS).map(([k,v])=>[k,v[0]]),S);
+  mkSwitch('sw-width','width',[[1440,'1440'],[1280,'1280']],S);
+}
+document.addEventListener('click',e=>{
+  const b=e.target.closest('.mc button');
+  if(b){ const k=b.dataset.k; S[k]=k==='width'?+b.dataset.v:b.dataset.v; S.cell=null; render(); return; }
+  if(e.target.closest('#closep')){ S.cell=null; render(); return; }
+  const tg=e.target.closest('[data-toggle]'); if(tg){ S.open[tg.dataset.toggle]=!S.open[tg.dataset.toggle]; render(); return; }
+  const sb=e.target.closest('[data-sub]'); if(sb){ S.sub=sb.dataset.sub; render(); return; }
+  const c=e.target.closest('[data-cell]'); if(c){ S.cell=c.dataset.cell.split('|'); render(); return; }
+  if(e.target.closest('a[href="#"]')) e.preventDefault();
+});
+addEventListener('resize',()=>fitFrame(S.width));
+/* initial state from the address, e.g. #concept=b&width=1280 */
+new URLSearchParams(location.hash.slice(1)).forEach((v,k)=>{ if(k in S) S[k]=k==='width'?+v:k==='cell'?v.split('|'):v; });
+render();
+</script>
+</body>
+</html>
