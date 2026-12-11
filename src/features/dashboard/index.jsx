@@ -4,7 +4,7 @@ import { useState, useEffect, useMemo } from 'react';
 import { useQuery, keepPreviousData } from '@tanstack/react-query';
 import * as api from '@/api.js';
 export { DashboardHome } from './home/index.jsx';
-export { CompanyHome, TeamPage, Breadcrumb } from './home/drilldown.jsx';
+export { TeamPage, Breadcrumb } from './home/drilldown.jsx';
 export { TaskPage } from './home/TaskPage.jsx';
 import { ghostButton, primaryButton, StatusBadge } from '@/ui.jsx';
 import { SkeletonList, DataTable } from '@shared/dashboard-kit.jsx';

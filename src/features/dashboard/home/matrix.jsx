@@ -1,0 +1,267 @@
+/* The Team matrix: the one home layout for every role (plan §5, "B · Team matrix").
+     header       greeting · role and scope · one-line summary · team and period controls
+     above line   optional "Needs you" chips (Team Lead) or "Next up" (Developer, QA)
+     matrix       rows are what the role is responsible for, columns what it judges;
+                  each cell is a status word with an icon, one figure, one line and a meter
+     strip        three short lists under the matrix
+   A cell opens the side panel with the detail and that role's action. */
+import { useState, Fragment } from 'react';
+import { SidePanel } from '@shared/layout-kit.jsx';
+import { ghostButton, primaryButton } from '@/ui.jsx';
+import { greeting } from '@shared/ui-kit.jsx';
+
+const GLYPH = { risk: '▲', warn: '!', good: '✓', neutral: '○' };
+export const PERIODS = [7, 30, 90];
+
+/* a status word: icon + word, never colour alone */
+export function St({ k = 'neutral', children }) {
+  return (
+    <span className={`hm-st hm-st-${k}`}>
+      <i aria-hidden="true">{GLYPH[k]}</i>
+      {children}
+    </span>
+  );
+}
+
+/* one cell: { k, word, fig, unit, sub, meter (0–100) } */
+export const C = (k, word, fig, unit, sub, meter = 0) => ({ k, word, fig, unit, sub, meter });
+
+export function HomeHead({ user, who, summary, controls, actions, loading }) {
+  const first = (user?.name || '').split(/[\s_]+/)[0] || 'there';
+  return (
+    <header className="hm-head">
+      <div className="hm-head-main">
+        <div className="hm-head-row">
+          <h1>{greeting()}, {first}</h1>
+          <span className="hm-who">{who}</span>
+        </div>
+        <p className="hm-sum">{loading ? <span className="hm-muted">Counting…</span> : summary}</p>
+      </div>
+      <div className="hm-head-ctl">
+        {controls}
+        {actions}
+      </div>
+    </header>
+  );
+}
+
+export function TeamSelect({ teams, value, onChange }) {
+  return (
+    <label className="hm-ctl">
+      <small>Team</small>
+      <select aria-label="Team" value={value} onChange={(e) => onChange(e.target.value)}>
+        <option value="all">All teams</option>
+        {teams.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+      </select>
+    </label>
+  );
+}
+export function ScopeFixed({ children }) {
+  return <span className="hm-ctl hm-ctl-fixed" title="Your scope is set by your role"><small>Scope</small>{children}</span>;
+}
+export function PeriodSeg({ value, onChange }) {
+  return (
+    <span className="hm-seg" role="group" aria-label="Period" title="The period counts builds approved, tested and bugs verified. Open work is always now.">
+      {PERIODS.map((d) => (
+        <button key={d} type="button" aria-pressed={value === d} onClick={() => onChange(d)}>{d} days</button>
+      ))}
+    </span>
+  );
+}
+
+/* the line above the matrix: chips that each open their list */
+export function AboveLine({ label, chips, text, action }) {
+  return (
+    <section className="hm-above" aria-label={label}>
+      <span className="hm-above-lbl">{label}</span>
+      {text && <span className="hm-above-text">{text}</span>}
+      {chips?.map((c) => (
+        <button key={c.label} type="button" className="hm-chip" onClick={c.onClick} disabled={!c.onClick}>
+          {c.k && c.k !== 'neutral' && <St k={c.k} />}
+          <b>{c.n}</b>{c.label}{c.onClick && <span className="hm-go" aria-hidden="true">→</span>}
+        </button>
+      ))}
+      {action}
+    </section>
+  );
+}
+
+function Cell({ d, on, onClick, label }) {
+  if (!d) return <div className="hm-cell hm-cell-skel"><span /><span /><span /></div>;
+  return (
+    <button type="button" className={`hm-cell t-${d.k}${on ? ' on' : ''}`} onClick={onClick} aria-label={label}>
+      <St k={d.k}>{d.word}</St>
+      <span className="hm-fig">{d.fig}{d.unit && <small>{d.unit}</small>}</span>
+      <span className="hm-sb" title={typeof d.sub === 'string' ? d.sub : undefined}>{d.sub}</span>
+      <span className="hm-mb"><b style={{ width: `${Math.max(0, Math.min(100, d.meter || 0))}%` }} /></span>
+    </button>
+  );
+}
+
+function RowHead({ row, open, onToggle, indent }) {
+  return (
+    <div className={`hm-rh${indent ? ' ind' : ''}`}>
+      <div className="hm-rh-nm">
+        {row.expand && (
+          <button type="button" className="hm-tg" aria-expanded={open} aria-label={`${open ? 'Hide' : 'Show'} ${row.label}`} onClick={onToggle}>
+            {open ? '▾' : '▸'}
+          </button>
+        )}
+        {row.onOpen ? (
+          <button type="button" className="hm-lk" onClick={row.onOpen} title={row.openTitle}>{row.label}</button>
+        ) : (
+          <span className="hm-lk-static">{row.label}</span>
+        )}
+      </div>
+      {row.lead && <div className="hm-rh-ld">{row.lead}</div>}
+      {row.meta && <div className="hm-rh-mt">{row.meta}</div>}
+    </div>
+  );
+}
+
+/* cols: [{ key, label, hint }] · rows: [{ id, label, onOpen, lead, meta, cells: [cell], expand?: () => node }]
+   groups (instead of rows): [{ id, head: node, rows }] · onCell(row, col) · active: [rowId, colKey] */
+export function Matrix({ head, cols, rows, groups, compact, onCell, active, foot, bar, loading, empty }) {
+  const [open, setOpen] = useState({});
+  const [shut, setShut] = useState({});
+  const toggle = (id) => setOpen((o) => ({ ...o, [id]: !o[id] }));
+  const renderRow = (row, indent) => (
+    <Fragment key={row.id}>
+      <RowHead row={row} open={!!open[row.id]} onToggle={() => toggle(row.id)} indent={indent} />
+      {cols.map((c, i) => (
+        <Cell
+          key={c.key}
+          d={loading ? null : row.cells[i]}
+          on={active && active[0] === row.id && active[1] === c.key}
+          label={`${row.label}, ${c.label}: ${row.cells[i]?.word || ''} ${row.cells[i]?.fig ?? ''} ${row.cells[i]?.unit || ''}. Opens the detail.`}
+          onClick={() => onCell?.(row, c)}
+        />
+      ))}
+      {row.expand && open[row.id] && <div className="hm-sub">{row.expand()}</div>}
+    </Fragment>
+  );
+  const nothing = !loading && !(rows?.length || groups?.some((g) => g.rows.length));
+  return (
+    <section className="hm-panel" aria-label="Matrix" aria-busy={!!loading}>
+      {bar && <div className="hm-bar">{bar}</div>}
+      <div className="hm-scroll">
+        <div className={`hm-mx${compact ? ' compact' : ''}`} style={{ '--cols': cols.length }}>
+          <div className="hm-hd">{head}</div>
+          {cols.map((c) => (
+            <div key={c.key} className="hm-hd">{c.label}{c.hint && <small>{c.hint}</small>}</div>
+          ))}
+          {nothing ? (
+            <div className="hm-empty">
+              <b>{empty?.title || 'Nothing here yet.'}</b>
+              {empty?.text && <span>{empty.text}</span>}
+              {empty?.action}
+            </div>
+          ) : groups ? (
+            groups.map((g) => (
+              <Fragment key={g.id}>
+                <div className="hm-grp">
+                  <button type="button" className="hm-tg" aria-expanded={!shut[g.id]} aria-label={`${shut[g.id] ? 'Show' : 'Hide'} ${g.name}`} onClick={() => setShut((s) => ({ ...s, [g.id]: !s[g.id] }))}>
+                    {shut[g.id] ? '▸' : '▾'}
+                  </button>
+                  {g.head}
+                </div>
+                {!shut[g.id] && g.rows.map((r) => renderRow(r, true))}
+              </Fragment>
+            ))
+          ) : (
+            rows.map((r) => renderRow(r, false))
+          )}
+        </div>
+      </div>
+      {foot && <div className="hm-foot">{foot}</div>}
+    </section>
+  );
+}
+
+/* the three short lists under the matrix: [{ k, title, items: [{ label, detail, onClick }], empty }] */
+export function Strip({ groups, loading }) {
+  return (
+    <section className="hm-panel hm-strip" aria-label="Lists">
+      {groups.map((g) => (
+        <div key={g.title}>
+          <div className="hm-strip-hd"><St k={g.k}>{g.title}</St>{!loading && <span className="hm-muted">{g.count ?? g.items.length}</span>}</div>
+          {loading ? (
+            <><span className="hm-skl" style={{ width: '70%' }} /><span className="hm-skl" style={{ width: '50%' }} /></>
+          ) : g.items.length ? (
+            g.items.slice(0, 4).map((it, i) => (
+              <div key={i} className="hm-ln">
+                {it.onClick ? <button type="button" className="hm-lk" onClick={it.onClick}>{it.label}</button> : <b>{it.label}</b>}
+                {it.detail && <span> · {it.detail}</span>}
+              </div>
+            ))
+          ) : (
+            <div className="hm-ln hm-muted">{g.empty || 'Nothing to show.'}</div>
+          )}
+        </div>
+      ))}
+    </section>
+  );
+}
+
+/* ---------- side panel parts ---------- */
+export function Facts({ items }) {
+  return (
+    <dl className="ps-facts">
+      {items.filter(Boolean).map(([dt, dd]) => <Fragment key={dt}><dt>{dt}</dt><dd>{dd}</dd></Fragment>)}
+    </dl>
+  );
+}
+/* rows: [{ key, label, note, value, show, onClick }]; the bar is value / largest */
+export function Bars({ title, rows, empty = 'Nothing to show.' }) {
+  const max = Math.max(1, ...rows.map((r) => r.value || 0));
+  return (
+    <div className="hm-bars">
+      {title && <p className="hm-sec-t">{title}</p>}
+      {rows.length ? rows.map((r) => (
+        <div key={r.key} className="hm-bar-row">
+          <span className="hm-bar-lbl">
+            {r.onClick ? <button type="button" className="hm-lk" onClick={r.onClick}>{r.label}</button> : r.label}
+            {r.note && <span className="hm-muted"> {r.note}</span>}
+          </span>
+          <span className="hm-meter"><b style={{ width: `${((r.value || 0) / max) * 100}%` }} /></span>
+          <span className="hm-bar-v">{r.show ?? r.value}</span>
+        </div>
+      )) : <span className="hm-muted">{empty}</span>}
+    </div>
+  );
+}
+export function Note({ children }) {
+  return <div className="hm-note">{children}</div>;
+}
+
+/* panel: { title, sub, body, actions: [{ label, onClick, primary }] } */
+export function CellPanel({ panel, onClose }) {
+  return (
+    <SidePanel
+      open={!!panel}
+      title={panel?.title}
+      subtitle={panel?.sub}
+      onClose={onClose}
+      footer={panel?.actions?.length ? (
+        <>
+          {panel.actions.map((a, i) => (
+            <button key={a.label} type="button" style={a.primary || i === 0 ? primaryButton(false) : ghostButton} onClick={() => { a.onClick(); onClose(); }}>
+              {a.label}
+            </button>
+          ))}
+        </>
+      ) : null}
+    >
+      {panel && <div className="hm-panel-body">{panel.body}</div>}
+    </SidePanel>
+  );
+}
+
+/* tone for "bigger is worse" against the largest row: highest and large = risk */
+export function worse(n, max, { high = 20 } = {}) {
+  if (!n) return 'good';
+  if (n >= high && n === max) return 'risk';
+  if (n >= high) return 'warn';
+  return 'neutral';
+}
+export const meter = (n, max) => (max ? Math.round(((n || 0) / max) * 100) : 0);

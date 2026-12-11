@@ -122,7 +122,7 @@ import { BrandsTab } from '@features/brands';
 import { SubmitModal, EditReleaseModal, DetailModal } from '@features/releases';
 import { AuthScreen, SetPasswordScreen, ConfirmResetScreen } from '@features/auth';
 import { BugsPage, BugPage } from '@features/bugs';
-import { DashboardHome, ReleasesPage, CompanyHome, TeamPage, TaskPage } from '@features/dashboard';
+import { DashboardHome, ReleasesPage, TeamPage, TaskPage } from '@features/dashboard';
 import { ProjectHub } from '@features/project-hub';
 import { ReportsSection } from '@features/reports';
 import { NavRail, AppHeader, SettingsPage, useNavMode, AppSkeleton } from '@/shell';
@@ -180,6 +180,15 @@ export default function ReleaseTracker() {
   const setShowSubmit = useCallback((v) => (v ? go(paths.newRelease()) : goBack(paths.releases())), [go, goBack]);
   const setHubProjectId = useCallback((id) => go(id ? paths.project(id) : paths.projects()), [go]);
   const setHistoryProject = useCallback((p) => p && go(paths.project(p.id, 'builds')), [go]);
+  // the links a home page can open (src/features/dashboard/home)
+  const homeNav = useMemo(() => ({
+    go,
+    page: setPage,
+    project: setHubProjectId,
+    team: (id) => go(paths.team(id)),
+    person: (id) => go(`/analytics/person/${id}`),
+    release: setSelectedId,
+  }), [go, setPage, setHubProjectId, setSelectedId]);
 
   useEffect(() => {
     if (pageFromPathname(pathname) === null && pathname && pathname !== '/') {
@@ -1543,38 +1552,17 @@ export default function ReleaseTracker() {
               onSettings={() => setPage('settings')}
               onSignOut={handleSignOut}
             />
-        {page === 'dashboard' && isExecutive && (
-          <div className="page-area">
-            <CompanyHome
-              projects={scopedProjects}
-              teams={teams}
-              profiles={profiles}
-              canSubmit={canSubmit}
-              onSubmit={() => setShowSubmit(true)}
-              onOpenTeam={(id) => go(paths.team(id))}
-              onOpenProject={(id) => setHubProjectId(id)}
-              onNavigate={setPage}
-            />
-          </div>
-        )}
-
-        {page === 'dashboard' && !isExecutive && (
+        {page === 'dashboard' && (
           <div className="page-area">
             <DashboardHome
-              scopeProjectIds={releasesScopeIds}
-              releases={lr}
-              bugs={lb}
-              projects={scopedProjects}
-              profiles={profiles}
-              teams={teams}
               user={user}
-              teamName={myTeam?.name}
+              teams={teams}
+              profiles={profiles}
+              projects={scopedProjects}
+              scopeProjectIds={isExecutive ? null : releasesScopeIds}
               canSubmit={canSubmit}
               onSubmit={() => setShowSubmit(true)}
-              onOpenRelease={(id) => setSelectedId(id)}
-              onOpenProject={(id) => setHubProjectId(id)}
-              onOpenTask={(id) => go(paths.task(id))}
-              onNavigate={setPage}
+              nav={homeNav}
             />
           </div>
         )}

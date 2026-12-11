@@ -9,6 +9,7 @@ import { PageHeader, TagChip, Pager, useDebounced, filterSelect } from '@shared/
 import { PageHead, StatusTabs, ListPanel, FilterRow, SidePanel } from '@shared/layout-kit.jsx';
 import { SkeletonList, DataTable } from '@shared/dashboard-kit.jsx';
 import { filterBugs } from '@shared/filters.js';
+import { useUrlParam } from '@shared/useUrlParam.js';
 import { agingBugs, aggregateBugMetrics, bugWorkflow } from '@shared/bugMetrics.js';
 import { BugActions, ProposedCloseBanner, BugTimeline } from '@shared/bug-actions.jsx';
 import {
@@ -62,20 +63,20 @@ export function BugsPage({
     return m;
   }, [releases]);
   const [q, setQ] = useState('');
-  const [status, setStatus] = useState('all');
-  const [sev, setSev] = useState('all');
+  const [status, setStatus] = useUrlParam('status', 'all');
+  const [sev, setSev] = useUrlParam('severity', 'all');
   const [platform, setPlatform] = useState('all');
   const [tag, setTag] = useState('all');
   const [feature, setFeature] = useState('all');
-  const [project, setProject] = useState('all');
-  const [team, setTeam] = useState('all');
-  const [developer, setDeveloper] = useState('all');
-  const [qa, setQa] = useState('all');
+  const [project, setProject] = useUrlParam('project', 'all');
+  const [team, setTeam] = useUrlParam('team', 'all');
+  const [developer, setDeveloper] = useUrlParam('developer', 'all');
+  const [qa, setQa] = useUrlParam('qa', 'all');
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
   const [sort, setSort] = useState('newest');
   const [page, setPage] = useState(0);
-  const [quick, setQuick] = useState('all'); // status chip: all | needsDev | awaitingQa | verified | carried | aging
+  const [quick, setQuick] = useUrlParam('tab', 'all'); // status chip: all | needsDev | awaitingQa | verified | carried | aging
   const [more, setMore] = useState(false);   // secondary filters row
 
   // Developer filter = actual Developers only (not Team Leads / Admins / the

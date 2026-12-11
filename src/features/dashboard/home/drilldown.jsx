@@ -1,6 +1,5 @@
 /* The drill-down: Company → Team → Project → Detail. Each level is a strip of
    counts and a table you can sort; every row goes one level down.
-     CompanyHome  Admin / PM home: which team, and which project, needs me?
      TeamPage     /team/<id>: which project in this team needs me, and who is busy?
    Health is the one project health rule (@shared/projectHealth.js); the facts
    behind it (open critical / major bugs, builds in QA, tasks in progress, dates
@@ -10,13 +9,12 @@ import { useQuery } from '@tanstack/react-query';
 import * as api from '@/api.js';
 import { ghostButton, Avatar } from '@/ui.jsx';
 import { Pill, DataTable, Skeleton } from '@shared/dashboard-kit.jsx';
-import { Breadcrumb, PageToolbar, SummaryStrip, Section, RecordHead, ListPanel, StatusTabs } from '@shared/layout-kit.jsx';
+import { Breadcrumb, Section, RecordHead, ListPanel, StatusTabs } from '@shared/layout-kit.jsx';
 import { useProjectHealth } from '@shared/useProjectHealth.js';
 import { HEALTH_RULES_TEXT } from '@shared/projectHealth.js';
 import { workItems } from '@shared/wbsMetrics.js';
 import { projectInTeam, formatDuration } from '@/constants.js';
 import { relativeTime } from '@shared/ui-kit.jsx';
-import { IconUpload } from '@/icons.jsx';
 
 const NO_TEAM = 'none';
 const LEVELS = [
@@ -46,12 +44,16 @@ const rankOf = (byId, id) => byId[id]?.rank ?? 9;
 
 export { Breadcrumb };
 
-function HealthBar({ t, total }) {
-  if (!total) return <div style={{ height: 8, borderRadius: 999, background: 'var(--color-background-secondary)', minWidth: 80 }} />;
+function BugPair({ f }) {
+  if (!f) return <span style={muted}>—</span>;
+  const c = f.criticalOpen || 0;
+  const m = f.majorOpen || 0;
   return (
-    <div role="img" aria-label={LEVELS.map((l) => `${t[l.key]} ${l.short}`).join(', ')} style={{ display: 'flex', height: 8, borderRadius: 999, overflow: 'hidden', background: 'var(--color-background-secondary)', minWidth: 80 }}>
-      {LEVELS.map((l) => (t[l.key] ? <span key={l.key} style={{ width: `${(t[l.key] / total) * 100}%`, background: l.color }} /> : null))}
-    </div>
+    <span className="tnum" title={`${c} critical · ${m} major open`}>
+      <b style={{ color: c ? 'var(--danger)' : 'var(--color-text-tertiary)', fontWeight: c ? 700 : 500 }}>{c}</b>
+      <span style={muted}> / </span>
+      <b style={{ color: m ? 'var(--warning)' : 'var(--color-text-tertiary)', fontWeight: m ? 700 : 500 }}>{m}</b>
+    </span>
   );
 }
 
@@ -79,118 +81,6 @@ function useWeekHours(people) {
   });
   const ready = !ids.length || q.data !== undefined;
   return { ready, missing: q.data === null || q.isError, week: (id) => q.data?.[id]?.hoursWeek || 0 };
-}
-
-/* ======================= Level 1 · Company ======================= */
-export function CompanyHome({ projects, teams, profiles, canSubmit, onSubmit, onOpenTeam, onOpenProject, onNavigate }) {
-  const ids = useMemo(() => projects.map((p) => p.id), [projects]);
-  const healthQ = useProjectHealth(ids);
-  const byId = healthQ.byId;
-  const facts = healthQ.facts;
-  const known = !healthQ.loading && Object.keys(byId).length > 0;
-  const hours = useWeekHours(useMemo(() => profiles.filter((p) => p.teamId), [profiles]));
-
-  const all = tally(projects, byId);
-  const teamName = (p) => teams.find((t) => t.id === p.teamId)?.name || teams.find((t) => t.id === p.cmsTeamId)?.name || 'No team';
-  const needs = projects.filter((p) => ['at_risk', 'attention'].includes(byId[p.id]?.key));
-
-  const teamRows = [...teams].map((t) => {
-    const people = profiles.filter((p) => p.teamId === t.id);
-    const list = teamProjects(projects, t.id);
-    return { id: t.id, name: t.name, lead: leadOf(profiles, t.id), people, list, t: tally(list, byId), hours: people.reduce((a, p) => a + hours.week(p.id), 0) };
-  });
-  const orphans = teamProjects(projects, NO_TEAM);
-  if (orphans.length) teamRows.push({ id: NO_TEAM, name: 'No team', lead: null, people: [], list: orphans, t: tally(orphans, byId), hours: null });
-  const weekTotal = teamRows.reduce((a, r) => a + (r.hours || 0), 0);
-  const people = profiles.filter((p) => p.teamId).length;
-  const num = (v) => (known ? v : '…');
-
-  return (
-    <div className="anim-in" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-      <PageToolbar
-        actions={<>
-          <button style={ghostButton} onClick={() => onNavigate('analytics')}>Insights</button>
-          {canSubmit && <button style={{ ...ghostButton, display: 'inline-flex', alignItems: 'center', gap: 8 }} onClick={onSubmit}><IconUpload size={15} /> Submit a build</button>}
-        </>}
-      />
-
-      <SummaryStrip
-        items={[
-          { label: 'teams', value: teams.length },
-          { label: 'people', value: people },
-          { label: 'projects', value: projects.length, onClick: () => onNavigate('projecthub') },
-          { label: 'at risk', value: num(all.at_risk), tone: all.at_risk ? 'danger' : undefined, title: HEALTH_RULES_TEXT },
-          { label: 'need attention', value: num(all.attention), tone: all.attention ? 'warning' : undefined, title: HEALTH_RULES_TEXT },
-          { label: 'on track', value: num(all.on_track), tone: all.on_track ? 'success' : undefined },
-          { label: 'not active', value: num(all.idle), title: 'No build in QA, no task in progress and nothing done for 30 days' },
-          { label: 'logged this week', value: !hours.ready ? '…' : hours.missing ? '—' : formatDuration(weekTotal), title: 'Time logged by team members in the last 7 days' },
-        ]}
-      />
-
-      <Section title="Needs you" count={known ? needs.length : null} flush>
-        {!known ? (
-          <div style={{ padding: 16 }}><Skeleton width="60%" height={14} /></div>
-        ) : needs.length === 0 ? (
-          <div style={{ padding: '4px 16px 16px', fontSize: 13, color: 'var(--color-text-secondary)' }}>No project is at risk or needs attention.</div>
-        ) : (
-          <DataTable
-            bare
-            rows={needs}
-            rowKey={(p) => p.id}
-            pageSize={10}
-            defaultSort={{ label: 'Health', dir: 1 }}
-            onRowClick={(p) => onOpenProject(p.id)}
-            columns={[
-              { label: 'Health', sort: (p) => rankOf(byId, p.id), render: (p) => <HealthCell h={byId[p.id]} /> },
-              { label: 'Project', sort: (p) => p.name, render: (p) => <b style={{ fontWeight: 600 }}>{p.name}</b> },
-              { label: 'Why', render: (p) => <span style={{ color: 'var(--color-text-secondary)' }}>{byId[p.id]?.reason || '—'}</span> },
-              { label: 'Critical / major bugs', align: 'right', hide: 'phone', sort: (p) => (facts[p.id]?.criticalOpen || 0) * 100 + (facts[p.id]?.majorOpen || 0), render: (p) => <BugPair f={facts[p.id]} /> },
-              { label: 'Team', hide: 'phone', sort: teamName, render: (p) => <span style={{ color: 'var(--color-text-secondary)' }}>{teamName(p)}</span> },
-            ]}
-          />
-        )}
-      </Section>
-
-      <Section title="Teams" count={teamRows.length} flush>
-        <DataTable
-          bare
-          rows={teamRows}
-          rowKey={(r) => r.id}
-          defaultSort={{ label: 'Team', dir: 1 }}
-          onRowClick={(r) => onOpenTeam(r.id)}
-          columns={[
-            { label: 'Team', sort: (r) => (r.id === NO_TEAM ? '~' : r.name.toLowerCase()), render: (r) => (
-              <span>
-                <b style={{ fontWeight: 600 }}>{r.name}</b>
-                <div style={sub}>{r.id === NO_TEAM ? 'Projects not on any team' : r.lead ? `Lead ${r.lead.name}` : 'No team lead'}</div>
-              </span>
-            ) },
-            { label: 'People', align: 'right', hide: 'phone', sort: (r) => r.people.length, render: (r) => (r.id === NO_TEAM ? <span style={muted}>—</span> : r.people.length) },
-            { label: 'Projects', align: 'right', sort: (r) => r.list.length, render: (r) => r.list.length },
-            ...LEVELS.map((l) => ({
-              label: l.label, align: 'right', hide: l.key === 'idle' || l.key === 'on_track' ? 'laptop' : undefined, sort: (r) => r.t[l.key],
-              render: (r) => (!known ? '…' : <b className="tnum" style={{ fontWeight: r.t[l.key] ? 700 : 500, color: r.t[l.key] && l.tone !== 'neutral' ? l.color : r.t[l.key] ? 'var(--text)' : 'var(--color-text-tertiary)' }}>{r.t[l.key]}</b>),
-            })),
-            { label: 'Health mix', hide: 'phone', render: (r) => <HealthBar t={r.t} total={known ? r.list.length : 0} />, tdStyle: { minWidth: 120 } },
-            { label: 'This week', align: 'right', sort: (r) => r.hours ?? -1, render: (r) => (r.hours == null ? <span style={muted}>—</span> : !hours.ready ? '…' : hours.missing ? '—' : formatDuration(r.hours)), thStyle: { whiteSpace: 'nowrap' } },
-          ]}
-        />
-      </Section>
-    </div>
-  );
-}
-
-function BugPair({ f }) {
-  if (!f) return <span style={muted}>—</span>;
-  const c = f.criticalOpen || 0;
-  const m = f.majorOpen || 0;
-  return (
-    <span className="tnum" title={`${c} critical · ${m} major open`}>
-      <b style={{ color: c ? 'var(--danger)' : 'var(--color-text-tertiary)', fontWeight: c ? 700 : 500 }}>{c}</b>
-      <span style={muted}> / </span>
-      <b style={{ color: m ? 'var(--warning)' : 'var(--color-text-tertiary)', fontWeight: m ? 700 : 500 }}>{m}</b>
-    </span>
-  );
 }
 
 /* ======================= Level 2 · Team ======================= */
