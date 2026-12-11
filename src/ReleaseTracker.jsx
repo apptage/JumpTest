@@ -1701,6 +1701,7 @@ export default function ReleaseTracker() {
                   isSubmitting={isSubmitting}
                   showToast={showToast}
                   onClose={() => setSelectedId(null)}
+                  onOpenRelease={(id) => go(paths.release(id))}
                   onStatusUpdate={handleReleaseStatus}
                   onSaveNote={handleSaveNote}
                   onAssignQa={handleAssignQa}

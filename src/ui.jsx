@@ -223,33 +223,44 @@ let modalSeq = 0;
 /* ModalShell(variant="page"): the same content as a routed page instead of a
    dialog — a Back link, the title row, the body on a card and the footer as a
    sticky action bar. onClose is Back. pageWidth caps the page (default 1040). */
-function PageShell({ children, onClose, title, subtitle, footer, right, backLabel = 'Back', pageWidth = 1040 }) {
+function PageShell({ children, onClose, title, subtitle, footer, right, backLabel = 'Back', pageWidth = 1040, side = null }) {
   useEffect(() => { window.scrollTo({ top: 0 }); }, []);
+  // side: the record layout — content two-thirds, facts one-third (stays in view)
   return (
-    <div style={{ width: '100%', maxWidth: pageWidth, margin: '0 auto', display: 'flex', flexDirection: 'column', gap: 16 }}>
-      <div>
-        <button
-          type="button"
-          onClick={onClose}
-          style={{ border: 'none', background: 'none', padding: '4px 0', cursor: 'pointer', fontSize: 13, fontWeight: 600, color: 'var(--color-text-secondary)', display: 'inline-flex', alignItems: 'center', gap: 6 }}
-        >
-          <span aria-hidden="true">←</span> {backLabel}
-        </button>
-      </div>
-      {(title || subtitle || right) && (
-        <div style={{ display: 'flex', alignItems: 'flex-start', gap: 12, flexWrap: 'wrap' }}>
-          <div style={{ flex: 1, minWidth: 0 }}>
-            {title && <h1 style={{ margin: 0, fontFamily: 'var(--font-display)', fontSize: 24, fontWeight: 700, letterSpacing: '-0.02em' }}>{title}</h1>}
-            {subtitle && <div style={{ fontSize: 13, color: 'var(--color-text-secondary)', marginTop: 4 }}>{subtitle}</div>}
-          </div>
-          {right}
+    <div className="rec" style={{ maxWidth: side ? 1440 : pageWidth }}>
+      <header className="ps-head rec-head">
+        <div className="ps-head-main">
+          <nav aria-label="Breadcrumb" className="lk-crumbs">
+            <button type="button" className="lk-crumb-link rec-back" onClick={onClose}><span aria-hidden="true">←</span> {backLabel}</button>
+          </nav>
+          {title && <h1 className="rec-title">{title}</h1>}
+          {subtitle && <div className="rec-ctx">{subtitle}</div>}
         </div>
-      )}
-      <div style={{ ...card, padding: 24 }}>{children}</div>
+        {right && <div className="ps-head-actions">{right}</div>}
+      </header>
+      <div className={side ? 'rec-grid' : undefined}>
+        <div className="rec-main" style={{ ...card, padding: 24 }}>{children}</div>
+        {side && <aside className="rec-side" aria-label="Details">{side}</aside>}
+      </div>
       {footer && (
         <div style={{ ...card, position: 'sticky', bottom: 12, zIndex: 5, padding: '12px 20px', boxShadow: 'var(--shadow-lg)' }}>{footer}</div>
       )}
     </div>
+  );
+}
+
+/* one box in a record page's facts column */
+export function SideBox({ title, children, actions }) {
+  return (
+    <section className="rec-box" style={{ ...card, padding: 16 }}>
+      {(title || actions) && (
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 12 }}>
+          {title && <h2 className="ps-sec-t" style={{ margin: 0, flex: 1 }}>{title}</h2>}
+          {actions}
+        </div>
+      )}
+      {children}
+    </section>
   );
 }
 
@@ -274,6 +285,8 @@ function SectionShell({ children, title, subtitle, footer, right }) {
 
 export function ModalShell(props) {
   if (props.variant === 'page') return <PageShell {...props} />;
+  // outside a page there is no facts column: the facts go first
+  if (props.side) return <ModalShell {...props} side={null}>{props.side}{props.children}</ModalShell>;
   if (props.variant === 'section') return <SectionShell {...props} />;
   return <DialogShell {...props} />;
 }

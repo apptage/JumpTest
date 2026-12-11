@@ -10,6 +10,7 @@ import {
   ghostButton,
   primaryButton,
   ModalShell,
+  SideBox,
   StatusBadge,
   BugStatusBadge,
   SeverityBadge,
@@ -735,6 +736,7 @@ export function DetailModal({
   isSubmitting,
   showToast,
   onClose,
+  onOpenRelease = null, // a replaced / replacing build's page
   onStatusUpdate,
   onSaveNote,
   onAssignQa,
@@ -878,15 +880,45 @@ export function DetailModal({
       variant={variant}
       maxWidth={600}
       pageWidth={960}
-      backLabel="Back"
+      backLabel="Builds"
       title={
-        <span style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap', fontFamily: 'var(--font-body)', fontWeight: 400, letterSpacing: 0 }}>
-          <TypeBadge type={release.releaseType} />
-          <span style={{ fontFamily: 'var(--font-mono)', fontSize: 16, fontWeight: 600 }}>{formatVersion(release.version)}</span>
+        <>
+          {project && <span>{project.name}</span>}
+          <span style={{ fontFamily: 'var(--font-mono)', fontSize: 17, fontWeight: 600 }}>{formatVersion(release.version)}</span>
           <StatusBadge status={release.status} />
-        </span>
+        </>
       }
-      subtitle={project ? project.name : undefined}
+      subtitle={
+        <>
+          <TypeBadge type={release.releaseType} />
+          <span>{release.platform} · {release.environment || 'Production'}</span>
+          <span aria-hidden="true">·</span>
+          <span>{bugs.length ? <><strong style={{ color: openBugs ? 'var(--danger)' : undefined }}>{openBugs}</strong> open of {bugs.length} bug{bugs.length === 1 ? '' : 's'}</> : 'No bugs reported'}</span>
+        </>
+      }
+      right={(release.fileUrl || release.linkUrl) ? (
+        <a href={release.fileUrl || release.linkUrl} target="_blank" rel="noreferrer" style={{ ...ghostButton, display: 'inline-flex', alignItems: 'center', gap: 8, textDecoration: 'none' }}>
+          {release.releaseType === 'apk' ? <><IconDownload size={15} /> Download APK</> : <><IconExternal size={15} /> Open the build</>}
+        </a>
+      ) : null}
+      side={(
+        <BuildFacts
+          release={release}
+          supersedesRelease={supersedesRelease}
+          supersededByRelease={supersededByRelease}
+          isAdmin={isManager || canAssignQa}
+          qaList={qaList}
+          profilesById={profilesById}
+          isSubmitting={isSubmitting}
+          canEdit={canEdit}
+          canDelete={canDelete}
+          ownerLocked={ownerLocked}
+          onAssignQa={(id) => onAssignQa(release, id)}
+          onEdit={() => onEdit(release)}
+          onDelete={() => onDelete(release)}
+          onOpenRelease={onOpenRelease}
+        />
+      )}
     >
 
       {/* tabs */}
@@ -980,6 +1012,91 @@ export function DetailModal({
   );
 }
 
+/* the facts column of a build's page: what it is, who has it, how long it has
+   waited, the WBS work it delivers, and Edit / Delete */
+function BuildFacts({ release, supersedesRelease, supersededByRelease, isAdmin, qaList, profilesById, isSubmitting, canEdit, canDelete, ownerLocked, onAssignQa, onEdit, onDelete, onOpenRelease }) {
+  const assigned = release.assignedQa ? profilesById[release.assignedQa] : null;
+  const [linkedTasks, setLinkedTasks] = useState([]);
+  useEffect(() => {
+    let cancelled = false;
+    api.fetchReleaseTasks(release.id).then((t) => !cancelled && setLinkedTasks(t)).catch(() => {});
+    return () => { cancelled = true; };
+  }, [release.id]);
+  const since = statusSince(release);
+  const level = slaLevel(release.status, since);
+  const relLink = (r, prefix) => (onOpenRelease
+    ? <button type="button" className="lk-crumb-link" style={{ border: 0, background: 'none', padding: 0, font: 'inherit', cursor: 'pointer' }} onClick={() => onOpenRelease(r.id)}>{prefix} {formatVersion(r.version)}</button>
+    : <span>{prefix} {formatVersion(r.version)}</span>);
+  return (
+    <>
+      <SideBox title="Build">
+        <dl className="ps-facts">
+          <dt>Status</dt>
+          <dd style={{ display: 'flex', flexDirection: 'column', gap: 4, alignItems: 'flex-start' }}>
+            <StatusBadge status={release.status} />
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12, color: level === 'over' ? 'var(--danger)' : 'var(--color-text-secondary)', fontWeight: level === 'over' ? 600 : 400 }}>
+              <SlaBadge level={level} />{humanizeSince(since)} in this status
+            </span>
+          </dd>
+          <dt>Platform</dt><dd>{release.platform}</dd>
+          <dt>Environment</dt><dd>{release.environment || 'Production'}</dd>
+          {release.component && <><dt>Component</dt><dd>{release.component}</dd></>}
+          <dt>Submitted</dt><dd>{release.submittedBy || '—'}<div className="ps-muted" style={{ fontSize: 12 }}>{release.date}</div></dd>
+          <dt>QA tester</dt>
+          <dd>
+            {isAdmin && qaList.length > 1 ? (
+              <select aria-label="QA tester" style={{ ...inputStyle, minHeight: 32, padding: '0 28px 0 10px', fontSize: 13 }} value={release.assignedQa || ''} disabled={isSubmitting} onChange={(e) => onAssignQa(e.target.value)}>
+                <option value="">Anyone (unassigned)</option>
+                {qaList.map((q) => <option key={q.id} value={q.id}>{q.name}</option>)}
+              </select>
+            ) : assigned ? (
+              <>
+                {assigned.name}
+                {isAdmin && qaList.length === 1 && <div className="ps-muted" style={{ fontSize: 12 }}>The only QA tester on this project</div>}
+              </>
+            ) : isAdmin && qaList.length === 0 ? (
+              <span style={{ color: 'var(--danger)', fontWeight: 600 }}>! No QA tester on this project</span>
+            ) : (
+              <span className="ps-muted">Anyone</span>
+            )}
+          </dd>
+          {supersedesRelease && <><dt>Replaces</dt><dd>{relLink(supersedesRelease, '↩')}</dd></>}
+          {supersededByRelease && <><dt>Replaced by</dt><dd>{relLink(supersededByRelease, '↪')}</dd></>}
+        </dl>
+      </SideBox>
+
+      {linkedTasks.length > 0 && (
+        <SideBox title={`${release.wbsPlatformType ? `${release.wbsPlatformType} · ` : ''}WBS work in this build (${linkedTasks.length})`}>
+          <ul style={{ margin: 0, padding: 0, listStyle: 'none', display: 'flex', flexDirection: 'column', gap: 6, fontSize: 13 }}>
+            {linkedTasks.map((t) => (
+              <li key={t.id} style={{ display: 'flex', alignItems: 'baseline', gap: 8 }}>
+                <span aria-hidden="true" style={{ width: 5, height: 5, borderRadius: 999, background: 'var(--brand)', flexShrink: 0, transform: 'translateY(-2px)' }} />
+                {t.taskName}
+              </li>
+            ))}
+          </ul>
+        </SideBox>
+      )}
+
+      {(canEdit || canDelete || ownerLocked) && (
+        <SideBox>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+            {canEdit && <button style={ghostButton} disabled={isSubmitting} onClick={onEdit}>Edit build</button>}
+            {canDelete && (
+              <button disabled={isSubmitting} onClick={onDelete} style={{ ...ghostButton, color: 'var(--danger)', borderColor: tint('var(--danger)', 27) }}>Delete build</button>
+            )}
+            {ownerLocked && (
+              <span style={{ fontSize: 12, color: 'var(--color-text-tertiary)' }}>
+                Editing is closed: a build can only be changed within {EDIT_WINDOW_HOURS}h of submitting it.
+              </span>
+            )}
+          </div>
+        </SideBox>
+      )}
+    </>
+  );
+}
+
 function DetailsTab({
   release,
   supersedesRelease,
@@ -1003,130 +1120,12 @@ function DetailsTab({
   onDelete,
   onEdit,
 }) {
-  const assigned = release.assignedQa ? profilesById[release.assignedQa] : null;
-  const [linkedTasks, setLinkedTasks] = useState([]);
-  const wbsPlatformName = release.wbsPlatformType || '';
-
-  useEffect(() => {
-    let cancelled = false;
-    api
-      .fetchReleaseTasks(release.id)
-      .then((t) => !cancelled && setLinkedTasks(t))
-      .catch(() => {});
-    return () => {
-      cancelled = true;
-    };
-  }, [release.id]);
 
   // (QA auto-assignment now happens at release creation, not on open — see
   //  handleCreateRelease. Team Leads / Admins can still reassign manually below.)
 
   return (
     <>
-      {(supersedesRelease || supersededByRelease) && (
-        <div
-          style={{
-            display: 'flex',
-            flexWrap: 'wrap',
-            gap: 8,
-            marginBottom: 12,
-            fontSize: 12,
-            color: 'var(--color-text-secondary)',
-          }}
-        >
-          {supersedesRelease && (
-            <span style={{ padding: '4px 8px', borderRadius: 999, background: 'var(--color-background-secondary)', border: '1px solid var(--color-border-tertiary)' }}>
-              ↩ Supersedes v{supersedesRelease.version}
-            </span>
-          )}
-          {supersededByRelease && (
-            <span style={{ padding: '4px 8px', borderRadius: 999, background: 'var(--color-background-secondary)', border: '1px solid var(--color-border-tertiary)' }}>
-              ↪ Superseded by v{supersededByRelease.version}
-            </span>
-          )}
-        </div>
-      )}
-      <div
-        style={{
-          display: 'grid',
-          gridTemplateColumns: '1fr 1fr',
-          gap: 12,
-          padding: 16,
-          background: 'var(--color-background-secondary)',
-          border: '0.5px solid var(--color-border-primary)',
-          borderRadius: 10,
-          marginBottom: 16,
-        }}
-      >
-        <Info label="Platform" value={release.platform} />
-        <Info label="Environment" value={release.environment || 'Production'} />
-        {release.component && <Info label="Component" value={release.component} />}
-        <Info label="Date" value={release.date} />
-        <Info label="Submitted by" value={release.submittedBy} />
-        <Info label="Assigned QA" value={assigned ? assigned.name : '—'} />
-        <Info
-          label="Time in status"
-          value={
-            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
-              <SlaBadge level={slaLevel(release.status, statusSince(release))} />
-              {humanizeSince(statusSince(release))} in {STATUSES[release.status]?.label}
-            </span>
-          }
-        />
-      </div>
-
-      {/* artifact */}
-      {(release.fileUrl || release.linkUrl) && (
-        <div style={{ marginBottom: 16 }}>
-          <a
-            href={release.fileUrl || release.linkUrl}
-            target="_blank"
-            rel="noreferrer"
-            style={{
-              ...ghostButton,
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: 8,
-              textDecoration: 'none',
-            }}
-          >
-            {release.releaseType === 'apk' ? (
-              <>
-                <IconDownload size={15} /> Download APK
-              </>
-            ) : (
-              <>
-                <IconExternal size={15} /> Open link
-              </>
-            )}
-          </a>
-        </div>
-      )}
-
-      {linkedTasks.length > 0 && (
-        <div
-          style={{
-            marginBottom: 16,
-            padding: 12,
-            background: 'var(--color-background-secondary)',
-            border: '1px solid var(--color-border-tertiary)',
-            borderRadius: 'var(--r-card)',
-          }}
-        >
-          <div style={{ ...labelStyle, marginBottom: 8 }}>
-            {wbsPlatformName ? `${wbsPlatformName} · ` : ''}Linked WBS items
-          </div>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-            {linkedTasks.map((t) => (
-              <div key={t.id} style={{ fontSize: 13, display: 'flex', alignItems: 'center', gap: 8 }}>
-                <span style={{ width: 5, height: 5, borderRadius: 999, background: 'var(--brand)' }} />
-                {t.taskName}
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
-
       <div style={{ marginBottom: 16 }}>
         <div style={labelStyle}>Release notes</div>
         <div style={{ fontSize: 13, lineHeight: 1.55, whiteSpace: 'pre-wrap' }}>
@@ -1134,57 +1133,6 @@ function DetailsTab({
         </div>
       </div>
 
-      {/* QA tester assignment (managers only) */}
-      {isAdmin && (
-        <div
-          style={{
-            borderTop: '0.5px solid var(--color-border-primary)',
-            paddingTop: 16,
-            marginBottom: 16,
-          }}
-        >
-          <label style={labelStyle}>Assign QA tester</label>
-          {qaList.length === 0 ? (
-            <div style={{ fontSize: 12, color: 'var(--color-text-tertiary)' }}>
-              No QA testers on this team yet.
-            </div>
-          ) : qaList.length === 1 ? (
-            <div
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: 8,
-                padding: '8px 12px',
-                background: 'var(--color-background-secondary)',
-                border: '1px solid var(--color-border-tertiary)',
-                borderRadius: 'var(--r-input)',
-              }}
-            >
-              <Avatar name={qaList[0].name} size={26} />
-              <div style={{ minWidth: 0 }}>
-                <div style={{ fontSize: 13, fontWeight: 600 }}>{qaList[0].name}</div>
-                <div style={{ fontSize: 12, color: 'var(--color-text-tertiary)' }}>
-                  Auto-assigned — only QA tester on this team
-                </div>
-              </div>
-            </div>
-          ) : (
-            <select
-              style={inputStyle}
-              value={release.assignedQa || ''}
-              disabled={isSubmitting}
-              onChange={(e) => onAssignQa(e.target.value)}
-            >
-              <option value="">Anyone (unassigned)</option>
-              {qaList.map((q) => (
-                <option key={q.id} value={q.id}>
-                  {q.name}
-                </option>
-              ))}
-            </select>
-          )}
-        </div>
-      )}
 
       {/* QA actions */}
       {isQA && (
@@ -1304,40 +1252,6 @@ function DetailsTab({
         </div>
       )}
 
-      {(canEdit || canDelete || ownerLocked) && (
-        <div
-          style={{
-            borderTop: '0.5px solid var(--color-border-primary)',
-            paddingTop: 16,
-            marginTop: 16,
-            display: 'flex',
-            alignItems: 'center',
-            gap: 8,
-            flexWrap: 'wrap',
-          }}
-        >
-          {canEdit && (
-            <button style={ghostButton} disabled={isSubmitting} onClick={onEdit}>
-              Edit release
-            </button>
-          )}
-          {canDelete && (
-            <button
-              disabled={isSubmitting}
-              onClick={onDelete}
-              style={{ ...ghostButton, color: 'var(--c-red)', borderColor: tint('var(--c-red)', 27) }}
-            >
-              Delete release
-            </button>
-          )}
-          {ownerLocked && (
-            <span style={{ fontSize: 12, color: 'var(--color-text-tertiary)' }}>
-              Editing closed — releases can only be changed within{' '}
-              {EDIT_WINDOW_HOURS}h of submission.
-            </span>
-          )}
-        </div>
-      )}
     </>
   );
 }

@@ -4,7 +4,7 @@
 import { useState, useMemo, useEffect } from 'react';
 import { useQuery, keepPreviousData } from '@tanstack/react-query';
 import * as api from '@/api.js';
-import { ghostButton, BugStatusBadge, SeverityBadge, ModalShell } from '@/ui.jsx';
+import { ghostButton, BugStatusBadge, SeverityBadge, ModalShell, SideBox } from '@/ui.jsx';
 import { PageHeader, TagChip, Pager, useDebounced, filterSelect } from '@shared/ui-kit.jsx';
 import { PageHead, StatusTabs, ListPanel, FilterRow, SidePanel } from '@shared/layout-kit.jsx';
 import { SkeletonList, DataTable } from '@shared/dashboard-kit.jsx';
@@ -19,6 +19,7 @@ import {
   BUG_TAGS,
   BUG_FEATURES,
   bugSlaLevel,
+  formatVersion,
   humanizeSince,
   isReadOnly,
   RELEASE_PLATFORMS,
@@ -390,20 +391,86 @@ function BugDetails({ bug, rel, proj, reporter, proposerName, releasesById, user
         )}
     </>
   );
+  const pageBody = (
+    <>
+        <h2 className="ps-sec-t">What happens</h2>
+        <p style={{ fontSize: 14, lineHeight: 1.6, color: desc ? 'var(--color-text-primary)' : 'var(--color-text-tertiary)', margin: 0, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
+          {desc || 'No description provided.'}
+        </p>
+        <ProposedCloseBanner bug={bug} proposerName={proposerName} />
+        {canAct && (
+          <div style={{ marginTop: 16 }}>
+            <BugActions
+              bug={bug}
+              isDev={isDev}
+              isQA={isQA}
+              isManager={isManager}
+              canDelete={canDelete}
+              isSubmitting={isSubmitting}
+              onStatus={(st) => onBugStatus(rel, bug, st)}
+              onResolve={(res) => onBugResolve(rel, bug, res)}
+              onCloseReview={(dec) => onBugCloseReview(rel, bug, dec)}
+              onDelete={() => onDeleteBug(bug)}
+            />
+          </div>
+        )}
+        <div style={{ marginTop: 24, borderTop: '1px solid var(--color-border-tertiary)', paddingTop: 16 }}>
+          <BugTimeline bugId={bug.id} releasesById={releasesById} />
+        </div>
+    </>
+  );
   // 'bare': just the content, for the list's side panel
   if (variant === 'bare') return body;
+  const lvl = bugSlaLevel(bug.status, bug.createdAt);
+  const ver = rel ? formatVersion(rel.version) : '';
+  const facts = (
+    <SideBox title="Bug">
+      <dl className="ps-facts">
+        <dt>Status</dt><dd><BugStatusBadge status={bug.status} />{bug.carriedForward && <div className="ps-muted" style={{ fontSize: 12, marginTop: 4 }}>↻ Left over from a previous build</div>}</dd>
+        <dt>Severity</dt><dd><SeverityBadge severity={bug.severity} /></dd>
+        <dt>Open for</dt>
+        <dd style={{ color: lvl === 'over' ? 'var(--danger)' : undefined, fontWeight: lvl === 'over' ? 600 : 400 }}>
+          {lvl === 'over' ? '▲ ' : ''}{humanizeSince(bug.createdAt)}{lvl === 'over' ? ' (over the agreed limit)' : ''}
+        </dd>
+        <dt>Project</dt><dd>{proj?.name || 'Unknown project'}</dd>
+        {rel && (
+          <>
+            <dt>Build</dt>
+            <dd>
+              {onOpenRelease
+                ? <button type="button" className="lk-crumb-link" style={{ border: 0, background: 'none', padding: 0, font: 'inherit', cursor: 'pointer', textAlign: 'left' }} onClick={() => onOpenRelease(bug.releaseId)}>{ver}</button>
+                : ver}
+              <div className="ps-muted" style={{ fontSize: 12 }}>{rel.platform}{rel.environment ? ` · ${rel.environment}` : ''}</div>
+            </dd>
+            {rel.submittedBy && <><dt>Developer</dt><dd>{rel.submittedBy}</dd></>}
+          </>
+        )}
+        <dt>Reported</dt><dd>{reporter || '—'}<div className="ps-muted" style={{ fontSize: 12 }}>{humanizeSince(bug.createdAt)} ago</div></dd>
+        {(bug.feature || (bug.tags || []).length > 0) && (
+          <>
+            <dt>Tags</dt>
+            <dd style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+              {bug.feature && <TagChip label={bug.feature} tone="brand" />}
+              {(bug.tags || []).map((t) => <TagChip key={t} label={t} />)}
+            </dd>
+          </>
+        )}
+      </dl>
+    </SideBox>
+  );
   return (
       <ModalShell
         variant={variant}
         backLabel="Bugs"
         pageWidth={820}
-        right={variant === 'page' && onOpenRelease && bug.releaseId ? <button style={{ ...ghostButton, fontSize: 12 }} onClick={() => onOpenRelease(bug.releaseId)}>Open release →</button> : null}
+        right={variant === 'page' && onOpenRelease && bug.releaseId ? <button style={ghostButton} onClick={() => onOpenRelease(bug.releaseId)}>Open build →</button> : null}
         maxWidth={560}
         onClose={onClose}
-        title={bug.title}
-        subtitle={`${proj?.name || 'Unknown project'}${rel ? ` · v${rel.version}` : ''} · reported ${humanizeSince(bug.createdAt)} ago${reporter ? ` by ${reporter}` : ''}`}
+        title={<><span>{bug.title}</span><BugStatusBadge status={bug.status} /></>}
+        subtitle={<span>{proj?.name || 'Unknown project'}{ver ? ` · ${ver}` : ''} · reported {humanizeSince(bug.createdAt)} ago{reporter ? ` by ${reporter}` : ''}</span>}
+        side={variant === 'page' ? facts : null}
       >
-        {body}
+        {variant === 'page' ? pageBody : body}
       </ModalShell>
   );
 }
