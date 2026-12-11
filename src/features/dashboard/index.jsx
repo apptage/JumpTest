@@ -121,7 +121,7 @@ export function ReleasesPage({
   const loadingFirst = listQ.isPending;
 
   return (
-    <div className="anim-in" style={{ maxWidth: 1460, margin: '0 auto' }}>
+    <div className="anim-in" style={{ maxWidth: 1840, margin: '0 auto' }}>
       {/* PageHeaderBar (glass) */}
       <PageHeader
         title="Releases"

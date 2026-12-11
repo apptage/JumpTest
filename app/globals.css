@@ -445,7 +445,7 @@ a:hover { text-decoration: underline; }
 .crumb .sep { color: var(--color-text-tertiary); }
 .crumb .page { color: var(--color-text-secondary); }
 
-.page-area { max-width: 1500px; margin: 0 auto; padding: 24px 24px 72px; width: 100%; }
+.page-area { max-width: 1840px; margin: 0 auto; padding: 20px 28px 56px; width: 100%; }
 
 /* dashboard grids */
 /* column count via --cols (inline style), so the breakpoints below still apply */
@@ -524,3 +524,34 @@ a:hover { text-decoration: underline; }
 .drill-row:hover { background: var(--color-background-secondary); }
 .task-link { color: inherit; text-decoration: none; }
 .task-link:hover { text-decoration: underline; text-underline-offset: 3px; color: var(--brand); }
+
+/* ===== WBS plan: one table per platform, modules as row groups ===== */
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+.wbs-platform { background: var(--card); border: 1px solid var(--border); border-radius: var(--r-card); box-shadow: var(--shadow-sm); overflow: clip; }
+.wbs-platform-band { display: flex; align-items: center; gap: 8px 14px; flex-wrap: wrap; padding: 10px 14px; border-bottom: 1px solid var(--color-border-tertiary); }
+.wbs-toggle { display: inline-flex; align-items: center; gap: 8px; background: none; border: none; padding: 4px 2px; cursor: pointer; font: inherit; color: inherit; border-radius: 6px; }
+.wbs-toggle:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+.wbs-grid { display: grid; grid-template-columns: minmax(0, 1fr) 136px 150px 120px 76px 110px 36px; gap: 12px; align-items: center; padding: 0 14px 0 34px; }
+.wbs-head { position: sticky; top: 0; z-index: 1; background: var(--color-background-secondary); font-size: 11px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--color-text-tertiary); padding-top: 7px; padding-bottom: 7px; border-bottom: 1px solid var(--color-border-tertiary); }
+.wbs-module-band { display: flex; align-items: center; gap: 6px 12px; flex-wrap: wrap; padding: 6px 14px; background: color-mix(in srgb, var(--color-background-secondary) 55%, transparent); border-bottom: 1px solid var(--color-border-tertiary); }
+.wbs-module:not(:first-of-type) .wbs-module-band { border-top: 1px solid var(--color-border-tertiary); }
+.wbs-row { min-height: 40px; padding-top: 5px; padding-bottom: 5px; border-bottom: 1px solid var(--color-border-tertiary); transition: background .12s; }
+.wbs-row:hover { background: var(--color-background-secondary); }
+.wbs-c-title { min-width: 0; display: flex; align-items: center; flex-wrap: wrap; gap: 2px; }
+.wbs-chip { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--border); background: var(--card); font: inherit; font-size: 13px; color: var(--color-text-secondary); cursor: pointer; }
+.wbs-chip b { color: var(--color-text-primary); font-weight: 700; }
+.wbs-chip:hover { border-color: var(--color-border-primary); }
+.wbs-chip.on { background: var(--text); color: var(--card); border-color: var(--text); }
+.wbs-chip.on b { color: var(--card); }
+/* laptops: drop the owner and priority columns before the title gets cramped */
+@media (max-width: 1180px) {
+  .wbs-grid { grid-template-columns: minmax(0, 1fr) 130px 140px 100px 36px; }
+  .wbs-c-owner, .wbs-c-prio { display: none; }
+}
+/* phones: the title on its own line, the controls under it */
+@media (max-width: 720px) {
+  .wbs-grid { grid-template-columns: 1fr auto auto; padding-left: 14px; }
+  .wbs-head { display: none; }
+  .wbs-c-title { grid-column: 1 / -1; }
+  .wbs-c-qa { display: none; }
+}

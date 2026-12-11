@@ -286,7 +286,7 @@ export function DashboardHome({
   // a Project Manager manages every project, so they get the organisation view
   const View = role === 'Admin' || role === 'Project Manager' ? AdminView : role === 'Team Lead' ? LeadView : role === 'QA' ? QaView : DeveloperView;
   return (
-    <div className="anim-in home" style={{ maxWidth: 1460, margin: '0 auto' }}>
+    <div className="anim-in home" style={{ maxWidth: 1840, margin: '0 auto' }}>
       <HomeLoading.Provider value={!!data.loading}>
         <View {...props} header={header} />
       </HomeLoading.Provider>

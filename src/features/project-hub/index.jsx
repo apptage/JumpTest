@@ -606,7 +606,7 @@ export function ProjectHub({
 
   if (!project) {
     return (
-      <div className="anim-in" style={{ maxWidth: 1460, margin: '0 auto' }}>
+      <div className="anim-in" style={{ maxWidth: 1840, margin: '0 auto' }}>
         <PageHeader
           title="Projects"
           icon={<IconFolder size={18} />}
@@ -722,7 +722,7 @@ export function ProjectHub({
   const activeTab = tabs.some(([k]) => k === tab) ? tab : 'overview';
 
   return (
-    <div className="anim-in" style={{ maxWidth: 1460, margin: '0 auto' }}>
+    <div className="anim-in" style={{ maxWidth: 1840, margin: '0 auto' }}>
       {/* breadcrumb + header */}
       {(() => {
         const team = teams.find((t) => t.id === project.teamId) || teams.find((t) => t.id === project.cmsTeamId);

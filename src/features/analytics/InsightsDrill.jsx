@@ -172,7 +172,7 @@ export function InsightsHome(props) {
     return list;
   }, [ctx, teams, projects, onOpenTeam]);
   return (
-    <div className="anim-in" style={{ maxWidth: 1240, margin: '0 auto', display: 'flex', flexDirection: 'column', gap: 20 }}>
+    <div className="anim-in" style={{ maxWidth: 1560, margin: '0 auto', display: 'flex', flexDirection: 'column', gap: 20 }}>
       <Header title="Insights" line={LINE} onFull={onFull} />
       <QuestionCards s={all} loading={loading} />
       <Breakdown title="By team" nameLabel="Team" rows={rows} loading={loading} empty="No teams yet." />
@@ -201,7 +201,7 @@ export function InsightsTeam(props) {
   if (!team) return <p style={sub}>This team was not found.</p>;
   const quiet = list.length - projectRows.length;
   return (
-    <div className="anim-in" style={{ maxWidth: 1240, margin: '0 auto', display: 'flex', flexDirection: 'column', gap: 20 }}>
+    <div className="anim-in" style={{ maxWidth: 1560, margin: '0 auto', display: 'flex', flexDirection: 'column', gap: 20 }}>
       <Header crumbs={canGoUp ? [{ label: 'Insights', onClick: onUp }, { label: team.name }] : null} title={canGoUp ? team.name : `Insights · ${team.name}`} line={LINE} onFull={onFull} />
       <QuestionCards s={s} loading={loading} />
       <Breakdown title="By project" nameLabel="Project" rows={projectRows} loading={loading}
@@ -240,7 +240,7 @@ export function InsightsProject(props) {
     { label: project.name },
   ].filter(Boolean);
   return (
-    <div className="anim-in" style={{ maxWidth: 1240, margin: '0 auto', display: 'flex', flexDirection: 'column', gap: 20 }}>
+    <div className="anim-in" style={{ maxWidth: 1560, margin: '0 auto', display: 'flex', flexDirection: 'column', gap: 20 }}>
       <Header crumbs={crumbs} title={project.name} line={LINE} onFull={onFull} />
       <QuestionCards s={s} loading={loading} />
       <Breakdown title="By person" nameLabel="Person" rows={personRows} loading={loading} empty="No builds on this project in the last 60 days." />

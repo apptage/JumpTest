@@ -128,6 +128,42 @@ export function TrackBreakdown({ byTrack, bugs }) {
   );
 }
 
+/* The plan's progress in one strip: the overall number and bar, then each
+   interface (Mobile App, Admin Panel, …) and reported bugs as compact chips. */
+function WbsSummary({ completion, ongoingSupport }) {
+  const parts = [...completion.byInterface];
+  if (completion.bugs && completion.bugs.total > 0) parts.push({ key: 'bugs', label: 'Reported bugs', done: completion.bugs.resolved, total: completion.bugs.total, pct: capPct(completion.bugs.resolved, completion.bugs.total) });
+  const full = completion.pct === 100;
+  return (
+    <div style={{ ...card, padding: '12px 16px', marginBottom: 12, display: 'flex', alignItems: 'center', gap: '10px 24px', flexWrap: 'wrap' }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 12, flex: '1 1 320px', minWidth: 0 }}>
+        <span className="tnum" style={{ fontFamily: 'var(--font-display)', fontSize: 24, fontWeight: 800, color: full ? 'var(--success)' : 'var(--color-text-primary)' }}>{completion.pct}%</span>
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <div role="progressbar" aria-label="Overall project progress" aria-valuenow={completion.pct} aria-valuemin={0} aria-valuemax={100} style={{ height: 8, borderRadius: 999, background: 'var(--color-background-secondary)', overflow: 'hidden' }}>
+            <div style={{ width: `${completion.pct}%`, height: '100%', background: full ? 'var(--success)' : 'var(--brand)' }} />
+          </div>
+          <div style={{ fontSize: 12, color: 'var(--color-text-secondary)', marginTop: 4 }}>
+            <b className="tnum" style={{ color: 'var(--color-text-primary)' }}>{completion.done}</b> of {completion.total} done
+            {completion.open > 0 ? <> · <b className="tnum" style={{ color: 'var(--color-text-primary)' }}>{completion.open}</b> open, across every tab and reported bugs</> : ongoingSupport ? ' · ongoing support stays open for new requests' : ' · all complete'}
+          </div>
+        </div>
+      </div>
+      {parts.length > 0 && (
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+          {parts.map((r) => (
+            <span key={r.key} title={`${r.label}: ${r.done} of ${r.total} done`} style={{ display: 'inline-flex', alignItems: 'center', gap: 8, fontSize: 12, padding: '5px 10px', borderRadius: 8, background: 'var(--color-background-secondary)', whiteSpace: 'nowrap' }}>
+              <span style={{ fontWeight: 600 }}>{r.label}</span>
+              <span className="tnum" style={{ color: 'var(--color-text-tertiary)' }}>{r.done}/{r.total}</span>
+              <b className="tnum" style={{ color: r.pct === 100 ? 'var(--success)' : 'var(--color-text-primary)' }}>{r.pct}%</b>
+            </span>
+          ))}
+          {ongoingSupport && <Pill label="Ongoing support" tone="info" />}
+        </div>
+      )}
+    </div>
+  );
+}
+
 // tiny control button
 function Ctl({ label, title, onClick, disabled, danger }) {
   return (
@@ -673,7 +709,6 @@ function WbsItemRow({ item, qa, role, canManage, canEdit, profiles, bugs = [], m
   const set = (k, v) => setF((s) => ({ ...s, [k]: v }));
   const [note, setNote] = useState(item.devComments);
   const [noteOpen, setNoteOpen] = useState(false);
-  const [hover, setHover] = useState(false);
 
   const statusOptions = wbsStatusChoices({ track: item.track, status: item.status, role, canManage });
 
@@ -731,81 +766,55 @@ function WbsItemRow({ item, qa, role, canManage, canEdit, profiles, bugs = [], m
     );
   }
 
-  const actionsVisible = hover; // reveal reorder/edit/delete on hover to cut clutter
+  const owner = item.assignedTo ? profiles.find((p) => p.id === item.assignedTo)?.name : null;
+  const menu = [
+    canEdit && { label: item.devComments ? 'Edit note' : 'Add note', onSelect: () => { setNote(item.devComments); setNoteOpen(true); } },
+    canManage && { label: 'Edit task', onSelect: () => { setF(item); setEditing(true); } },
+    canManage && { label: 'Move up', onSelect: () => onReorder(item, -1) },
+    canManage && { label: 'Move down', onSelect: () => onReorder(item, 1) },
+    canManage && { label: 'Delete task', onSelect: () => onDelete(item), danger: true },
+  ].filter(Boolean);
+  // one line per task, the same columns as the header above it (see .wbs-grid)
   return (
-    <div
-      onMouseEnter={() => setHover(true)}
-      onMouseLeave={() => setHover(false)}
-      style={{ position: 'relative', padding: '8px 12px', borderTop: '1px solid var(--color-border-primary)', background: hover ? 'var(--color-background-secondary)' : 'transparent', transition: 'background 0.12s' }}
-    >
-      {/* line 1: the full story point (wraps, never cut off) */}
-      <div style={{ display: 'flex', alignItems: 'flex-start', gap: 12 }}>
-        <span style={{ fontSize: 13, fontWeight: 500, lineHeight: 1.45, flex: 1, minWidth: 0, overflowWrap: 'anywhere' }}>
-          {item.type === 'milestone' ? item.title : (
+    <div className="wbs-grid wbs-row" role="row">
+      <div role="cell" className="wbs-c-title">
+        <span style={{ fontSize: 13, fontWeight: 500, lineHeight: 1.4, overflowWrap: 'anywhere' }}>
+          {item.type === 'milestone' ? <>{item.title} <span style={{ fontSize: 12, color: 'var(--color-text-tertiary)' }} title="Milestone">◆</span></> : (
             <Link href={`/task/${item.id}`} className="task-link" title="Open the task: its time, builds, bugs and history">{item.title}</Link>
           )}
-          {item.type === 'milestone' && <span style={{ marginLeft: 8, fontSize: 12, color: 'var(--color-text-tertiary)' }}>◆</span>}
-          {item.devComments && <span title={item.devComments} style={{ marginLeft: 8, fontSize: 12, color: 'var(--color-text-tertiary)' }}>✎</span>}
-          {bugs.length > 0 && (
-            <span title={`${bugs.length} open bug(s)`} style={{ marginLeft: 8, fontSize: 12, fontWeight: 700, color: 'var(--danger)', background: tint('var(--c-red)', 10), borderRadius: 999, padding: '1px 8px' }}>
-              {bugs.length} bug{bugs.length === 1 ? '' : 's'}
-            </span>
-          )}
         </span>
-        {hours > 0 && (
-          <span className="tnum" title={`${formatDuration(hours)} logged on this task`} style={{ flex: '0 0 auto', fontSize: 12, color: 'var(--color-text-secondary)' }}>{formatDuration(hours)}</span>
-        )}
-        {item.type !== 'milestone' && item.status !== 'completed' && canTime && (
-          <span style={{ flex: '0 0 auto' }}>
-            <StartWorkButton compact projectId={item.projectId} work={{ type: 'wbs', itemId: item.id, title: item.title || 'Task' }} />
+        {item.devComments && <span title={item.devComments} aria-label="Has a developer note" style={{ marginLeft: 6, fontSize: 12, color: 'var(--color-text-tertiary)' }}>✎</span>}
+        {bugs.length > 0 && (
+          <span title={bugs.map((b) => `${b.title} (${(BUG_STATUSES[b.status] || {}).label || b.status})`).join('\n')} style={{ marginLeft: 6, fontSize: 11, fontWeight: 700, color: 'var(--danger)', background: tint('var(--c-red)', 10), borderRadius: 999, padding: '1px 7px', whiteSpace: 'nowrap' }}>
+            {bugs.length} bug{bugs.length === 1 ? '' : 's'}
           </span>
         )}
       </div>
-      {/* line 2: priority, status and QA */}
-      <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 6, flexWrap: 'wrap' }}>
-        <div style={{ flex: '0 0 auto', width: 132 }}>
-          {statusOptions.length === 0 ? (
-            <WbsBadge status={item.status} />
-          ) : (
-            <select
-              aria-label={`Status of ${item.title}`}
-              value={item.status}
-              onChange={(e) => onSave(item, { status: e.target.value })}
-              style={{ ...inputStyle, width: '100%', padding: '4px 8px', fontSize: 12 }}
-            >
-              {statusOptions.map((s) => <option key={s} value={s}>{WBS_STATUSES[s].label}</option>)}
-            </select>
-          )}
-        </div>
-        <div style={{ flex: '0 0 auto', whiteSpace: 'nowrap' }}>
-          <WbsQaCell qa={qa} role={role} profiles={profiles} onApprove={() => onApproveQa([item.id])} />
-        </div>
-        <span style={{ flex: '0 0 auto', marginLeft: 'auto' }}><PriorityTag value={item.priority} /></span>
-        {/* actions: float over the row's bottom-right corner on hover (keeps title and ▶ clear) */}
-        <span style={{ position: 'absolute', right: 8, bottom: 6, display: 'inline-flex', gap: 4, padding: '2px 4px', borderRadius: 8, background: 'var(--color-background-secondary)', opacity: actionsVisible ? 1 : 0, transition: 'opacity 0.12s', pointerEvents: actionsVisible ? 'auto' : 'none' }}>
-          {canEdit && <Ctl label="✎" title="Add / edit note" onClick={() => { setNote(item.devComments); setNoteOpen(true); }} />}
-          {canManage && (
-            <>
-              <Ctl label="▲" title="Move up" onClick={() => onReorder(item, -1)} />
-              <Ctl label="▼" title="Move down" onClick={() => onReorder(item, 1)} />
-              <Ctl label="Edit" onClick={() => { setF(item); setEditing(true); }} />
-              <Ctl label="✕" title="Delete" danger onClick={() => onDelete(item)} />
-            </>
-          )}
-        </span>
+      <div role="cell" className="wbs-c-status">
+        {statusOptions.length === 0 ? (
+          <WbsBadge status={item.status} />
+        ) : (
+          <select
+            aria-label={`Status of ${item.title}`}
+            value={item.status}
+            onChange={(e) => onSave(item, { status: e.target.value })}
+            className="wbs-status-select"
+            style={{ ...inputStyle, width: '100%', padding: '3px 8px', fontSize: 12, minHeight: 30 }}
+          >
+            {statusOptions.map((s) => <option key={s} value={s}>{WBS_STATUSES[s].label}</option>)}
+          </select>
+        )}
       </div>
-      {/* open bugs listed compactly only when present */}
-      {bugs.length > 0 && (
-        <div style={{ marginTop: 4, marginLeft: 2, display: 'flex', flexDirection: 'column', gap: 4 }}>
-          {bugs.map((b) => (
-            <div key={b.id} style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12 }}>
-              <span style={{ width: 5, height: 5, borderRadius: '50%', background: (SEVERITIES[b.severity] || {}).color || 'var(--danger)', flexShrink: 0 }} />
-              <span style={{ color: 'var(--color-text-secondary)', flex: 1, minWidth: 0, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{b.title}</span>
-              <span style={{ fontSize: 12, color: 'var(--color-text-tertiary)' }}>{(BUG_STATUSES[b.status] || {}).label || b.status}</span>
-            </div>
-          ))}
-        </div>
-      )}
+      <div role="cell" className="wbs-c-qa"><WbsQaCell qa={qa} role={role} profiles={profiles} onApprove={() => onApproveQa([item.id])} /></div>
+      <div role="cell" className="wbs-c-owner" title={owner || 'Not assigned'} style={{ fontSize: 12, color: owner ? 'var(--color-text-secondary)' : 'var(--color-text-tertiary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{owner || '—'}</div>
+      <div role="cell" className="wbs-c-prio"><PriorityTag value={item.priority} /></div>
+      <div role="cell" className="wbs-c-time" style={{ display: 'flex', alignItems: 'center', gap: 6, justifyContent: 'flex-end' }}>
+        {hours > 0 && <span className="tnum" title={`${formatDuration(hours)} logged on this task`} style={{ fontSize: 12, color: 'var(--color-text-secondary)' }}>{formatDuration(hours)}</span>}
+        {item.type !== 'milestone' && item.status !== 'completed' && canTime && (
+          <StartWorkButton compact projectId={item.projectId} work={{ type: 'wbs', itemId: item.id, title: item.title || 'Task' }} />
+        )}
+      </div>
+      <div role="cell" className="wbs-c-menu">{menu.length > 0 && <ActionMenu label={`Actions for ${item.title}`} size={28} items={menu} />}</div>
     </div>
   );
 }
@@ -837,48 +846,55 @@ function PlatformHeader({ platform, track, items, target, canManage, open, onTog
   const dateInput = { ...inputStyle, width: 'auto', padding: '4px 8px', fontSize: 12 };
   const meta = { fontSize: 12, color: 'var(--color-text-secondary)', whiteSpace: 'nowrap' };
 
+  const linkBtn = { background: 'none', border: 'none', cursor: 'pointer', fontSize: 12, fontWeight: 600, fontFamily: 'inherit', padding: '4px 2px', whiteSpace: 'nowrap' };
   return (
-    <div>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
-        <div {...pressable(onToggle, `${open ? 'Collapse' : 'Expand'} ${label}`)} aria-expanded={open} style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer', userSelect: 'none', borderRadius: 8 }}>
-          <span style={{ fontSize: 12, color: 'var(--color-text-tertiary)', width: 12 }}>{open ? '▾' : '▸'}</span>
-          <span style={{ fontSize: 16, fontWeight: 700 }}>{label}</span>
-          <span style={{ fontSize: 12, color: 'var(--color-text-secondary)' }}>{items.length} item{items.length === 1 ? '' : 's'} · {done}%</span>
+    <div className="wbs-platform-band">
+      <button className="wbs-toggle" onClick={onToggle} aria-expanded={open} aria-label={`${open ? 'Collapse' : 'Expand'} ${label}`}>
+        <span aria-hidden="true" style={{ display: 'inline-block', width: 12, color: 'var(--color-text-tertiary)' }}>{open ? '▾' : '▸'}</span>
+        <span style={{ fontFamily: 'var(--font-display)', fontSize: 15, fontWeight: 700 }}>{label}</span>
+      </button>
+      <span className="tnum" style={meta}>{items.length} task{items.length === 1 ? '' : 's'} · <b style={{ color: done === 100 ? 'var(--success)' : 'var(--color-text-primary)' }}>{done}% done</b></span>
+      <span style={{ flex: 1 }} />
+      {editing ? (
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+          <label style={{ ...meta, display: 'flex', alignItems: 'center', gap: 4 }}>Completion
+            <input type="date" style={dateInput} value={comp} onChange={(e) => setComp(e.target.value)} />
+          </label>
+          <label style={{ ...meta, display: 'flex', alignItems: 'center', gap: 4 }}>Deployment
+            <input type="date" style={dateInput} value={dep} onChange={(e) => setDep(e.target.value)} />
+          </label>
+          <button style={ghostButton} onClick={() => setEditing(false)}>Cancel</button>
+          <button style={primaryButton(false)} onClick={async () => { await onSaveTarget(platform, { completionDate: comp, deploymentDate: dep }); setEditing(false); }}>Save</button>
         </div>
-        <span style={{ flex: 1 }} />
-        {editing ? (
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-            <label style={{ ...meta, display: 'flex', alignItems: 'center', gap: 4 }}>Completion
-              <input type="date" style={dateInput} value={comp} onChange={(e) => setComp(e.target.value)} />
-            </label>
-            <label style={{ ...meta, display: 'flex', alignItems: 'center', gap: 4 }}>Deployment
-              <input type="date" style={dateInput} value={dep} onChange={(e) => setDep(e.target.value)} />
-            </label>
-            <button style={ghostButton} onClick={() => setEditing(false)}>Cancel</button>
-            <button
-              style={primaryButton(false)}
-              onClick={async () => { await onSaveTarget(platform, { completionDate: comp, deploymentDate: dep }); setEditing(false); }}
-            >
-              Save
-            </button>
-          </div>
-        ) : (
-          <div style={{ display: 'flex', alignItems: 'center', gap: 16, flexWrap: 'wrap' }}>
-            {showDates && <span style={meta}>Completion: <strong style={{ color: 'var(--color-text-primary)', fontWeight: 600 }}>{fmtDate(target?.completionDate)}</strong></span>}
-            {showDates && <span style={meta}>Deployment: <strong style={{ color: 'var(--color-text-primary)', fontWeight: 600 }}>{fmtDate(target?.deploymentDate)}</strong></span>}
-            {showDates && canManage && (
-              <button onClick={() => setEditing(true)} style={{ background: 'none', border: 'none', color: 'var(--brand)', cursor: 'pointer', fontSize: 12, fontFamily: 'inherit', padding: 0 }}>
-                Edit dates
-              </button>
-            )}
-            {canManage && onDelete && (
-              <button onClick={onDelete} title={`Delete the ${label} WBS`} style={{ background: 'none', border: 'none', color: 'var(--c-red)', cursor: 'pointer', fontSize: 12, fontFamily: 'inherit', padding: 0 }}>
-                Delete {label}
-              </button>
-            )}
-          </div>
-        )}
-      </div>
+      ) : (
+        <>
+          {showDates && (
+            <span style={meta}>
+              Completion <b style={{ color: 'var(--color-text-primary)', fontWeight: 600 }}>{fmtDate(target?.completionDate)}</b>
+              {' · '}Deployment <b style={{ color: 'var(--color-text-primary)', fontWeight: 600 }}>{fmtDate(target?.deploymentDate)}</b>
+            </span>
+          )}
+          {showDates && canManage && <button onClick={() => setEditing(true)} style={{ ...linkBtn, color: 'var(--brand)' }}>Edit dates</button>}
+          {canManage && onDelete && (
+            <ActionMenu label={`More for ${label}`} size={28} items={[{ label: `Delete the ${label} WBS`, onSelect: onDelete, danger: true }]} />
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
+/* the column titles, shared by every task row (.wbs-grid) */
+function WbsColumns() {
+  return (
+    <div className="wbs-grid wbs-head" role="row">
+      <span role="columnheader">Task</span>
+      <span role="columnheader" className="wbs-c-status">Status</span>
+      <span role="columnheader" className="wbs-c-qa">QA</span>
+      <span role="columnheader" className="wbs-c-owner">Owner</span>
+      <span role="columnheader" className="wbs-c-prio">Priority</span>
+      <span role="columnheader" className="wbs-c-time" style={{ textAlign: 'right' }}>Time</span>
+      <span role="columnheader" className="wbs-c-menu"><span className="sr-only">Actions</span></span>
     </div>
   );
 }
@@ -916,139 +932,113 @@ function ModuleCard({ group, timerTasks = [], canTime = null, qaByItem, role, ca
     setText(''); // keep the adder focused so you can type the next one
   };
 
-  const chip = { fontSize: 12, fontWeight: 600, color: 'var(--tone-info-fg)', background: 'var(--tone-info-bg)', border: '1px solid var(--brand-ring)', borderRadius: 6, padding: '1px 8px', whiteSpace: 'nowrap' };
-  const metaItem = { fontSize: 12, color: 'var(--color-text-secondary)', whiteSpace: 'nowrap' };
+  const linkBtn = { background: 'none', border: 'none', cursor: 'pointer', fontSize: 12, fontWeight: 600, fontFamily: 'inherit', padding: '4px 2px', whiteSpace: 'nowrap' };
+  const metaItem = { fontSize: 12, color: 'var(--color-text-tertiary)', whiteSpace: 'nowrap' };
+  const [adderOpen, setAdderOpen] = useState(false);
 
   return (
-    <div style={{ ...card, padding: 0, overflow: 'hidden', display: 'flex', flexDirection: 'column', alignSelf: 'start' }}>
-      {/* module header — shared metadata lives here */}
-      <div style={{ background: 'var(--color-background-secondary)', borderBottom: collapsed ? 'none' : '1px solid var(--color-border-primary)' }}>
-        <div {...pressable(() => onToggle(), `${collapsed ? 'Expand' : 'Collapse'} ${moduleLabel}`)} aria-expanded={!collapsed} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '8px 16px 8px', cursor: 'pointer', userSelect: 'none' }}>
-          <span style={{ fontSize: 12, color: 'var(--color-text-tertiary)', width: 12 }}>{collapsed ? '▸' : '▾'}</span>
-          <span style={{ fontSize: 14, fontWeight: 700, flex: 1, minWidth: 0, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{moduleLabel}</span>
-          <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--color-text-secondary)', background: 'var(--color-background-primary, #fff)', border: '1px solid var(--color-border-primary)', borderRadius: 999, padding: '1px 8px' }}>{items.length}</span>
-          <span style={{ fontSize: 12, fontWeight: 700, color: done === 100 ? 'var(--success)' : 'var(--brand)' }}>{done}%</span>
-        </div>
-        <div style={{ height: 4, margin: '0 16px 8px 34px', borderRadius: 999, background: 'var(--color-border-primary)', overflow: 'hidden' }}>
-          <div style={{ width: `${done}%`, height: '100%', borderRadius: 999, background: done === 100 ? 'var(--success)' : 'var(--brand)' }} />
-        </div>
-        {metaOpen ? (
-          <div style={{ padding: '4px 16px 12px', display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
-            <input style={inputStyle} value={meta.module} placeholder="Module name" onChange={(e) => setMeta((m) => ({ ...m, module: e.target.value }))} />
-            <input style={inputStyle} list="wbs-platforms" value={meta.platform} placeholder="Platform" onChange={(e) => setMeta((m) => ({ ...m, platform: e.target.value }))} />
-            <input style={inputStyle} value={meta.est} placeholder="Target date" onChange={(e) => setMeta((m) => ({ ...m, est: e.target.value }))} />
-            <select aria-label="Assignee" style={inputStyle} value={meta.assignee} onChange={(e) => setMeta((m) => ({ ...m, assignee: e.target.value }))}>
-              <option value="">Unassigned</option>
-              {profiles.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-            </select>
-            <label style={{ gridColumn: '1 / -1', display: 'flex', alignItems: 'center', gap: 8, fontSize: 12, color: 'var(--color-text-secondary)' }}>
-              WBS tab
-              <select aria-label="WBS tab" style={{ ...inputStyle, flex: 1 }} value={meta.track} onChange={(e) => setMeta((m) => ({ ...m, track: e.target.value }))}>
-                {moveTargets(track, ongoingSupport).map((t) => <option key={t} value={t}>{wbsTrackLabel(t)}</option>)}
-              </select>
-            </label>
-            <div style={{ gridColumn: '1 / -1', display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
-              <button style={ghostButton} onClick={() => setMetaOpen(false)}>Cancel</button>
-              <button
-                style={primaryButton(false)}
-                onClick={async () => {
-                  await onSaveMeta(group, {
-                    module: meta.module.trim(),
-                    platform_type: meta.platform.trim(),
-                    estimated_completion_date: meta.est.trim(),
-                    assigned_to: meta.assignee || null,
-                    ...(meta.track !== track ? { track: meta.track } : {}),
-                  });
-                  setMetaOpen(false);
-                }}
-              >
-                Save module
-              </button>
-            </div>
-          </div>
-        ) : (
-          !collapsed && (
-            <div style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '0 16px 12px 24px', flexWrap: 'wrap' }}>
-              {(platform || items[0]?.track === 'scope') && <span style={chip}>{platformLabel}</span>}
-              <span style={metaItem}>Target: <strong style={{ color: 'var(--color-text-primary)', fontWeight: 600 }}>{est || '—'}</strong></span>
-              <span style={metaItem}>Lead: <strong style={{ color: 'var(--color-text-primary)', fontWeight: 600 }}>{assigneeLabel}</strong></span>
-              {timerTasks.length > 1 && (
-                <span style={{ marginLeft: 'auto' }}>
-                  <StartWorkButton
-                    label="Start module"
-                    projectId={timerTasks[0].projectId}
-                    work={multiWork(timerTasks)}
-                  />
-                </span>
-              )}
-              {(canManage || canCompleteAll) && (
-                <span style={{ display: 'inline-flex', gap: 16, marginLeft: timerTasks.length > 1 ? 0 : 'auto' }}>
-                  {canCompleteAll && !allDone && (
-                    <button onClick={() => onCompleteAll(group)} style={{ background: 'none', border: 'none', color: 'var(--tone-success-fg)', cursor: 'pointer', fontSize: 12, fontWeight: 600, fontFamily: 'inherit', padding: 0 }}>
-                      {sqaSignsOff ? '✓ Approve all' : '✓ Mark all complete'}
-                    </button>
-                  )}
-                  {canManage && (
-                    <button onClick={openMeta} style={{ background: 'none', border: 'none', color: 'var(--brand)', cursor: 'pointer', fontSize: 12, fontFamily: 'inherit', padding: 0 }}>
-                      Edit module
-                    </button>
-                  )}
-                </span>
-              )}
-            </div>
-          )
+    <div className="wbs-module">
+      {/* module band: name, progress and the module's shared details on one line */}
+      <div className="wbs-module-band">
+        <button className="wbs-toggle" onClick={onToggle} aria-expanded={!collapsed} aria-label={`${collapsed ? 'Expand' : 'Collapse'} ${moduleLabel}`}>
+          <span aria-hidden="true" style={{ display: 'inline-block', width: 12, color: 'var(--color-text-tertiary)' }}>{collapsed ? '▸' : '▾'}</span>
+          <span style={{ fontSize: 13, fontWeight: 700 }}>{moduleLabel}</span>
+          <span className="tnum" style={{ fontSize: 12, color: 'var(--color-text-tertiary)' }}>{items.length}</span>
+        </button>
+        <span aria-hidden="true" style={{ width: 64, height: 4, borderRadius: 999, background: 'var(--color-border-primary)', overflow: 'hidden', flex: 'none' }}>
+          <span style={{ display: 'block', width: `${done}%`, height: '100%', background: done === 100 ? 'var(--success)' : 'var(--brand)' }} />
+        </span>
+        <span className="tnum" style={{ fontSize: 12, fontWeight: 700, color: done === 100 ? 'var(--success)' : 'var(--color-text-secondary)' }}>{done}%</span>
+        {est && <span style={metaItem}>Target <b style={{ color: 'var(--color-text-secondary)', fontWeight: 600 }}>{est}</b></span>}
+        <span style={metaItem}>Lead <b style={{ color: 'var(--color-text-secondary)', fontWeight: 600 }}>{assigneeLabel}</b></span>
+        <span style={{ flex: 1 }} />
+        {!collapsed && canManage && !adderOpen && <button style={{ ...linkBtn, color: 'var(--brand)' }} onClick={() => setAdderOpen(true)}>+ Add task</button>}
+        {timerTasks.length > 1 && <StartWorkButton label="Start module" projectId={timerTasks[0].projectId} work={multiWork(timerTasks)} />}
+        {canCompleteAll && !allDone && (
+          <button onClick={() => onCompleteAll(group)} style={{ ...linkBtn, color: 'var(--tone-success-fg)' }}>
+            {sqaSignsOff ? '✓ Approve all' : '✓ Complete all'}
+          </button>
         )}
+        {canManage && <button onClick={openMeta} style={{ ...linkBtn, color: 'var(--color-text-secondary)' }}>Edit module</button>}
       </div>
 
+      {metaOpen && (
+        <div style={{ padding: '10px 14px', display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: 8, alignItems: 'end', borderBottom: '1px solid var(--color-border-tertiary)', background: 'var(--color-background-secondary)' }}>
+          <input aria-label="Module name" style={inputStyle} value={meta.module} placeholder="Module name" onChange={(e) => setMeta((m) => ({ ...m, module: e.target.value }))} />
+          <input aria-label="Platform" style={inputStyle} list="wbs-platforms" value={meta.platform} placeholder="Platform" onChange={(e) => setMeta((m) => ({ ...m, platform: e.target.value }))} />
+          <input aria-label="Target date" style={inputStyle} value={meta.est} placeholder="Target date" onChange={(e) => setMeta((m) => ({ ...m, est: e.target.value }))} />
+          <select aria-label="Assignee" style={inputStyle} value={meta.assignee} onChange={(e) => setMeta((m) => ({ ...m, assignee: e.target.value }))}>
+            <option value="">Unassigned</option>
+            {profiles.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+          </select>
+          <select aria-label="WBS tab" style={inputStyle} value={meta.track} onChange={(e) => setMeta((m) => ({ ...m, track: e.target.value }))}>
+            {moveTargets(track, ongoingSupport).map((t) => <option key={t} value={t}>{wbsTrackLabel(t)}</option>)}
+          </select>
+          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+            <button style={ghostButton} onClick={() => setMetaOpen(false)}>Cancel</button>
+            <button
+              style={primaryButton(false)}
+              onClick={async () => {
+                await onSaveMeta(group, {
+                  module: meta.module.trim(),
+                  platform_type: meta.platform.trim(),
+                  estimated_completion_date: meta.est.trim(),
+                  assigned_to: meta.assignee || null,
+                  ...(meta.track !== track ? { track: meta.track } : {}),
+                });
+                setMetaOpen(false);
+              }}
+            >
+              Save module
+            </button>
+          </div>
+        </div>
+      )}
+
       {!collapsed && (
-        <>
-          {/* fast inline task adder */}
-          {canManage && (
-            <div style={{ display: 'flex', gap: 8, padding: '8px 12px', borderBottom: '1px solid var(--color-border-primary)' }}>
+        <div role="rowgroup">
+          {canManage && adderOpen && (
+            <div style={{ display: 'flex', gap: 8, padding: '6px 14px 6px 34px', borderBottom: '1px solid var(--color-border-tertiary)' }}>
               <input
-                style={{ ...inputStyle, flex: 1, fontSize: 13, padding: '8px 12px' }}
+                autoFocus
+                aria-label={`New task in ${moduleLabel}`}
+                style={{ ...inputStyle, flex: 1, fontSize: 13, padding: '6px 10px' }}
                 value={text}
-                placeholder="Add task & press Enter…"
+                placeholder="Task title, then Enter (Esc to close)"
                 onChange={(e) => setText(e.target.value)}
-                onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); add(); } }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') { e.preventDefault(); add(); }
+                  if (e.key === 'Escape') { setText(''); setAdderOpen(false); }
+                }}
                 disabled={adding}
               />
-              <button style={primaryButton(!text.trim())} disabled={!text.trim() || adding} onClick={() => { setAdding(true); add().finally(() => setAdding(false)); }}>
-                Add
-              </button>
+              <button style={primaryButton(!text.trim())} disabled={!text.trim() || adding} onClick={() => { setAdding(true); add().finally(() => setAdding(false)); }}>Add</button>
+              <button style={ghostButton} onClick={() => { setText(''); setAdderOpen(false); }}>Done</button>
             </div>
           )}
-
-          {/* task rows (scroll within the card so grid cells stay balanced) */}
-          <div style={{ maxHeight: 560, overflowY: 'auto' }}>
-            {items.length === 0 ? (
-              <div style={{ padding: '16px', fontSize: 13, color: 'var(--color-text-tertiary)', textAlign: 'center' }}>No tasks yet.</div>
-            ) : (
-              <>
-              {items.map((it) => (
-                <WbsItemRow
-                  key={it.id}
-                  item={it}
-                  canTime={!canTime || canTime(it)}
-                  qa={qaByItem[it.id]}
-                  onApproveQa={onApproveQa}
-                  role={role}
-                  canManage={canManage}
-                  canEdit={canEdit}
-                  profiles={profiles}
-                  bugs={bugsByItem[it.id] || []}
-                  hours={Number(hoursByItem[it.id] || 0)}
-                  modules={modules}
-                  ongoingSupport={ongoingSupport}
-                  onSave={onSaveItem}
-                  onDelete={onDeleteItem}
-                  onReorder={(item, dir) => onReorderItem(item, dir, items)}
-                />
-              ))}
-              </>
-            )}
-          </div>
-        </>
+          {items.length === 0 ? (
+            <div style={{ padding: '10px 34px', fontSize: 13, color: 'var(--color-text-tertiary)' }}>No tasks yet.</div>
+          ) : items.map((it) => (
+            <WbsItemRow
+              key={it.id}
+              item={it}
+              canTime={!canTime || canTime(it)}
+              qa={qaByItem[it.id]}
+              onApproveQa={onApproveQa}
+              role={role}
+              canManage={canManage}
+              canEdit={canEdit}
+              profiles={profiles}
+              bugs={bugsByItem[it.id] || []}
+              hours={Number(hoursByItem[it.id] || 0)}
+              modules={modules}
+              ongoingSupport={ongoingSupport}
+              onSave={onSaveItem}
+              onDelete={onDeleteItem}
+              onReorder={(item, dir) => onReorderItem(item, dir, items)}
+            />
+          ))}
+        </div>
       )}
     </div>
   );
@@ -1418,7 +1408,6 @@ export function WbsPage({ user, projects, profiles = [], showToast, releases: re
   return (
     <>
       <datalist id="wbs-platforms">{[...new Set([...trackPlatforms, ...WBS_PLATFORM_TYPES])].map((p) => <option key={p} value={p} />)}</datalist>
-      <PageHeader title="WBS Builder" subtitle="Flexible work breakdown — group by platform & module, one status per item" />
       {own && (relQ.isError || bugQ.isError) && (
         <div role="alert" style={{ ...card, padding: '12px 16px', marginBottom: 16, display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap', borderColor: 'var(--danger)', color: 'var(--danger)', fontSize: 13 }}>
           <span style={{ flex: 1, minWidth: 200 }}>Couldn’t load this project’s {relQ.isError ? 'builds' : 'bugs'}, so completion below leaves bugs out.</span>
@@ -1431,10 +1420,6 @@ export function WbsPage({ user, projects, profiles = [], showToast, releases: re
           {projects.map((p) => (
             <option key={p.id} value={p.id}>{p.name} {p.wbsEnabled ? '• WBS' : ''}</option>
           ))}
-        </select>
-        <select style={fSel} aria-label="Status" value={statusF} onChange={(e) => setStatusF(e.target.value)}>
-          <option value="all">All statuses</option>
-          {WBS_STATUS_ORDER.map((s) => <option key={s} value={s}>{WBS_STATUSES[s].label}</option>)}
         </select>
         {qaLinks && (
           <select style={fSel} value={qaF} aria-label="QA status" onChange={(e) => setQaF(e.target.value)}>
@@ -1472,22 +1457,7 @@ export function WbsPage({ user, projects, profiles = [], showToast, releases: re
         )}
       </div>
 
-      {completion.total > 0 && (
-        <div style={{ ...card, padding: 16, marginBottom: 16 }}>
-          {project?.ongoingSupport && (
-            <div style={{ marginBottom: 12 }}><Pill label="Ongoing support" tone="info" /></div>
-          )}
-          <ProjectProgress interfaces={completion.byInterface} bugs={completion.bugs} overall={completion} />
-          <div style={{ fontSize: 12, color: 'var(--color-text-secondary)', marginTop: 12 }}>
-            {completion.open > 0
-              ? `${completion.open} still open of ${completion.total}, across every tab below and reported bugs.`
-              : project?.ongoingSupport
-                ? 'All current work is complete. Ongoing support stays active for new client requests.'
-                : `All ${completion.total} items and bugs are complete.`}
-          </div>
-          <TrackBreakdown byTrack={completion.byTrack} bugs={completion.bugs} />
-        </div>
-      )}
+      {completion.total > 0 && <WbsSummary completion={completion} ongoingSupport={!!project?.ongoingSupport} />}
 
       <SubTabs
         tabs={WBS_TRACK_ORDER.map((t) => {
@@ -1498,8 +1468,8 @@ export function WbsPage({ user, projects, profiles = [], showToast, releases: re
         onChange={(t) => { setTrack(t); setAdding(false); setStatusF('all'); setQaF('all'); }}
       />
       {(WBS_TRACKS[track].hint || track === 'support') && (
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap', marginBottom: 16 }}>
-          <span style={{ fontSize: 13, color: 'var(--color-text-secondary)' }}>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap', marginBottom: 10 }}>
+          <span style={{ fontSize: 12, color: 'var(--color-text-tertiary)' }}>
             {WBS_TRACKS[track].hint}
             {isSqaTrack(track) && track !== 'scope' ? ' Completed by SQA approval, or by the project’s managers.' : ''}
           </span>
@@ -1524,16 +1494,16 @@ export function WbsPage({ user, projects, profiles = [], showToast, releases: re
       )}
 
       {trackItems.length > 0 && (
-        <>
-          <div className="stat-row" style={{ marginBottom: 16 }}>
-            <StatSmall label="Total Items" value={trackItems.length} />
-            <StatSmall label="Not Started" value={byStatus('not_started')} />
-            <StatSmall label="In Progress" value={byStatus('in_progress')} color={byStatus('in_progress') ? 'var(--brand)' : undefined} />
-            <StatSmall label="In QA" value={byStatus('in_qa')} color={byStatus('in_qa') ? 'var(--warning)' : undefined} />
-            <StatSmall label="Completed" value={byStatus('completed')} color="var(--success)" />
-            {byStatus('blocked') > 0 && <StatSmall label="Blocked" value={byStatus('blocked')} color="var(--danger)" />}
-          </div>
-        </>
+        <div role="group" aria-label="Filter by status" style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 12 }}>
+          {[['all', 'All', trackItems.length, null], ...WBS_STATUS_ORDER.map((k) => [k, WBS_STATUSES[k].label, byStatus(k), WBS_STATUSES[k].color])]
+            .filter(([k, , n]) => k === 'all' || n > 0 || k === statusF)
+            .map(([k, label, n, color]) => (
+              <button key={k} className={`wbs-chip${statusF === k ? ' on' : ''}`} aria-pressed={statusF === k} onClick={() => setStatusF(k)}>
+                {color && <span aria-hidden="true" style={{ width: 8, height: 8, borderRadius: '50%', background: color }} />}
+                {label} <b className="tnum">{n}</b>
+              </button>
+            ))}
+        </div>
       )}
 
       {loading ? (
@@ -1555,16 +1525,15 @@ export function WbsPage({ user, projects, profiles = [], showToast, releases: re
       ) : filtered.length === 0 ? (
         <Empty>No items match the filter.</Empty>
       ) : (
-        // platform sections: each header carries the platform's milestone dates;
-        // its module cards masonry below (short cards pack tight, no dead space)
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 24 }}>
+        // one table per platform (its dates in the band), modules as row groups
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
           {platformOrder.map((platform) => {
             const mods = platformMap.get(platform);
             const platItems = mods.flatMap((m) => m.items);
             const pKey = `plat:${platform}`;
             const pOpen = !isCol(pKey);
             return (
-              <div key={platform}>
+              <section key={platform} className="wbs-platform">
                 <PlatformHeader
                   platform={platform}
                   track={track}
@@ -1577,12 +1546,10 @@ export function WbsPage({ user, projects, profiles = [], showToast, releases: re
                   onDelete={() => deletePlatform(platform, platItems.length)}
                 />
                 {pOpen && (
-                  <div style={{ columnWidth: 460, columnGap: 16, marginTop: 12 }}>
+                  <div role="table" aria-label={`${platform || 'Ungrouped'} tasks`}>
+                    <WbsColumns />
                     {mods.map((g) => (
-                      <div
-                        key={g.key}
-                        style={{ breakInside: 'avoid', WebkitColumnBreakInside: 'avoid', pageBreakInside: 'avoid', marginBottom: 16 }}
-                      >
+                      <div key={g.key}>
                         <ModuleCard
                           group={g}
                           timerTasks={wholeModule(g).filter((i) => i.type !== 'milestone' && i.status !== 'completed' && canTimeTask(i))}
@@ -1611,7 +1578,7 @@ export function WbsPage({ user, projects, profiles = [], showToast, releases: re
                     ))}
                   </div>
                 )}
-              </div>
+              </section>
             );
           })}
         </div>

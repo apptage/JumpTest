@@ -102,7 +102,7 @@ export function CompanyHome({ projects, teams, profiles, canSubmit, onSubmit, on
   if (orphans.length) cards.push({ id: NO_TEAM, name: 'No team', lead: null, people: 0, list: orphans });
 
   return (
-    <div className="anim-in" style={{ maxWidth: 1240, margin: '0 auto', display: 'flex', flexDirection: 'column', gap: 24 }}>
+    <div className="anim-in" style={{ maxWidth: 1560, margin: '0 auto', display: 'flex', flexDirection: 'column', gap: 24 }}>
       <header style={{ display: 'flex', alignItems: 'flex-end', gap: 16, flexWrap: 'wrap' }}>
         <div style={{ flex: 1, minWidth: 260 }}>
           <h1 style={h1}>Company</h1>
@@ -225,7 +225,7 @@ export function TeamPage({ teamId, teams, projects, profiles, isAdmin, canGoUp, 
 
   if (!team) {
     return (
-      <div style={{ maxWidth: 1240, margin: '0 auto' }}>
+      <div style={{ maxWidth: 1560, margin: '0 auto' }}>
         <p style={sub}>This team was not found.</p>
         {canGoUp && <button style={{ ...ghostButton, marginTop: 12 }} onClick={onUp}>Back to Company</button>}
       </div>
@@ -236,7 +236,7 @@ export function TeamPage({ teamId, teams, projects, profiles, isAdmin, canGoUp, 
   const groups = Object.fromEntries(LEVELS.map((l) => [l.key, list.filter((p) => byId[p.id]?.key === l.key).sort(byHealth(byId))]));
 
   return (
-    <div className="anim-in" style={{ maxWidth: 1240, margin: '0 auto', display: 'flex', flexDirection: 'column', gap: 20 }}>
+    <div className="anim-in" style={{ maxWidth: 1560, margin: '0 auto', display: 'flex', flexDirection: 'column', gap: 20 }}>
       {canGoUp && <Breadcrumb items={[{ label: 'Company', onClick: onUp }, { label: team.name }]} />}
       <header style={{ display: 'flex', alignItems: 'flex-end', gap: 16, flexWrap: 'wrap' }}>
         <div style={{ flex: 1, minWidth: 260 }}>
