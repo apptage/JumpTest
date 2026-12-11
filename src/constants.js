@@ -529,7 +529,7 @@ export const CMS_STAGE_STATUSES = {
 };
 export const CMS_STAGE_STATUS_ORDER = ['pending', 'in_progress', 'done', 'skipped'];
 
-/* Roles. A Manager manages the teams an Admin links them to (team_managers). */
+/* Roles. The Manager oversees the whole department; each team has a Team Lead. */
 export const ROLES = ['Developer', 'QA', 'Team Lead', 'Manager', 'Project Manager', 'Admin'];
 export const ROLE_COLORS = {
   QA: C.indigo,

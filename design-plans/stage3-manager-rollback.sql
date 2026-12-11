@@ -1,7 +1,7 @@
--- UNDO for supabase/migrations/202612170001_team_managers.sql
--- Puts back the stage 2 state: Managers see every project read-only and have
--- no rights. Run in the SQL editor of the project where the migration was applied.
--- NOTE: dropping team_managers deletes the Manager -> team links made since.
+-- UNDO for supabase/migrations/202612170001_department_manager.sql
+-- Puts back the stage 2 state: the Manager sees every project read-only and has
+-- no rights. Changes no data. Run in the SQL editor of the project where the
+-- migration was applied.
 
 begin;
 
@@ -105,8 +105,5 @@ $$;
 
 drop function if exists public.manages_team_project(uuid);
 drop function if exists public.manages_team(uuid);
-drop function if exists public.my_managed_teams();
-drop table if exists public.team_managers;
-drop function if exists public.team_managers_check();
 
 commit;

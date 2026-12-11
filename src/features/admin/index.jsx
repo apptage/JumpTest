@@ -72,74 +72,7 @@ function partsPatch(parts, cmsKind, cmsTeam) {
   };
 }
 
-/* Inline picker for a team's Managers: chips for the linked ones, and a search
-   box that lists people with the Manager role. No pop-up window. */
-function TeamManagersPicker({ team, managers, disabled, onChange }) {
-  const [q, setQ] = useState('');
-  const [open, setOpen] = useState(false);
-  const linked = team.managerIds || [];
-  const byId = Object.fromEntries(managers.map((m) => [m.id, m]));
-  const term = q.trim().toLowerCase();
-  const options = managers
-    .filter((m) => !linked.includes(m.id))
-    .filter((m) => !term || m.name.toLowerCase().includes(term) || (m.email || '').toLowerCase().includes(term));
-  return (
-    <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginTop: 8 }}>
-      <span style={{ fontSize: 12, color: 'var(--color-text-secondary)' }}>Managers:</span>
-      {linked.length === 0 && <span style={{ fontSize: 12, color: 'var(--color-text-tertiary)' }}>none</span>}
-      {linked.map((id) => (
-        <span key={id} style={{ display: 'inline-flex', alignItems: 'center', gap: 4, padding: '2px 4px 2px 8px', borderRadius: 999, fontSize: 12, background: 'var(--card)', border: '1px solid var(--color-border-tertiary)' }}>
-          {byId[id]?.name || 'Former Manager'}
-          <button
-            type="button"
-            aria-label={`Remove ${byId[id]?.name || 'this Manager'} from ${team.name}`}
-            disabled={disabled}
-            onClick={() => onChange(linked.filter((x) => x !== id))}
-            style={{ border: 0, background: 'transparent', cursor: 'pointer', color: 'var(--color-text-tertiary)', fontSize: 14, lineHeight: 1, padding: '0 4px' }}
-          >×</button>
-        </span>
-      ))}
-      <span style={{ position: 'relative' }}>
-        <input
-          aria-label={`Add a Manager to ${team.name}`}
-          value={q}
-          disabled={disabled || managers.length === 0}
-          placeholder={managers.length === 0 ? 'No one has the Manager role' : 'Add a Manager…'}
-          onChange={(e) => { setQ(e.target.value); setOpen(true); }}
-          onFocus={() => setOpen(true)}
-          onBlur={() => setTimeout(() => setOpen(false), 150)}
-          onKeyDown={(e) => {
-            if (e.key === 'Escape') setOpen(false);
-            if (e.key === 'Enter' && options[0]) { onChange([...linked, options[0].id]); setQ(''); setOpen(false); }
-          }}
-          style={{ ...inputStyle, width: 200, padding: '4px 8px', fontSize: 12, minHeight: 0 }}
-        />
-        {open && options.length > 0 && (
-          <div role="listbox" style={{ position: 'absolute', zIndex: 20, top: '100%', left: 0, marginTop: 4, minWidth: 220, maxHeight: 220, overflowY: 'auto', background: 'var(--card)', border: '1px solid var(--color-border-primary)', borderRadius: 8, boxShadow: 'var(--shadow-md, 0 4px 16px rgba(0,0,0,.12))' }}>
-            {options.map((m) => (
-              <button
-                key={m.id}
-                type="button"
-                role="option"
-                aria-selected={false}
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={() => { onChange([...linked, m.id]); setQ(''); setOpen(false); }}
-                style={{ display: 'flex', alignItems: 'center', gap: 8, width: '100%', padding: '8px 12px', border: 0, background: 'transparent', cursor: 'pointer', textAlign: 'left', fontSize: 13 }}
-              >
-                <Avatar name={m.name} size={20} />
-                <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{m.name}</span>
-              </button>
-            ))}
-          </div>
-        )}
-      </span>
-    </div>
-  );
-}
-
-export function TeamsTab({ teams, profiles, projects, isSubmitting, onCreateTeam, onDeleteTeam, onSetManagers }) {
-  // people with the Manager role who can be linked to a team
-  const managers = profiles.filter((p) => p.role === 'Manager' && !p.leftAt);
+export function TeamsTab({ teams, profiles, projects, isSubmitting, onCreateTeam, onDeleteTeam }) {
   const [name, setName] = useState('');
   const members = (id) => profiles.filter((p) => p.teamId === id);
   const leadOf = (id) => members(id).find((p) => p.role === 'Team Lead');
@@ -227,14 +160,6 @@ export function TeamsTab({ teams, profiles, projects, isSubmitting, onCreateTeam
                       );
                     })()}
                   </div>
-                  {onSetManagers && (
-                    <TeamManagersPicker
-                      team={t}
-                      managers={managers}
-                      disabled={isSubmitting}
-                      onChange={(ids) => onSetManagers(t, ids)}
-                    />
-                  )}
                 </div>
                 <button
                   onClick={() => onDeleteTeam(t.id)}
@@ -251,8 +176,8 @@ export function TeamsTab({ teams, profiles, projects, isSubmitting, onCreateTeam
       <div style={{ fontSize: 12, color: 'var(--color-text-secondary)', marginTop: 12, lineHeight: 1.5 }}>
         Assign each team a Team Lead on the People page. Team Leads manage their own
         team's projects and members; Developers and QA only see their team's work.
-        Managers see only the teams linked here: they can set those teams' Team Lead,
-        move Developers and QA between them, assign testers and decide bug closes.
+        The Manager oversees every team: they can set Team Leads, move Developers and
+        QA between teams, assign testers and decide bug closes.
       </div>
     </div>
   );
@@ -520,13 +445,12 @@ export function UsersTab({
     }
     return out;
   }, [profiles, releases, bugs, projectMembers, timeLogs.list, timeLogs.totals, statsQ.data]);
-  // a Manager works on the teams an Admin linked them to (team_managers)
+  // the department Manager: roles and teams of Developers, QA and Team Leads on a team
   const viewerIsManager = currentUser.role === 'Manager';
-  const managedTeams = new Set(currentUser.managedTeamIds || []);
   const MANAGER_ROLES = ['Developer', 'QA', 'Team Lead'];
-  const managerCanEdit = (p) => viewerIsManager && managedTeams.has(p.teamId) && MANAGER_ROLES.includes(p.role);
+  const managerCanEdit = (p) => viewerIsManager && !!p.teamId && MANAGER_ROLES.includes(p.role);
   const roleOptions = isAdmin ? ROLES : viewerIsManager ? MANAGER_ROLES : TEAM_ASSIGNABLE_ROLES;
-  const teamOptions = isAdmin ? teams : teams.filter((t) => managedTeams.has(t.id));
+  const teamOptions = teams;
 
   async function patch(id, p) {
     setBusyId(id);
@@ -674,11 +598,11 @@ export function UsersTab({
       {pageUsers.map((p) => {
         const isSelf = p.id === currentUser.id;
         // a team lead may only adjust Developers/QA in their own team
-        // a Manager: Developers, QA and Team Leads on the teams they manage
+        // the Manager: Developers, QA and Team Leads on a team
         const leadLocked = viewerIsManager
           ? !managerCanEdit(p)
           : !isAdmin && (viewerIsPm || p.role === 'Admin' || p.role === 'Team Lead' || p.role === PM_ROLE);
-        // Admins move anyone; a Manager moves Developers and QA between their teams
+        // Admins move anyone; the Manager moves Developers and QA between teams
         const canMoveTeam = isAdmin || (managerCanEdit(p) && (p.role === 'Developer' || p.role === 'QA'));
         const roleDisabled = isSelf || leadLocked || busyId === p.id;
         const canEdit = canEditUserDetails(currentUser, p);
@@ -734,7 +658,7 @@ export function UsersTab({
                   value={p.role}
                   disabled={roleDisabled}
                   onChange={(e) => patch(p.id, { role: e.target.value })}
-                  title={leadLocked ? (viewerIsManager ? 'Only on the teams you manage' : 'Only an admin can change this role') : 'Role'}
+                  title={leadLocked ? (viewerIsManager ? 'Only Developers, QA and Team Leads on a team' : 'Only an admin can change this role') : 'Role'}
                 >
                   {/* keep the current role visible even if outside a lead's options */}
                   {(roleOptions.includes(p.role) ? roleOptions : [p.role, ...roleOptions]).map((r) => (

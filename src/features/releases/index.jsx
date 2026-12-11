@@ -723,8 +723,8 @@ export function DetailModal({
   project,
   user,
   isManager,
-  canAssignQa = isManager,      // also a Manager of the project's team
-  canDecideCloses = isManager,  // also a Manager of the project's team
+  canAssignQa = isManager,      // also the department Manager
+  canDecideCloses = isManager,  // also the department Manager
   profiles,
   profilesById,
   projectMembers,
@@ -1350,7 +1350,7 @@ function BugsTab({
   user,
   isQA,
   isManager = false, // Admin, the project's Team Lead, or its Project Manager
-  canDecideCloses = isManager, // …or a Manager of the project's team
+  canDecideCloses = isManager, // …or the department Manager
   profiles,
   projectTeamId,
   wbsEnabled,

@@ -1,93 +1,46 @@
--- Stage 3 (design-plans/dashboard-audit.md §7.3 and §7.6): Managers are linked
--- to the teams they manage.
+-- Stage 3 (design-plans/dashboard-audit.md §7.3 and §7.6): the Manager.
 --
---   * New table team_managers. Only Admins add or remove links.
---   * A Manager sees only the projects of the teams they manage (a project
---     counts for a team through team_id, or cms_team_id when that team runs its
---     CMS part). A Manager with no team sees no projects until an Admin links them.
---   * On those teams a Manager may, and may only:
---       1. make someone the Team Lead, or change who it is
---       2. move Developers and QA between the teams they manage
---       3. assign or change the QA tester on a build
---       4. decide bug closes waiting for a Team Lead (pending_tl): approve or
---          reject. Approving can also move the linked WBS task's status, as
---          it does when a Team Lead approves.
---     Nothing else: no creating, deleting or moving projects and no plan editing.
+-- There is one Manager for the whole department; each team is led by its Team
+-- Lead. The Manager sees every team's projects and, on any team, may — and may
+-- only:
+--   1. make someone the Team Lead, or change who it is
+--   2. move Developers and QA between teams
+--   3. assign or change the QA tester on a build
+--   4. decide bug closes waiting for a Team Lead (pending_tl): approve or
+--      reject. Approving can also move the linked WBS task's status, as it does
+--      when a Team Lead approves.
+-- Nothing else: no creating, deleting or moving projects and no plan editing.
 --
--- Changes no existing data: one new, empty table; everything else is functions,
--- read/write rules and guards. Undo: design-plans/stage3-team-managers-rollback.sql
-
--- ---------- the links ----------
-create table if not exists public.team_managers (
-  team_id     uuid not null references public.teams(id) on delete cascade,
-  manager_id  uuid not null references public.profiles(id) on delete cascade,
-  assigned_by uuid references public.profiles(id) on delete set null,
-  created_at  timestamptz not null default now(),
-  primary key (team_id, manager_id)
-);
-create index if not exists team_managers_manager_idx on public.team_managers (manager_id);
-
-alter table public.team_managers enable row level security;
-drop policy if exists "team_managers_select" on public.team_managers;
-create policy "team_managers_select" on public.team_managers for select to authenticated using (true);
-drop policy if exists "team_managers_admin_write" on public.team_managers;
-create policy "team_managers_admin_write" on public.team_managers for all to authenticated
-  using (public.is_admin()) with check (public.is_admin());
-
--- only people whose role is Manager can be linked
-create or replace function public.team_managers_check() returns trigger
-  language plpgsql security definer set search_path = public as $$
-begin
-  if (select role from public.profiles where id = new.manager_id) is distinct from 'Manager' then
-    raise exception 'Only people with the Manager role can manage a team';
-  end if;
-  new.assigned_by := coalesce(new.assigned_by, auth.uid());
-  return new;
-end; $$;
-drop trigger if exists team_managers_check on public.team_managers;
-create trigger team_managers_check before insert or update on public.team_managers
-  for each row execute function public.team_managers_check();
-revoke all on function public.team_managers_check() from public, anon;
+-- Changes no existing data: functions, write rules and guards only.
+-- Undo: design-plans/stage3-team-managers-rollback.sql
 
 -- ---------- helpers ----------
--- the teams the signed-in Manager manages (empty for every other role)
-create or replace function public.my_managed_teams() returns uuid[]
-  language sql stable security definer set search_path = public as $$
-  select coalesce(array_agg(tm.team_id), '{}'::uuid[])
-    from public.team_managers tm
-   where tm.manager_id = auth.uid() and public.my_role() = 'Manager';
-$$;
-
+-- the Manager acts on every team
 create or replace function public.manages_team(p_team uuid) returns boolean
   language sql stable security definer set search_path = public as $$
-  select p_team is not null and p_team = any(public.my_managed_teams());
+  select p_team is not null and coalesce(public.my_role(), '') = 'Manager';
 $$;
 
--- a project of a team the signed-in Manager manages
+-- a project the Manager may act on (every project)
 create or replace function public.manages_team_project(p_project uuid) returns boolean
   language sql stable security definer set search_path = public as $$
-  select exists (
-    select 1 from public.projects p
-     where p.id = p_project
-       and (public.manages_team(p.team_id)
-            or (public.manages_team(p.cms_team_id) and 'cms' = any(coalesce(p.components, '{}'))))
-  );
+  select coalesce(public.my_role(), '') = 'Manager'
+     and exists (select 1 from public.projects p where p.id = p_project);
 $$;
 
-revoke all on function public.my_managed_teams() from public, anon;
 revoke all on function public.manages_team(uuid) from public, anon;
 revoke all on function public.manages_team_project(uuid) from public, anon;
-grant execute on function public.my_managed_teams() to authenticated;
 grant execute on function public.manages_team(uuid) to authenticated;
 grant execute on function public.manages_team_project(uuid) to authenticated;
 
--- ---------- who sees what (replaces the stage 2 versions) ----------
--- Managers no longer see every project
+-- ---------- who sees what ----------
+-- Admin, Project Manager and the Manager see every project (as in stage 2)
 create or replace function public.sees_all_projects() returns boolean
   language sql stable security definer set search_path = public as $$
-  select coalesce(public.my_role(), '') in ('Admin', 'Project Manager');
+  select coalesce(public.my_role(), '') in ('Admin', 'Project Manager', 'Manager');
 $$;
 
+-- everyone else: their memberships plus their team's projects (as in stage 2)
 create or replace function public.my_project_ids() returns uuid[]
   language sql stable security definer set search_path = public as $$
   select coalesce(array_agg(distinct x.id), '{}'::uuid[]) from (
@@ -100,15 +53,10 @@ create or replace function public.my_project_ids() returns uuid[]
      where public.my_team() is not null
        and (p.team_id = public.my_team()
             or (p.cms_team_id = public.my_team() and 'cms' = any(coalesce(p.components, '{}'))))
-    union
-    -- a Manager: the projects of the teams they manage
-    select p.id from public.projects p, unnest(public.my_managed_teams()) t(team_id)
-     where p.team_id = t.team_id
-        or (p.cms_team_id = t.team_id and 'cms' = any(coalesce(p.components, '{}')))
   ) x;
 $$;
 
--- time logged on their teams' projects
+-- the Manager also sees everyone's logged time
 create or replace function public.can_see_time_log(p_user uuid, p_project uuid) returns boolean
   language sql stable security definer set search_path = public as $$
   select p_user = auth.uid()
@@ -116,7 +64,7 @@ create or replace function public.can_see_time_log(p_user uuid, p_project uuid) 
       or public.is_project_member(p_project)
       or (select team_id from public.projects where id = p_project) = public.my_team()
       or public.in_cms_team(p_project)
-      or public.manages_team_project(p_project);
+      or coalesce(public.my_role(), '') = 'Manager';
 $$;
 
 -- ---------- right 1 and 2: Team Lead and moving people ----------
@@ -144,7 +92,7 @@ begin
        and old.team_id is not distinct from caller_team then
       return new;
     end if;
-    -- a Manager: Developer, QA and Team Lead roles, on the teams they manage
+    -- the Manager: Developer, QA and Team Lead roles, for people on a team
     if caller_role = 'Manager'
        and old.role in ('Developer','QA','Team Lead')
        and new.role in ('Developer','QA','Team Lead')
@@ -176,7 +124,7 @@ begin
     return new;
   end if;
 
-  -- a Manager changes only someone's role and team, on the teams they manage
+  -- the Manager changes only someone's role and team
   if caller_role = 'Manager' then
     if (to_jsonb(new) - 'role' - 'team_id' - 'updated_at')
        is distinct from (to_jsonb(old) - 'role' - 'team_id' - 'updated_at') then
@@ -185,7 +133,7 @@ begin
     if new.team_id is distinct from old.team_id and not (
          old.role in ('Developer', 'QA') and new.role in ('Developer', 'QA', 'Team Lead')
          and public.manages_team(old.team_id) and public.manages_team(new.team_id)) then
-      raise exception 'A Manager can only move Developers and QA between the teams they manage';
+      raise exception 'A Manager can only move Developers and QA between teams';
     end if;
     return new;
   end if;

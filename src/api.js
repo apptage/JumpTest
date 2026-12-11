@@ -72,8 +72,6 @@ export function mapTeam(t) {
     id: t.id,
     name: t.name,
     createdAt: t.created_at,
-    // the Managers linked to this team (team_managers, 202612170001)
-    managerIds: (t.team_managers || []).map((m) => m.manager_id),
   };
 }
 
@@ -245,22 +243,10 @@ export async function fetchProfileById(userId) {
   return null;
 }
 
-/* A Manager's profile carries the teams they manage (team_managers); everyone
-   else has none. The database uses the same links to decide what they see. */
-async function withManagedTeams(p) {
-  if (!p || p.role !== 'Manager') return p ? { ...p, managedTeamIds: [] } : p;
-  const { data, error } = await supabase
-    .from('team_managers')
-    .select('team_id')
-    .eq('manager_id', p.id);
-  if (error) throw error;
-  return { ...p, managedTeamIds: (data || []).map((r) => r.team_id) };
-}
-
 // Fetch the caller's profile, self-healing if the signup trigger missed it.
 export async function ensureProfile(session) {
   const existing = await fetchProfileById(session.user.id);
-  if (existing) return withManagedTeams(existing);
+  if (existing) return existing;
   const metaRole = session.user.user_metadata?.role;
   const role = metaRole === 'QA' ? 'QA' : 'Developer'; // never Admin/Team Lead
   try {
@@ -276,7 +262,7 @@ export async function ensureProfile(session) {
   } catch (_) {
     // ignore — may race with the trigger; we re-fetch below
   }
-  return withManagedTeams(await fetchProfileById(session.user.id));
+  return fetchProfileById(session.user.id);
 }
 
 /* Mark someone as left (resigned) or restore them: blocks / unblocks sign-in and
@@ -364,33 +350,12 @@ export async function updateProfile(id, patch) {
 export async function fetchTeams() {
   const { data, error } = await supabase
     .from('teams')
-    .select('*, team_managers(manager_id)')
+    .select('*')
     .order('created_at', { ascending: true });
   if (error) throw error;
   return data.map(mapTeam);
 }
 
-/* Admins: set which Managers manage a team (adds the new links, removes the old). */
-export async function setTeamManagers(teamId, managerIds, currentIds = []) {
-  const next = new Set(managerIds);
-  const now = new Set(currentIds);
-  const add = [...next].filter((id) => !now.has(id));
-  const drop = [...now].filter((id) => !next.has(id));
-  if (add.length) {
-    const { error } = await supabase
-      .from('team_managers')
-      .insert(add.map((manager_id) => ({ team_id: teamId, manager_id })));
-    if (error) throw error;
-  }
-  if (drop.length) {
-    const { error } = await supabase
-      .from('team_managers')
-      .delete()
-      .eq('team_id', teamId)
-      .in('manager_id', drop);
-    if (error) throw error;
-  }
-}
 
 /* ------------------------------------------------------------------ */
 /* Client share links + public read-only status                       */
