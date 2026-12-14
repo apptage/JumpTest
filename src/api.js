@@ -211,6 +211,14 @@ export async function fetchProjectMembers() {
   return data.map(mapProjectMember);
 }
 
+// people added to one project (active memberships only)
+export async function fetchProjectMemberIds(projectId) {
+  if (!projectId) return [];
+  const { data, error } = await supabase.from('project_members').select('user_id, expires_at').eq('project_id', projectId);
+  if (error) throw error;
+  return (data || []).filter((m) => membershipActive({ expiresAt: m.expires_at })).map((m) => m.user_id);
+}
+
 export async function addProjectMember(payload) {
   const { error } = await supabase.from('project_members').insert(payload);
   if (error) throw error;

@@ -30,6 +30,7 @@ import {
   SEVERITIES,
   BUG_STATUSES, tint, formatDuration, partKey } from '@/constants.js';
 import { managesProject } from '@shared/permissions.js';
+import { AssignPanel } from './AssignPanel.jsx';
 
 export function WbsBadge({ status }) {
   const s = WBS_STATUSES[status] || { label: status, color: 'var(--c-slate)' };
@@ -935,8 +936,9 @@ function ModuleCard({ group, timerTasks = [], canTime = null, qaByItem, role, ca
   const assigneeLabel = moduleAssignee ? moduleAssignee.name : assigneeIds.length > 1 ? 'Mixed' : 'Unassigned';
 
   const track = items[0]?.track || 'scope';
-  const [meta, setMeta] = useState({ module: moduleLabel === 'General' ? '' : module, platform, est: est || '', assignee: assigneeIds.length === 1 ? assigneeIds[0] : '', track });
-  const openMeta = () => { setMeta({ module: module || '', platform: platform || '', est: est || '', assignee: assigneeIds.length === 1 ? assigneeIds[0] : '', track }); setMetaOpen(true); };
+  const ownerNow = assigneeIds.length === 1 ? assigneeIds[0] : assigneeIds.length > 1 ? '__mixed' : '';
+  const [meta, setMeta] = useState({ module: moduleLabel === 'General' ? '' : module, platform, est: est || '', assignee: ownerNow, track });
+  const openMeta = () => { setMeta({ module: module || '', platform: platform || '', est: est || '', assignee: ownerNow, track }); setMetaOpen(true); };
 
   const add = async () => {
     const t = text.trim();
@@ -981,6 +983,7 @@ function ModuleCard({ group, timerTasks = [], canTime = null, qaByItem, role, ca
           <input aria-label="Platform" style={inputStyle} list="wbs-platforms" value={meta.platform} placeholder="Platform" onChange={(e) => setMeta((m) => ({ ...m, platform: e.target.value }))} />
           <input aria-label="Target date" style={inputStyle} value={meta.est} placeholder="Target date" onChange={(e) => setMeta((m) => ({ ...m, est: e.target.value }))} />
           <select aria-label="Assignee" style={inputStyle} value={meta.assignee} onChange={(e) => setMeta((m) => ({ ...m, assignee: e.target.value }))}>
+            {assigneeIds.length > 1 && <option value="__mixed">Mixed (keep as is)</option>}
             <option value="">Unassigned</option>
             {profiles.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
           </select>
@@ -996,7 +999,7 @@ function ModuleCard({ group, timerTasks = [], canTime = null, qaByItem, role, ca
                   module: meta.module.trim(),
                   platform_type: meta.platform.trim(),
                   estimated_completion_date: meta.est.trim(),
-                  assigned_to: meta.assignee || null,
+                  ...(meta.assignee !== ownerNow && meta.assignee !== '__mixed' ? { assigned_to: meta.assignee || null } : {}),
                   ...(meta.track !== track ? { track: meta.track } : {}),
                 });
                 setMetaOpen(false);
@@ -1097,6 +1100,7 @@ export function WbsPage({ user, projects, profiles = [], showToast, releases: re
     if (routed && sub === 'import' && !importData) onSub(null);
   }, [routed, sub, importData]); // eslint-disable-line react-hooks/exhaustive-deps
   const [shareOpen, setShareOpen] = useState(false);
+  const [assignOpen, setAssignOpen] = useState(false);
   const [adding, setAdding] = useState(false);
   const [form, setForm] = useState({ title: '', platformType: '', module: '', est: '', priority: '' });
   const [collapsed, setCollapsed] = useState(() => new Set()); // accordion state (keys collapsed)
@@ -1135,6 +1139,14 @@ export function WbsPage({ user, projects, profiles = [], showToast, releases: re
   };
   // Mark-all-complete follows the same sign-off rule as a single item's status
   const canCompleteAll = user.role === 'QA' || canManage;
+  // who can own tasks: developers and team leads on the project's team or added to it
+  const membersQ = useQuery({ queryKey: ['projectMemberIds', projectId], queryFn: () => api.fetchProjectMemberIds(projectId), enabled: canManage && !!projectId, staleTime: 60000 });
+  const assignPeople = useMemo(() => {
+    const added = new Set(membersQ.data || []);
+    return profiles
+      .filter((p) => !p.leftAt && (p.role === 'Developer' || p.role === 'Team Lead') && ((project?.teamId && p.teamId === project.teamId) || added.has(p.id)))
+      .sort((a, b) => (a.role === b.role ? a.name.localeCompare(b.name) : a.role === 'Developer' ? -1 : 1));
+  }, [profiles, membersQ.data, project?.teamId]);
   const supportOff = track === 'support' && !project?.ongoingSupport;
   const canAdd = canManage && !supportOff;
 
@@ -1277,14 +1289,31 @@ export function WbsPage({ user, projects, profiles = [], showToast, releases: re
       track,
     }));
   };
+  // Assign panel: one update per new owner
+  const saveAssignments = async (changes, { modules, tasks }) => {
+    const byOwner = new Map();
+    changes.forEach((c) => byOwner.set(c.assignedTo, [...(byOwner.get(c.assignedTo) || []), ...c.ids]));
+    try {
+      for (const [owner, ids] of byOwner) await api.updateWbsItems(ids, { assigned_to: owner });
+      showToast(`${tasks} task${tasks === 1 ? '' : 's'} in ${modules} module${modules === 1 ? '' : 's'} assigned`);
+    } catch (e) {
+      showToast(e.message, 'error');
+      throw e;
+    } finally {
+      refresh();
+    }
+  };
   // edit module-level metadata → apply to every item in the group at once
   const saveModuleMeta = (group, patch) =>
     run(async () => {
       const all = wholeModule(group);
+      // a new owner takes the open tasks; completed ones keep who did them
+      const { assigned_to: owner, ...rest0 } = patch;
       const held = all.filter((i) => holdsForSqa(i, patch.track)).map((i) => i.id);
       const rest = all.map((i) => i.id).filter((id) => !held.includes(id));
-      await api.updateWbsItems(rest, patch);
-      if (held.length) await api.updateWbsItems(held, { ...patch, status: 'in_qa', actual_completion_date: null });
+      await api.updateWbsItems(rest, rest0);
+      if (held.length) await api.updateWbsItems(held, { ...rest0, status: 'in_qa', actual_completion_date: null });
+      if (owner !== undefined) await api.updateWbsItems(all.filter((i) => i.status !== 'completed').map((i) => i.id), { assigned_to: owner });
     }, patch.track ? `Module moved to ${wbsTrackLabel(patch.track)}` : 'Module updated');
   // mark every task in a module completed — optimistic + background bulk update
   const completeModule = async (group) => {
@@ -1430,6 +1459,7 @@ export function WbsPage({ user, projects, profiles = [], showToast, releases: re
                 <input ref={fileRef} type="file" accept=".xlsx,.xls,.csv" style={{ display: 'none' }} onChange={onFile} />
               </>
             )}
+            {trackItems.length > 0 && <button style={ghostButton} onClick={() => setAssignOpen(true)}>Assign developers</button>}
             <ActionMenu
               label="More WBS actions"
               size={36}
@@ -1445,6 +1475,19 @@ export function WbsPage({ user, projects, profiles = [], showToast, releases: re
 
   return (
     <>
+      {canManage && (
+        <AssignPanel
+          key={`${projectId}-${track}`}
+          open={assignOpen}
+          onClose={() => setAssignOpen(false)}
+          items={items}
+          track={track}
+          trackLabel={wbsTrackLabel(track)}
+          people={assignPeople}
+          profiles={profiles}
+          onSave={saveAssignments}
+        />
+      )}
       <datalist id="wbs-platforms">{[...new Set([...trackPlatforms, ...WBS_PLATFORM_TYPES])].map((p) => <option key={p} value={p} />)}</datalist>
       {own && (relQ.isError || bugQ.isError) && (
         <div role="alert" style={{ ...card, padding: '12px 16px', marginBottom: 16, display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap', borderColor: 'var(--danger)', color: 'var(--danger)', fontSize: 13 }}>
