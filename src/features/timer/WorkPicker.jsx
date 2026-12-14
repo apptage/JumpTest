@@ -14,7 +14,7 @@ import * as api from '@/api.js';
 import { inputStyle } from '@/ui.jsx';
 import { IconSearch } from '@/icons.jsx';
 import { managesProject } from '@shared/permissions.js';
-import { isActiveBug, formatVersion, wbsTrackLabel, hasCms, hasWbs, SEVERITIES, BUG_STATUSES } from '@/constants.js';
+import { isActiveBug, formatVersion, wbsTrackLabel, hasCms, hasWbs, SEVERITIES, BUG_STATUSES, partKey } from '@/constants.js';
 
 export const OTHER_WORK = [
   ['alpha_development', 'Alpha development'],
@@ -111,15 +111,16 @@ export function useProjectWork(project, user) {
     const manager = !!project && managesProject(user, project);
     const isDev = user?.role === 'Developer';
     const norm = (x) => String(x || '').trim().toLowerCase();
+    // same part by partKey(): "Web Application" builds count for "Web App" tasks
     const myPlatforms = new Set([
-      ...(relQ.data || []).filter((r) => r.submittedById === me && norm(r.wbsPlatformType)).map((r) => norm(r.wbsPlatformType)),
-      ...(wbsQ.data || []).filter((i) => i.assignedTo === me && norm(i.platformType)).map((i) => norm(i.platformType)),
+      ...(relQ.data || []).filter((r) => r.submittedById === me && norm(r.wbsPlatformType)).map((r) => partKey(r.wbsPlatformType)),
+      ...(wbsQ.data || []).filter((i) => i.assignedTo === me && norm(i.platformType)).map((i) => partKey(i.platformType)),
     ]);
     const myPlatformNames = [...new Set([
       ...(relQ.data || []).filter((r) => r.submittedById === me && norm(r.wbsPlatformType)).map((r) => r.wbsPlatformType.trim()),
     ])];
     const taskOk = (i) => manager || !isDev || i.assignedTo === me
-      || (!i.assignedTo && (!norm(i.platformType) || !myPlatforms.size || myPlatforms.has(norm(i.platformType))));
+      || (!i.assignedTo && (!norm(i.platformType) || !myPlatforms.size || myPlatforms.has(partKey(i.platformType))));
     const bugOk = (r) => manager || (isQaRole(user) ? !r || r.assignedQa === me || !r.assignedQa : r?.submittedById === me);
     const buildOk = (r) => manager || r.assignedQa === me || (!r.assignedQa && isQaRole(user));
     const tasks = !withWbs ? [] : (wbsQ.data || [])

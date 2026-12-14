@@ -35,6 +35,8 @@ import {
   RELEASE_TYPE_ORDER,
   RELEASE_COMPONENTS,
   wbsPlatformForRelease,
+  partKey,
+  samePart,
   ENVIRONMENTS,
   RELEASE_TYPES_BY_PLATFORM,
   platformsForProjectType,
@@ -225,10 +227,24 @@ export function SubmitModal({ projects, sentBackReleases = [], bugs = [], isSubm
   // design / marketing items aren't built into releases. Work on the extra tabs
   // (improvements / upsell / support) may carry no platform — it can ship in any
   // build, so it's offered on every platform instead of never being linkable.
+  // same part by samePart(): a "Web Application" build finds the WBS's "Web App" tasks
   const matchingItems = wbsItems.filter(
     (i) => isSqaTrack(i.track) && derivedWbsPlatform &&
-      (norm(i.platformType) === norm(derivedWbsPlatform) || (i.track !== 'scope' && !norm(i.platformType)))
+      (samePart(i.platformType, derivedWbsPlatform) || (i.track !== 'scope' && !norm(i.platformType)))
   );
+  // the WBS's own name for this part (new tasks join that group, not a new one)
+  const wbsPartLabel = matchingItems.find((i) => norm(i.platformType))?.platformType || derivedWbsPlatform;
+  // this project's own web parts (from its WBS) that aren't a standard choice:
+  // offered as choices, so nobody has to type a name that may not match
+  const projectWebParts = [];
+  wbsItems.forEach((i) => {
+    const name = String(i.platformType || '').trim();
+    const k = partKey(name);
+    if (!k || k === 'mobileapp' || /mobile/i.test(name)) return;
+    if (RELEASE_COMPONENTS.some((c) => samePart(c, name)) || projectWebParts.some((n) => samePart(n, name))) return;
+    projectWebParts.push(name);
+  });
+  const wbsWebParts = [...new Set(wbsItems.map((i) => String(i.platformType || '').trim()).filter((n) => n && !/mobile/i.test(n) && partKey(n) !== 'mobileapp'))];
   const hasMatchingWbs = matchingItems.length > 0;
   // tabs a build can add new work to (SQA-tested ones; support only when it's on)
   const newItemTracks = WBS_TRACK_ORDER.filter((t) => isSqaTrack(t) && (t !== 'support' || project?.ongoingSupport));
@@ -264,7 +280,7 @@ export function SubmitModal({ projects, sentBackReleases = [], bugs = [], isSubm
     (r) =>
       r.projectId === form.projectId &&
       r.platform === form.platform &&
-      (form.platform !== 'Web' || (r.component || '') === resolvedComponent)
+      (form.platform !== 'Web' || samePart(r.component, resolvedComponent))
   );
   const priorSentBack = priorSentBackList[0] || null;
   const priorOpenBugs = priorSentBackList.reduce(
@@ -307,7 +323,7 @@ export function SubmitModal({ projects, sentBackReleases = [], bugs = [], isSubm
     onSubmit({
       ...form,
       component: resolvedComponent,
-      wbsPlatformType: derivedWbsPlatform,
+      wbsPlatformType: wbsPartLabel,
       wbsTasks: picked,
       newWbsItems,
     });
@@ -439,11 +455,17 @@ export function SubmitModal({ projects, sentBackReleases = [], bugs = [], isSubm
       {isWeb && (
         <Field label="Component">
           <select style={inputStyle} value={form.component} onChange={(e) => set('component', e.target.value)}>
-            {RELEASE_COMPONENTS.map((c) => (
+            {RELEASE_COMPONENTS.filter((c) => c !== 'Other').map((c) => (
               <option key={c} value={c}>
                 {c}
               </option>
             ))}
+            {projectWebParts.map((c) => (
+              <option key={c} value={c}>
+                {c}
+              </option>
+            ))}
+            <option value="Other">Other</option>
           </select>
           {form.component === 'Other' && (
             <input
@@ -490,6 +512,11 @@ export function SubmitModal({ projects, sentBackReleases = [], bugs = [], isSubm
           <span style={{ color: 'var(--tone-success-fg)' }}> · matched</span>
         ) : (
           <span style={{ color: 'var(--color-text-tertiary)' }}> · no matching WBS</span>
+        )}
+        {!hasMatchingWbs && isWeb && wbsWebParts.length > 0 && (
+          <div style={{ marginTop: 4, color: 'var(--warning)' }}>
+            This project’s WBS has {wbsWebParts.join(', ')}. Pick that part above to link its tasks.
+          </div>
         )}
       </div>}
 

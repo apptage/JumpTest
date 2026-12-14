@@ -287,6 +287,23 @@ export function isClosedBug(bug) {
 /* Which part of a Web project a release targets. */
 export const RELEASE_COMPONENTS = ['Web Application', 'Admin Panel', 'Landing Page', 'Other'];
 
+/* The ONE rule for "is this the same part?" — used wherever a build's part
+   meets a WBS platform or another build (task picker, bug carry-over, version
+   check, timer). Names are free text and have drifted: the WBS says "Web App",
+   the build form "Web Application"; older builds say "Admin Dashboard"; people
+   type "market place". Same key = same part. Mirrors public.part_key() in
+   202612190001_part_names.sql — keep the two in step. */
+const PART_ALIASES = {
+  web: 'webapplication', webapp: 'webapplication', webapplication: 'webapplication',
+  admindashboard: 'adminpanel', adminpanel: 'adminpanel',
+  mobileapp: 'mobileapp', mobile: 'mobileapp',
+};
+export function partKey(name) {
+  const k = String(name || '').toLowerCase().replace(/[^a-z0-9]+/g, '');
+  return PART_ALIASES[k] || k;
+}
+export const samePart = (a, b) => partKey(a) === partKey(b);
+
 /* The WBS platform bucket a release's work belongs to, derived from its
    Platform + Component (spec: Mobile → Mobile App; Web → the component name —
    Web Application / Admin Panel / Landing Page / the custom 'Other' name). This
@@ -385,7 +402,9 @@ export function wbsStatusChoices({ track, status, role, canManage }) {
   if (role === 'QA') return gated ? WBS_STATUS_ORDER : [];
   // the project's managers (Admin, Team Lead, Project Manager) can complete any task
   if (canManage) return WBS_STATUS_ORDER;
-  if (role === 'Developer') return status === 'in_qa' || status === 'completed' ? [] : WBS_DEV_STATUSES;
+  // a Team Lead working on another team's project (added as a member) gets at
+  // least what a developer gets, never less
+  if (role === 'Developer' || role === 'Team Lead') return status === 'in_qa' || status === 'completed' ? [] : WBS_DEV_STATUSES;
   return [];
 }
 // statuses a developer may set directly (QA drives in_qa/completed via releases)
@@ -417,7 +436,8 @@ export function wbsProjectTypeLabel(v) {
   return WBS_PROJECT_TYPES.find((t) => t.value === v)?.label || 'Other';
 }
 // suggested platform-type grouping tags (free text — used only as datalist hints)
-export const WBS_PLATFORM_TYPES = ['Mobile App', 'Web App', 'Admin Panel', 'Other'];
+// the same names the build form uses, so a new WBS and its builds agree from day one
+export const WBS_PLATFORM_TYPES = ['Mobile App', 'Web Application', 'Admin Panel', 'Landing Page', 'Other'];
 export const WBS_PRIORITIES = ['Low', 'Medium', 'High'];
 
 /* Preset scope packs — standard software modules used to seed a WBS fast.

@@ -1,5 +1,5 @@
 import { supabase } from './supabaseClient.js';
-import { normalizeWbsStatus, CLOSED_BUG_STATUSES } from './constants.js';
+import { normalizeWbsStatus, CLOSED_BUG_STATUSES, samePart } from './constants.js';
 import { makeTimeLogApi, mapTimeLog as mapTimeLogRow, WITH_ITEMS, isMissingEmbed } from './api/timeLogs.js';
 
 /* ------------------------------------------------------------------ */
@@ -1100,10 +1100,10 @@ export async function fetchSentBackReleases(projectId, submitterId, platform, co
   // priors of the SAME component. Mobile has no component axis (a mobile
   // follow-up intentionally spans both APK and TestFlight), so it's never
   // scoped by component.
-  if (platform === 'Web') q = q.eq('component', component || '');
   const { data, error } = await q;
   if (error) throw error;
-  return (data || []).map(mapRelease);
+  // same part by samePart(), not exact text: "Web App" and "Web Application" are one stream
+  return (data || []).filter((r) => platform !== 'Web' || samePart(r.component, component)).map(mapRelease);
 }
 
 /* ------------------------------------------------------------------ */
@@ -1926,7 +1926,7 @@ export async function fetchStreamVersions(projectId, platform, component) {
     return q.order('id');
   });
   return data
-    .filter((r) => platform !== 'Web' || (r.component || '') === (component || ''))
+    .filter((r) => platform !== 'Web' || samePart(r.component, component))
     .map((r) => r.version);
 }
 

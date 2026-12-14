@@ -41,6 +41,7 @@ import {
   BUG_STATUSES,
   BUG_STATUS_ORDER,
   RELEASE_COMPONENTS,
+  samePart,
   BUG_TAGS,
   BUG_FEATURES,
   BUG_RESOLUTIONS,
@@ -692,7 +693,7 @@ export default function ReleaseTracker() {
             (r) =>
               r.projectId === form.projectId &&
               r.platform === newPlatform &&
-              (newPlatform !== 'Web' || (r.component || '') === newComponent) &&
+              (newPlatform !== 'Web' || samePart(r.component, newComponent)) &&
               normalizeVersion(r.version) === normV
           );
       if (dupRel) {

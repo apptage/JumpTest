@@ -28,7 +28,7 @@ import {
   WBS_PRESETS,
   normalizeWbsStatus,
   SEVERITIES,
-  BUG_STATUSES, tint, formatDuration } from '@/constants.js';
+  BUG_STATUSES, tint, formatDuration, partKey } from '@/constants.js';
 import { managesProject } from '@shared/permissions.js';
 
 export function WbsBadge({ status }) {
@@ -1116,11 +1116,12 @@ export function WbsPage({ user, projects, profiles = [], showToast, releases: re
 
   const project = projects.find((p) => p.id === projectId) || null;
   const canManage = managesProject(user, project);
-  const canEdit = user.role === 'Developer' || canManage;
+  // a Team Lead added to another team's project works on it like a developer
+  const canEdit = user.role === 'Developer' || user.role === 'Team Lead' || canManage;
   // ▶ timer only on your own work (same rule as the timer picker and the database):
   // a developer's tasks, or unassigned ones on a platform they build for
   const myPlatforms = useMemo(() => {
-    const n = (x) => String(x || '').trim().toLowerCase();
+    const n = partKey; // a "Web Application" build counts for the WBS's "Web App" tasks
     return new Set([
       ...releases.filter((r) => r.submittedById === user.id && n(r.wbsPlatformType)).map((r) => n(r.wbsPlatformType)),
       ...items.filter((i) => i.assignedTo === user.id && n(i.platformType)).map((i) => n(i.platformType)),
@@ -1129,7 +1130,7 @@ export function WbsPage({ user, projects, profiles = [], showToast, releases: re
   const canTimeTask = (i) => {
     if (canManage || user.role !== 'Developer' || i.assignedTo === user.id) return true;
     if (i.assignedTo) return false;
-    const pt = String(i.platformType || '').trim().toLowerCase();
+    const pt = partKey(i.platformType);
     return !pt || !myPlatforms.size || myPlatforms.has(pt);
   };
   // Mark-all-complete follows the same sign-off rule as a single item's status
