@@ -2,9 +2,9 @@
 
    The DATABASE is the source of truth (202609090001_time_logs.sql,
    202612040001_time_tracking.sql): a timer is a time_logs row with server
-   timestamps, and a user can have only one open (running/paused) timer — a
-   unique index enforces it, so two tabs or the Chrome extension can never start
-   a second one. The browser never counts time itself: the clock shown is
+   timestamps; a user can have up to 3 open (running/paused) timers, one per
+   project, and the database enforces it, so two tabs or the Chrome extension
+   can never go past that. The browser never counts time itself: the clock shown is
    worked_ms + (server now − resumed_at), recomputed every second from those
    timestamps, so it stays right across tab switches, sleep, navigation and
    reloads.
@@ -18,9 +18,12 @@
    localStorage and sent again until it lands — the saved time is the same
    whether it lands now or later, and a retry never saves twice.
 
-   Closing or reloading the tab while the timer runs asks the browser to
-   confirm. Closing anyway loses nothing: the timer keeps running in the
-   database and comes back when the portal is opened again. */
+   Up to 3 timers can be open at once, one per project (the database enforces
+   it: 202612180001_three_timers_keep_close_requests.sql).
+
+   Closing the tab while a timer runs asks the browser to confirm; a reload from
+   the keyboard doesn't. Closing anyway loses nothing: timers keep running in
+   the database and come back when the portal is opened again. */
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import * as api from '@/api.js';
@@ -62,16 +65,19 @@ const store = {
   del(k) { try { localStorage.removeItem(k); } catch { /* ignore */ } },
 };
 
-/* ---------- provider: the one timer state for the whole portal ---------- */
+/* ---------- provider: the timer state for the whole portal ---------- */
+export const MAX_TIMERS = 3;
+const asList = (v) => (Array.isArray(v) ? v : v ? [v] : []); // older caches held one timer
+
 export function TimerProvider({ user, projects = [], showToast, children }) {
   const uid = user?.id;
   const qc = useQueryClient();
   const keyOpen = `worktimer:${uid}:open`;
   const keyPending = `worktimer:${uid}:pendingStop`;
 
-  // cached open timer → the widget shows it at once after a reload, even offline
-  const [log, setLogState] = useState(() => (uid ? store.get(`worktimer:${uid}:open`) : null));
-  const [pending, setPending] = useState(() => (uid ? store.get(`worktimer:${uid}:pendingStop`) : null));
+  // cached open timers → the widget shows them at once after a reload, even offline
+  const [logs, setLogsState] = useState(() => (uid ? asList(store.get(`worktimer:${uid}:open`)) : []));
+  const [pending, setPendingState] = useState(() => (uid ? asList(store.get(`worktimer:${uid}:pendingStop`)) : []));
   const [loaded, setLoaded] = useState(false);
   const [busy, setBusy] = useState(false);
   const [offline, setOffline] = useState(false);
@@ -79,11 +85,22 @@ export function TimerProvider({ user, projects = [], showToast, children }) {
   const chanRef = useRef(null);
   const pendingRef = useRef(pending);
   pendingRef.current = pending;
+  const logsRef = useRef(logs);
+  logsRef.current = logs;
 
-  const setLog = useCallback((l) => {
-    setLogState(l);
-    if (l) store.set(keyOpen, l); else store.del(keyOpen);
+  const setLogs = useCallback((next) => {
+    const list = typeof next === 'function' ? next(logsRef.current) : next;
+    logsRef.current = list;
+    setLogsState(list);
+    if (list.length) store.set(keyOpen, list); else store.del(keyOpen);
   }, [keyOpen]);
+  const setPending = useCallback((next) => {
+    const list = typeof next === 'function' ? next(pendingRef.current) : next;
+    pendingRef.current = list;
+    setPendingState(list);
+    if (list.length) store.set(keyPending, list); else store.del(keyPending);
+  }, [keyPending]);
+  const replaceLog = useCallback((id, l) => setLogs((list) => (l ? list.map((x) => (x.id === id ? l : x)) : list.filter((x) => x.id !== id))), [setLogs]);
   const serverNow = useCallback(() => Date.now() + skewRef.current, []);
   const toast = useCallback((m, k) => showToast?.(m, k), [showToast]);
 
@@ -109,41 +126,39 @@ export function TimerProvider({ user, projects = [], showToast, children }) {
   projectsRef.current = projects;
   const projectName = useCallback((id) => projectsRef.current.find((p) => p.id === id)?.name || 'the project', []);
 
-  // send a Stop that couldn't reach the server earlier
+  // send the Stops that couldn't reach the server earlier; true when none are left
   const flushPending = useCallback(async () => {
-    const p = pendingRef.current;
-    if (!p) return true;
-    try {
-      const r = await api.stopTimeLogAt(p.id, p.endedAt, p.note);
-      store.del(keyPending);
-      setPending(null);
-      toast(r.discarded ? 'Timer stopped — it ran under a second, so nothing was saved' : `Saved ${fmtSaved(r.log)} to ${projectName(p.projectId)}`);
-      announce();
-      return true;
-    } catch (e) {
-      if (isNetworkError(e)) return false;
-      // the server refused it (e.g. the timer was discarded elsewhere): drop it
-      store.del(keyPending);
-      setPending(null);
-      toast(e.message || 'Could not save the stopped timer', 'error');
-      return true;
+    for (const p of [...pendingRef.current]) {
+      try {
+        const r = await api.stopTimeLogAt(p.id, p.endedAt, p.note);
+        setPending((list) => list.filter((x) => x.id !== p.id));
+        toast(r.discarded ? 'Timer stopped — it ran under a second, so nothing was saved' : `Saved ${fmtSaved(r.log)} to ${projectName(p.projectId)}`);
+        announce();
+      } catch (e) {
+        if (isNetworkError(e)) return false;
+        // the server refused it (e.g. the timer was discarded elsewhere): drop it
+        setPending((list) => list.filter((x) => x.id !== p.id));
+        toast(e.message || 'Could not save the stopped timer', 'error');
+      }
     }
-  }, [announce, keyPending, projectName, toast]);
+    return true;
+  }, [announce, projectName, setPending, toast]);
 
   const refresh = useCallback(async () => {
     if (!uid) return;
-    const flushed = await flushPending();
+    await flushPending();
     try {
-      const open = await api.fetchMyOpenTimeLog(uid);
+      const open = await api.fetchMyOpenTimeLogs(uid);
       setOffline(false);
       // a Stop still waiting to be sent: that timer is over as far as the person is concerned
-      setLog(open && !flushed && pendingRef.current?.id === open.id ? null : open);
+      const waiting = new Set(pendingRef.current.map((p) => p.id));
+      setLogs(open.filter((l) => !waiting.has(l.id)));
     } catch (e) {
       if (isNetworkError(e)) setOffline(true);
     } finally {
       setLoaded(true);
     }
-  }, [uid, flushPending, setLog]);
+  }, [uid, flushPending, setLogs]);
 
   // first load, polling and the events that should re-check the database
   useEffect(() => {
@@ -175,67 +190,61 @@ export function TimerProvider({ user, projects = [], showToast, children }) {
     };
   }, [uid, refresh, syncClock]);
 
-  // keep retrying a Stop that's waiting for the connection
+  // keep retrying Stops that are waiting for the connection
   useEffect(() => {
-    if (!pending) return undefined;
+    if (!pending.length) return undefined;
     const t = setInterval(() => { flushPending(); }, RETRY_MS);
     return () => clearInterval(t);
   }, [pending, flushPending]);
 
-  // warn before closing / reloading while the timer runs (or a Stop is unsent)
-  const mustWarn = log?.status === 'running' || !!pending;
+  // Warn before CLOSING the tab while a timer runs (or a Stop is unsent), not
+  // on a reload: a reload keeps every timer, it is back a second later. A reload
+  // from the keyboard (F5, Ctrl/Cmd+R) is recognised and lets the page go
+  // quietly. The browser's own reload button can't be told apart from closing
+  // (browsers don't say which), so it may still ask; leaving anyway loses
+  // nothing, the timers keep running in the database.
+  const mustWarn = logs.some((l) => l.status === 'running') || pending.length > 0;
   useEffect(() => {
     if (!mustWarn) return undefined;
+    let reloading = false;
+    let reset = null;
+    const onKey = (e) => {
+      const k = (e.key || '').toLowerCase();
+      if (k === 'f5' || ((e.ctrlKey || e.metaKey) && k === 'r')) {
+        reloading = true;
+        clearTimeout(reset);
+        reset = setTimeout(() => { reloading = false; }, 2000);
+      }
+    };
     const onBeforeUnload = (e) => {
+      if (reloading) return undefined;
       e.preventDefault();
       e.returnValue = LEAVE_WARNING; // browsers show their own wording
       return LEAVE_WARNING;
     };
+    window.addEventListener('keydown', onKey, true);
     window.addEventListener('beforeunload', onBeforeUnload);
-    return () => window.removeEventListener('beforeunload', onBeforeUnload);
+    return () => {
+      clearTimeout(reset);
+      window.removeEventListener('keydown', onKey, true);
+      window.removeEventListener('beforeunload', onBeforeUnload);
+    };
   }, [mustWarn]);
 
-  // work: { type, itemId, label, title } from the WorkPicker — required
-  const start = useCallback(async ({ projectId, work, note = '' }) => {
-    if (!projectId || busy) return false;
-    if (!work) { toast('Choose what you are working on.', 'error'); return false; }
-    if (work.type === 'other' && !note.trim()) { toast('Add a short note on what you are working on.', 'error'); return false; }
-    if (log) { toast('You already have a timer running. Stop it or switch task.', 'error'); return false; }
-    setBusy(true);
-    try {
-      const t0 = Date.now();
-      const l = await api.startWork({ projectId, work, note: note.trim(), logDate: localDate(serverNow()) });
-      // the row's started_at is the server's now(): a free clock check
-      if (l?.startedAt) skewRef.current = new Date(l.startedAt).getTime() - (t0 + Date.now()) / 2;
-      setLog(l);
-      announce();
-      qc.invalidateQueries({ queryKey: ['workWbs', projectId] });
-      qc.invalidateQueries({ queryKey: ['workCms', projectId] });
-      toast(`Timer started · ${work.title || projectName(projectId)}`);
-      return true;
-    } catch (e) {
-      if (/already have/i.test(e.message || '') || e.code === '23505') {
-        await refresh();
-        toast('You already have a timer running — it is shown at the top.', 'error');
-      } else {
-        toast(isNetworkError(e) ? 'You are offline. Connect to start the timer.' : e.message, 'error');
-      }
-      return false;
-    } finally {
-      setBusy(false);
-    }
-  }, [busy, log, serverNow, setLog, announce, toast, projectName, refresh, qc]);
+  const logOn = useCallback((projectId) => logsRef.current.find((l) => l.projectId === projectId) || null, []);
 
-  // stop the running timer and start on other work at the same instant
-  const switchTo = useCallback(async ({ projectId, work, note = '' }, stopNote = '') => {
-    if (!log) return start({ projectId, work, note });
-    if (!projectId || !work || busy) return false;
+  // stop timer `fromId` and start on other work at the same instant
+  const switchFrom = useCallback(async (fromId, { projectId, work, note = '' }, stopNote = '') => {
+    const from = logsRef.current.find((l) => l.id === fromId);
+    if (!from || !projectId || !work || busy) return false;
     if (work.type === 'other' && !note.trim()) { toast('Add a short note on what you are working on.', 'error'); return false; }
+    const other = logsRef.current.find((l) => l.projectId === projectId && l.id !== fromId);
+    if (other) { toast(`You already have a timer on ${projectName(projectId)}. Switch that one instead.`, 'error'); return false; }
     setBusy(true);
     const endedAt = new Date(serverNow()).toISOString();
     try {
-      const r = await api.switchWork(log.id, endedAt, stopNote.trim(), { projectId, work, note: note.trim(), logDate: localDate(serverNow()) });
-      setLog(r.log);
+      const r = await api.switchWork(from.id, endedAt, stopNote.trim(), { projectId, work, note: note.trim(), logDate: localDate(serverNow()) });
+      replaceLog(from.id, r.log);
       announce();
       const saved = r.stopped.log ? `Saved ${fmtSaved(r.stopped.log)} · ` : '';
       toast(`${saved}Now on ${work.title || projectName(projectId)}`);
@@ -247,65 +256,107 @@ export function TimerProvider({ user, projects = [], showToast, children }) {
     } finally {
       setBusy(false);
     }
-  }, [log, busy, serverNow, setLog, announce, toast, projectName, refresh, start]);
+  }, [busy, serverNow, replaceLog, announce, toast, projectName, refresh]);
 
-  const pause = useCallback(async () => {
+  // work: { type, itemId, label, title } from the WorkPicker — required.
+  // A project that already has a timer switches that timer to the new work.
+  const start = useCallback(async ({ projectId, work, note = '' }) => {
+    if (!projectId || busy) return false;
+    if (!work) { toast('Choose what you are working on.', 'error'); return false; }
+    if (work.type === 'other' && !note.trim()) { toast('Add a short note on what you are working on.', 'error'); return false; }
+    const here = logsRef.current.find((l) => l.projectId === projectId);
+    if (here) return switchFrom(here.id, { projectId, work, note });
+    if (logsRef.current.length >= MAX_TIMERS) {
+      toast(`You can run timers on up to ${MAX_TIMERS} projects at once. Stop one first.`, 'error');
+      return false;
+    }
+    setBusy(true);
+    try {
+      const t0 = Date.now();
+      const l = await api.startWork({ projectId, work, note: note.trim(), logDate: localDate(serverNow()) });
+      // the row's started_at is the server's now(): a free clock check
+      if (l?.startedAt) skewRef.current = new Date(l.startedAt).getTime() - (t0 + Date.now()) / 2;
+      setLogs((list) => [...list.filter((x) => x.id !== l.id), l]);
+      announce();
+      qc.invalidateQueries({ queryKey: ['workWbs', projectId] });
+      qc.invalidateQueries({ queryKey: ['workCms', projectId] });
+      toast(`Timer started · ${work.title || projectName(projectId)}`);
+      return true;
+    } catch (e) {
+      await refresh();
+      toast(isNetworkError(e) ? 'You are offline. Connect to start the timer.' : e.message, 'error');
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  }, [busy, serverNow, setLogs, announce, toast, projectName, refresh, qc, switchFrom]);
+
+  // the timer on that project switches; with none there, a new one starts
+  const switchTo = useCallback((target, stopNote = '', fromId = null) => {
+    const from = fromId || logsRef.current.find((l) => l.projectId === target.projectId)?.id;
+    return from ? switchFrom(from, target, stopNote) : start(target);
+  }, [switchFrom, start]);
+
+  const pause = useCallback(async (id) => {
+    const log = logsRef.current.find((l) => l.id === id);
     if (!log || log.status !== 'running' || busy) return;
     setBusy(true);
-    try { setLog(await api.pauseTimeLog(log.id)); announce(); }
+    try { replaceLog(id, await api.pauseTimeLog(id)); announce(); }
     catch (e) { await refresh(); toast(isNetworkError(e) ? 'You are offline. The timer is still running.' : e.message, 'error'); }
     finally { setBusy(false); }
-  }, [log, busy, setLog, announce, refresh, toast]);
+  }, [busy, replaceLog, announce, refresh, toast]);
 
-  const resume = useCallback(async () => {
+  const resume = useCallback(async (id) => {
+    const log = logsRef.current.find((l) => l.id === id);
     if (!log || log.status !== 'paused' || busy) return;
     setBusy(true);
-    try { setLog(await api.resumeTimeLog(log.id)); announce(); }
+    try { replaceLog(id, await api.resumeTimeLog(id)); announce(); }
     catch (e) { await refresh(); toast(isNetworkError(e) ? 'You are offline. Connect to resume.' : e.message, 'error'); }
     finally { setBusy(false); }
-  }, [log, busy, setLog, announce, refresh, toast]);
+  }, [busy, replaceLog, announce, refresh, toast]);
 
-  const stop = useCallback(async (note = '') => {
+  const stop = useCallback(async (id, note = '') => {
+    const log = logsRef.current.find((l) => l.id === id);
     if (!log || busy) return;
     setBusy(true);
     // the moment Stop was pressed, on the server clock
     const req = { id: log.id, projectId: log.projectId, endedAt: new Date(serverNow()).toISOString(), note: note.trim() };
-    store.set(keyPending, req); // survives a reload or a dropped connection
+    setPending((list) => [...list.filter((x) => x.id !== req.id), req]); // survives a reload or a dropped connection
     try {
       const r = await api.stopTimeLogAt(req.id, req.endedAt, req.note);
-      store.del(keyPending);
-      setLog(null);
+      setPending((list) => list.filter((x) => x.id !== req.id));
+      replaceLog(id, null);
       announce();
       toast(r.discarded ? 'Timer stopped — it ran under a second, so nothing was saved' : `Saved ${fmtSaved(r.log)} · ${workText(log)}`);
     } catch (e) {
       if (isNetworkError(e)) {
-        setPending(req);
-        setLog(null);
+        replaceLog(id, null);
         toast('You are offline. The stop time is kept and will be saved when you are back online.', 'error');
       } else {
-        store.del(keyPending);
+        setPending((list) => list.filter((x) => x.id !== req.id));
         await refresh();
         toast(e.message, 'error');
       }
     } finally {
       setBusy(false);
     }
-  }, [log, busy, serverNow, keyPending, setLog, announce, toast, projectName, refresh]);
+  }, [busy, serverNow, setPending, replaceLog, announce, toast, refresh]);
 
-  const discard = useCallback(async () => {
+  const discard = useCallback(async (id) => {
+    const log = logsRef.current.find((l) => l.id === id);
     if (!log || busy) return;
     const ok = await confirmAction({ message: 'Discard this timer? The time on it will not be saved.', confirmLabel: 'Discard', danger: true });
     if (!ok) return;
     setBusy(true);
-    try { await api.discardTimeLog(log.id); setLog(null); announce(); toast('Timer discarded'); }
+    try { await api.discardTimeLog(id); replaceLog(id, null); announce(); toast('Timer discarded'); }
     catch (e) { await refresh(); toast(e.message, 'error'); }
     finally { setBusy(false); }
-  }, [log, busy, setLog, announce, toast, refresh]);
+  }, [busy, replaceLog, announce, toast, refresh]);
 
   const value = useMemo(() => ({
-    user, log, pending, loaded, busy, offline, projects, serverNow,
+    user, logs, pending, loaded, busy, offline, projects, serverNow, logOn, full: logs.length >= MAX_TIMERS,
     start, switchTo, pause, resume, stop, discard, refresh,
-  }), [user, log, pending, loaded, busy, offline, projects, serverNow, start, switchTo, pause, resume, stop, discard, refresh]);
+  }), [user, logs, pending, loaded, busy, offline, projects, serverNow, logOn, start, switchTo, pause, resume, stop, discard, refresh]);
 
   return <TimerContext.Provider value={value}>{children}</TimerContext.Provider>;
 }
@@ -320,23 +371,21 @@ export function useTick(on) {
   }, [on]);
 }
 
-/* elapsed working ms of the open timer, on the server clock */
-export function useTimerElapsed() {
-  const t = useWorkTimer();
-  useTick(t?.log?.status === 'running');
-  return t?.log ? api.elapsedMs(t.log, t.serverNow()) : 0;
-}
-
 /* ---------- header widget ---------- */
 const lbl = { fontSize: 12, fontWeight: 600, color: 'var(--color-text-secondary)', marginBottom: 4, display: 'block' };
 const dot = (color, pulse) => (
   <span className={pulse ? 'timer-dot-pulse' : undefined} style={{ width: 8, height: 8, borderRadius: 999, background: color, flexShrink: 0, display: 'inline-block' }} />
 );
+const linkBtn = { ...ghostButton, border: 'none', fontSize: 12, padding: '4px 0', minHeight: 0 };
 
-/* project + work + note. mode 'start' or 'switch'; projectFixed hides the project choice */
-function WorkForm({ timer, mode = 'start', initialProjectId = '', initialWork = null, projectFixed = false, stopNote = '', onDone, onCancel }) {
-  const { projects, busy, user } = timer;
-  const [projectId, setProjectId] = useState(initialProjectId || (projects.length === 1 ? projects[0].id : ''));
+/* project + work + note. mode 'start' or 'switch' (from timer fromId);
+   projectFixed hides the project choice */
+function WorkForm({ timer, mode = 'start', fromId = null, initialProjectId = '', initialWork = null, projectFixed = false, stopNote = '', onDone, onCancel }) {
+  const { projects, busy, user, logs } = timer;
+  // a project that already has another timer can't be picked here: switch that timer instead
+  const taken = new Set(logs.filter((l) => l.id !== fromId).map((l) => l.projectId));
+  const free = projects.filter((p) => !taken.has(p.id));
+  const [projectId, setProjectId] = useState(initialProjectId || (free.length === 1 ? free[0].id : ''));
   const [work, setWork] = useState(initialWork);
   const [note, setNote] = useState('');
   const project = projects.find((p) => p.id === projectId) || null;
@@ -345,7 +394,7 @@ function WorkForm({ timer, mode = 'start', initialProjectId = '', initialWork = 
   const go = async () => {
     if (!ready) return;
     const ok = mode === 'switch'
-      ? await timer.switchTo({ projectId, work, note }, stopNote)
+      ? await timer.switchTo({ projectId, work, note }, stopNote, fromId)
       : await timer.start({ projectId, work, note });
     if (ok) onDone?.();
   };
@@ -360,7 +409,7 @@ function WorkForm({ timer, mode = 'start', initialProjectId = '', initialWork = 
           <label style={lbl} htmlFor={`timer-project-${mode}`}>Project</label>
           <select id={`timer-project-${mode}`} style={inputStyle} value={projectId} onChange={(e) => { setProjectId(e.target.value); setWork(null); }}>
             <option value="">Choose a project…</option>
-            {projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+            {projects.map((p) => <option key={p.id} value={p.id} disabled={taken.has(p.id)}>{p.name}{taken.has(p.id) ? ' (timer running)' : ''}</option>)}
           </select>
         </div>
       )}
@@ -394,63 +443,84 @@ function WorkLine({ log, project }) {
   );
 }
 
-function RunningPanel({ timer, elapsed, onDone }) {
-  const { log, busy } = timer;
+/* one open timer in the panel: clock, what, and its controls */
+function TimerCard({ timer, log, onDone }) {
+  const { busy } = timer;
+  const running = log.status === 'running';
+  useTick(running);
+  const elapsed = api.elapsedMs(log, timer.serverNow());
   const [note, setNote] = useState(log.note || '');
   const [switching, setSwitching] = useState(false);
   const project = timer.projects.find((p) => p.id === log.projectId);
-  const running = log.status === 'running';
   const longRun = elapsed > LONG_RUN_HOURS * 3600000;
   const started = log.startedAt ? new Date(log.startedAt) : null;
+  const color = running ? 'var(--success)' : 'var(--warning)';
   if (switching) {
     return (
-      <>
+      <div className="timer-card">
         <div style={{ fontSize: 14, fontWeight: 700, marginBottom: 4 }}>Switch task</div>
         <div style={{ fontSize: 12, color: 'var(--color-text-tertiary)', marginBottom: 12 }}>Now: {workText(log)} · <span className="tnum">{fmtClock(elapsed)}</span></div>
-        <WorkForm timer={timer} mode="switch" initialProjectId={log.projectId} stopNote={note} onDone={onDone} onCancel={() => setSwitching(false)} />
-      </>
+        <WorkForm timer={timer} mode="switch" fromId={log.id} initialProjectId={log.projectId} stopNote={note} onDone={onDone} onCancel={() => setSwitching(false)} />
+      </div>
     );
   }
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-      <div>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.04em', color: running ? 'var(--success)' : 'var(--warning)' }}>
-          {dot(running ? 'var(--success)' : 'var(--warning)', running)} {running ? 'Running' : 'Paused'}
-        </div>
-        <div className="tnum" style={{ fontFamily: 'var(--font-display)', fontSize: 30, fontWeight: 700, marginTop: 4 }}>{fmtClock(elapsed)}</div>
-        <div style={{ marginTop: 4 }}><WorkLine log={log} project={project} /></div>
-        <div style={{ fontSize: 12, color: 'var(--color-text-tertiary)', marginTop: 2 }}>
-          {started ? `Started ${started.toLocaleString(undefined, { weekday: 'short', hour: '2-digit', minute: '2-digit' })}` : ''}
-          {log.pausedMs > 0 || log.status === 'paused' ? ' · pauses not counted' : ''}
-        </div>
+    <div className="timer-card" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+      <div style={{ display: 'flex', alignItems: 'baseline', gap: 10 }}>
+        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 11, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.04em', color }}>
+          {dot(color, running)} {running ? 'Running' : 'Paused'}
+        </span>
+        <span className="tnum" style={{ fontFamily: 'var(--font-display)', fontSize: 22, fontWeight: 700, marginLeft: 'auto' }}>{fmtClock(elapsed)}</span>
+      </div>
+      <WorkLine log={log} project={project} />
+      <div style={{ fontSize: 12, color: 'var(--color-text-tertiary)', marginTop: -6 }}>
+        {started ? `Started ${started.toLocaleString(undefined, { weekday: 'short', hour: '2-digit', minute: '2-digit' })}` : ''}
+        {log.pausedMs > 0 || log.status === 'paused' ? ' · pauses not counted' : ''}
       </div>
       {longRun && (
         <div role="alert" style={{ fontSize: 12, padding: '8px 12px', borderRadius: 8, background: 'var(--warning-soft, rgba(245,158,11,0.12))', color: 'var(--warning)' }}>
           This timer has been running for over {LONG_RUN_HOURS} hours. If you forgot to stop it, discard it and log the real hours from the project’s Time tab.
         </div>
       )}
-      <div>
-        <label style={lbl} htmlFor="timer-stop-note">Note (optional)</label>
-        <input id="timer-stop-note" style={inputStyle} value={note} placeholder="What did you get done?" onChange={(e) => setNote(e.target.value)} />
-      </div>
+      <input aria-label="Note (optional)" style={inputStyle} value={note} placeholder="Note (optional): what did you get done?" onChange={(e) => setNote(e.target.value)} />
       <div style={{ display: 'flex', gap: 8 }}>
         {running
-          ? <button style={{ ...ghostButton, flex: 1 }} disabled={busy} onClick={timer.pause}>Pause</button>
-          : <button style={{ ...ghostButton, flex: 1 }} disabled={busy} onClick={timer.resume}>Resume</button>}
-        <button style={{ ...primaryButton(busy), flex: 1.4 }} disabled={busy} onClick={async () => { await timer.stop(note); onDone?.(); }}>{busy ? 'Saving…' : 'Stop & save'}</button>
+          ? <button style={{ ...ghostButton, flex: 1 }} disabled={busy} onClick={() => timer.pause(log.id)}>Pause</button>
+          : <button style={{ ...ghostButton, flex: 1 }} disabled={busy} onClick={() => timer.resume(log.id)}>Resume</button>}
+        <button style={{ ...primaryButton(busy), flex: 1.4 }} disabled={busy} onClick={() => timer.stop(log.id, note)}>{busy ? 'Saving…' : 'Stop & save'}</button>
       </div>
       <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-        <button onClick={() => setSwitching(true)} disabled={busy} style={{ ...ghostButton, border: 'none', fontSize: 12, padding: '4px 0', minHeight: 0, color: 'var(--brand)' }}>Switch task</button>
-        <button onClick={timer.discard} disabled={busy} style={{ ...ghostButton, border: 'none', color: 'var(--danger)', fontSize: 12, padding: '4px 0', minHeight: 0 }}>Discard timer</button>
+        <button onClick={() => setSwitching(true)} disabled={busy} style={{ ...linkBtn, color: 'var(--brand)' }}>Switch task</button>
+        <button onClick={() => timer.discard(log.id)} disabled={busy} style={{ ...linkBtn, color: 'var(--danger)' }}>Discard timer</button>
       </div>
     </div>
   );
 }
 
+/* the header button: the newest timer's clock, and how many run */
+function TimerFace({ timer }) {
+  const { logs, pending } = timer;
+  const main = [...logs].reverse().find((l) => l.status === 'running') || logs[logs.length - 1] || null;
+  const running = main?.status === 'running';
+  useTick(running);
+  if (main) {
+    return (
+      <>
+        {dot(running ? 'var(--success)' : 'var(--warning)', running)}
+        <span className="tnum" style={{ fontWeight: 700 }}>{fmtClock(api.elapsedMs(main, timer.serverNow()))}</span>
+        <span className="hdr-timer-project" style={{ maxWidth: 160, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: 'var(--color-text-secondary)', fontWeight: 500 }}>{workText(main)}</span>
+        {logs.length > 1 && <span className="hdr-timer-count" title={`${logs.length} timers open`}>+{logs.length - 1}</span>}
+      </>
+    );
+  }
+  if (pending.length) return <>{dot('var(--warning)', false)}<span className="hdr-timer-project">Saving…</span></>;
+  return <><IconClock size={15} /><span className="hdr-timer-project">Start timer</span></>;
+}
+
 export function HeaderTimer() {
   const timer = useWorkTimer();
   const [open, setOpen] = useState(false);
-  const elapsed = useTimerElapsed();
+  const [adding, setAdding] = useState(false);
   useEffect(() => {
     if (!open) return undefined;
     const onKey = (e) => e.key === 'Escape' && setOpen(false);
@@ -458,32 +528,17 @@ export function HeaderTimer() {
     return () => window.removeEventListener('keydown', onKey);
   }, [open]);
   if (!timer) return null;
-  const { log, pending, offline } = timer;
-  const running = log?.status === 'running';
-  const project = log ? timer.projects.find((p) => p.id === log.projectId) : null;
-
-  let face;
-  if (log) {
-    face = (
-      <>
-        {dot(running ? 'var(--success)' : 'var(--warning)', running)}
-        <span className="tnum" style={{ fontWeight: 700 }}>{fmtClock(elapsed)}</span>
-        <span className="hdr-timer-project" style={{ maxWidth: 160, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: 'var(--color-text-secondary)', fontWeight: 500 }}>{workText(log)}</span>
-      </>
-    );
-  } else if (pending) {
-    face = <>{dot('var(--warning)', false)}<span className="hdr-timer-project">Saving…</span></>;
-  } else {
-    face = <><IconClock size={15} /><span className="hdr-timer-project">Start timer</span></>;
-  }
-  const title = log
-    ? `${running ? 'Timer running' : 'Timer paused'} · ${workText(log)} · ${project?.name || ''} · ${fmtClock(elapsed)}`
-    : pending ? 'A stopped timer is waiting to be saved' : 'Start a timer';
+  const { logs, pending, offline, full } = timer;
+  const anyRunning = logs.some((l) => l.status === 'running');
+  const title = logs.length
+    ? `${logs.length === 1 ? (anyRunning ? 'Timer running' : 'Timer paused') : `${logs.length} timers open`} · ${logs.map((l) => `${workText(l)} (${timer.projects.find((p) => p.id === l.projectId)?.name || ''})`).join(' · ')}`
+    : pending.length ? 'A stopped timer is waiting to be saved' : 'Start a timer';
+  const close = () => { setOpen(false); setAdding(false); };
 
   return (
     <div style={{ position: 'relative' }}>
       <button
-        onClick={() => setOpen((v) => !v)}
+        onClick={() => { setOpen((v) => !v); setAdding(false); }}
         className="hdr-timer"
         title={title}
         aria-label={title}
@@ -491,28 +546,48 @@ export function HeaderTimer() {
         aria-expanded={open}
         style={{
           ...ghostButton, minHeight: 32, padding: '0 12px', display: 'inline-flex', alignItems: 'center', gap: 8, borderRadius: 10, flexShrink: 0, fontSize: 13,
-          borderColor: log ? (running ? 'var(--success)' : 'var(--warning)') : undefined,
+          borderColor: logs.length ? (anyRunning ? 'var(--success)' : 'var(--warning)') : undefined,
         }}
       >
-        {face}
+        <TimerFace timer={timer} />
       </button>
       {open && (
         <>
-          <div style={{ position: 'fixed', inset: 0, zIndex: 49 }} onClick={() => setOpen(false)} />
-          <div role="dialog" aria-label="Time tracker" className="hdr-timer-panel" style={{ ...card, position: 'absolute', top: 40, right: 0, zIndex: 50, width: 340, padding: 16, boxShadow: 'var(--shadow-lg)' }}>
+          <div style={{ position: 'fixed', inset: 0, zIndex: 49 }} onClick={close} />
+          <div role="dialog" aria-label="Time tracker" className="hdr-timer-panel" style={{ ...card, position: 'absolute', top: 40, right: 0, zIndex: 50, width: 360, maxHeight: 'calc(100vh - 80px)', overflowY: 'auto', padding: 16, boxShadow: 'var(--shadow-lg)' }}>
             {offline && (
-              <div style={{ fontSize: 12, color: 'var(--warning)', marginBottom: 12 }}>You are offline. A running timer keeps counting on the server.</div>
+              <div style={{ fontSize: 12, color: 'var(--warning)', marginBottom: 12 }}>You are offline. Running timers keep counting on the server.</div>
             )}
-            {pending && (
+            {pending.length > 0 && (
               <div style={{ fontSize: 12, color: 'var(--color-text-secondary)', marginBottom: 12 }}>
-                Your stopped timer will be saved as soon as the connection is back. The time it records ends when you pressed Stop.
+                {pending.length === 1 ? 'A stopped timer' : `${pending.length} stopped timers`} will be saved as soon as the connection is back. The time recorded ends when you pressed Stop.
               </div>
             )}
-            {log ? <RunningPanel key={log.id} timer={timer} elapsed={elapsed} onDone={() => setOpen(false)} /> : !pending && (
-              <>
-                <div style={{ fontSize: 14, fontWeight: 700, marginBottom: 12 }}>Start a timer</div>
-                <WorkForm timer={timer} onDone={() => setOpen(false)} />
-              </>
+            {logs.length > 0 && (
+              <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', marginBottom: 8 }}>
+                <div style={{ fontSize: 14, fontWeight: 700 }}>{logs.length === 1 ? 'Your timer' : `Your timers (${logs.length} of ${MAX_TIMERS})`}</div>
+                <span style={{ fontSize: 12, color: 'var(--color-text-tertiary)' }}>one per project</span>
+              </div>
+            )}
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+              {logs.map((l) => <TimerCard key={l.id} timer={timer} log={l} onDone={close} />)}
+            </div>
+            {adding ? (
+              <div style={{ marginTop: logs.length ? 16 : 0 }}>
+                <div style={{ fontSize: 14, fontWeight: 700, marginBottom: 12 }}>{logs.length ? 'Start a timer on another project' : 'Start a timer'}</div>
+                <WorkForm timer={timer} onDone={close} onCancel={logs.length ? () => setAdding(false) : null} />
+              </div>
+            ) : !logs.length ? (
+              !pending.length && (
+                <>
+                  <div style={{ fontSize: 14, fontWeight: 700, marginBottom: 12 }}>Start a timer</div>
+                  <WorkForm timer={timer} onDone={close} />
+                </>
+              )
+            ) : full ? (
+              <div style={{ fontSize: 12, color: 'var(--color-text-tertiary)', marginTop: 12 }}>You have timers on {MAX_TIMERS} projects, the most at once. Stop one to start on another project.</div>
+            ) : (
+              <button style={{ ...ghostButton, width: '100%', marginTop: 12 }} disabled={timer.busy} onClick={() => setAdding(true)}>+ Timer on another project</button>
             )}
           </div>
         </>
@@ -521,7 +596,7 @@ export function HeaderTimer() {
   );
 }
 
-/* Is the open timer on this item? (work: { type, itemId }) */
+/* Is this open timer on this item? (work: { type, itemId }) */
 const onItem = (log, work) => {
   if (!log || !work || log.workType !== work.type) return false;
   if (work.type === 'wbs') {
@@ -539,82 +614,85 @@ const onItem = (log, work) => {
   return !!id && id === work.itemId;
 };
 
-/* ▶ on a WBS task, CMS task or bug row: start the timer on that item, switch to
-   it, or show it's the one running. work: { type, itemId, title }. */
+/* ▶ on a WBS task, CMS task or bug row: start a timer on that item, switch this
+   project's timer to it, or show it's the one running. work: { type, itemId, title }. */
 export function StartWorkButton({ projectId, work, compact = false, label = 'Start' }) {
   const timer = useWorkTimer();
-  const here = onItem(timer?.log, work);
-  // only the row the timer is on ticks — not every row on the page
-  useTick(here && timer?.log?.status === 'running');
+  const mine = timer?.logs?.find((l) => onItem(l, work)) || null;
+  // only the row a timer is on ticks — not every row on the page
+  useTick(mine?.status === 'running');
   if (!timer || !projectId || !(work?.itemId || work?.itemIds?.length)) return null;
-  const { log, busy } = timer;
+  const { busy } = timer;
   if (!timer.projects.some((p) => p.id === projectId)) return null; // not one of their projects
-  const elapsed = here ? api.elapsedMs(log, timer.serverNow()) : 0;
   const base = { ...ghostButton, padding: compact ? '2px 8px' : '4px 10px', minHeight: 0, fontSize: 12, display: 'inline-flex', alignItems: 'center', gap: 6, whiteSpace: 'nowrap' };
   const stopProp = (fn) => (e) => { e.stopPropagation(); fn(); };
-  if (here) {
-    const running = log.status === 'running';
+  if (mine) {
+    const running = mine.status === 'running';
     return (
       <button
         style={{ ...base, borderColor: running ? 'var(--success)' : 'var(--warning)', color: running ? 'var(--success)' : 'var(--warning)' }}
         disabled={busy}
         title={running ? 'Timer running on this — click to pause' : 'Timer paused — click to resume'}
-        onClick={stopProp(running ? timer.pause : timer.resume)}
+        onClick={stopProp(() => (running ? timer.pause(mine.id) : timer.resume(mine.id)))}
       >
-        {dot(running ? 'var(--success)' : 'var(--warning)', running)}<span className="tnum">{fmtClock(elapsed)}</span>
+        {dot(running ? 'var(--success)' : 'var(--warning)', running)}<span className="tnum">{fmtClock(api.elapsedMs(mine, timer.serverNow()))}</span>
       </button>
     );
   }
+  const here = timer.logOn(projectId);
+  const blocked = !here && timer.full;
   return (
     <button
-      style={base}
-      disabled={busy}
-      title={log ? `Switch your timer to “${work.title}”` : `Start a timer on “${work.title}”`}
-      aria-label={log ? `Switch timer to ${work.title}` : `Start timer on ${work.title}`}
-      onClick={stopProp(() => (log ? timer.switchTo({ projectId, work }) : timer.start({ projectId, work })))}
+      style={{ ...base, opacity: blocked ? 0.55 : 1 }}
+      disabled={busy || blocked}
+      title={blocked ? `You have timers on ${MAX_TIMERS} projects. Stop one to start here.` : here ? `Switch this project’s timer to “${work.title}”` : `Start a timer on “${work.title}”`}
+      aria-label={here ? `Switch timer to ${work.title}` : `Start timer on ${work.title}`}
+      onClick={stopProp(() => timer.switchTo({ projectId, work }))}
     >
-      <span aria-hidden="true" style={{ fontSize: 10 }}>▶</span>{compact ? null : log ? (work.itemIds?.length > 1 ? 'Switch to module' : 'Switch here') : label}
+      <span aria-hidden="true" style={{ fontSize: 10 }}>▶</span>{compact ? null : here ? (work.itemIds?.length > 1 ? 'Switch to module' : 'Switch here') : label}
     </button>
   );
 }
 
-/* Project Hub → Time tab: start on this project, or see where the timer is */
+/* Project Hub → Time tab: this project's timer, or start one here */
 export function ProjectTimerStrip({ projectId }) {
   const timer = useWorkTimer();
-  const elapsed = useTimerElapsed();
+  const log = timer?.logs?.find((l) => l.projectId === projectId) || null;
+  useTick(log?.status === 'running');
   const [picking, setPicking] = useState(false);
   if (!timer) return null;
-  const { log, busy } = timer;
-  const here = log && log.projectId === projectId;
+  const { busy, logs, full } = timer;
   const canStart = timer.projects.some((p) => p.id === projectId);
-  const otherName = log && !here ? timer.projects.find((p) => p.id === log.projectId)?.name || 'another project' : null;
+  const others = logs.filter((l) => l.projectId !== projectId);
+  const elapsed = log ? api.elapsedMs(log, timer.serverNow()) : 0;
   return (
     <div style={{ ...card, padding: 16 }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
         <IconClock size={18} />
         <div style={{ flex: 1, minWidth: 180 }}>
           <div style={{ fontSize: 14, fontWeight: 600 }}>
-            {here ? <>Timer {log.status === 'running' ? 'running' : 'paused'} · <span className="tnum">{fmtClock(elapsed)}</span></> : log ? 'Your timer is on another project' : 'Track time live'}
+            {log ? <>Timer {log.status === 'running' ? 'running' : 'paused'} · <span className="tnum">{fmtClock(elapsed)}</span></> : 'Track time live'}
           </div>
           <div style={{ fontSize: 12, color: 'var(--color-text-tertiary)' }}>
-            {here
+            {log
               ? workText(log)
-              : log
-              ? `${workText(log)} on ${otherName}. Switch task to move it here.`
+              : full
+              ? `You have timers on ${MAX_TIMERS} projects, the most at once. Stop one to start here.`
               : 'Pick what you are on — a WBS task, a bug fix or a build you are testing — and start. Bugs and builds also have a Start button on their tabs.'}
+            {others.length > 0 && !full && <> · {others.length === 1 ? '1 timer' : `${others.length} timers`} on other projects keep running.</>}
           </div>
         </div>
-        {here && (log.status === 'running'
-          ? <button style={ghostButton} disabled={busy} onClick={timer.pause}>Pause</button>
-          : <button style={ghostButton} disabled={busy} onClick={timer.resume}>Resume</button>)}
-        {here && <button style={primaryButton(busy)} disabled={busy} onClick={() => timer.stop(log.note || '')}>{busy ? 'Saving…' : 'Stop & save'}</button>}
-        {canStart && !picking && (
-          <button style={here ? ghostButton : primaryButton(busy)} disabled={busy} onClick={() => setPicking(true)}>{log ? 'Switch task' : 'Start timer'}</button>
+        {log && (log.status === 'running'
+          ? <button style={ghostButton} disabled={busy} onClick={() => timer.pause(log.id)}>Pause</button>
+          : <button style={ghostButton} disabled={busy} onClick={() => timer.resume(log.id)}>Resume</button>)}
+        {log && <button style={primaryButton(busy)} disabled={busy} onClick={() => timer.stop(log.id, log.note || '')}>{busy ? 'Saving…' : 'Stop & save'}</button>}
+        {canStart && !picking && (log || !full) && (
+          <button style={log ? ghostButton : primaryButton(busy)} disabled={busy} onClick={() => setPicking(true)}>{log ? 'Switch task' : 'Start timer'}</button>
         )}
       </div>
       {picking && (
         <div style={{ marginTop: 16, maxWidth: 480 }}>
-          <WorkForm timer={timer} mode={log ? 'switch' : 'start'} initialProjectId={projectId} projectFixed onDone={() => setPicking(false)} onCancel={() => setPicking(false)} />
+          <WorkForm timer={timer} mode={log ? 'switch' : 'start'} fromId={log?.id || null} initialProjectId={projectId} projectFixed onDone={() => setPicking(false)} onCancel={() => setPicking(false)} />
         </div>
       )}
     </div>

@@ -157,16 +157,37 @@ export function makeTimeLogApi(supabase) {
       return (data || []).map(mapTimeLog);
     },
 
-    // the caller's single open (running/paused) timer, or null
+    // the caller's open (running/paused) timers, oldest first — up to 3, one per project
+    async fetchMyOpenTimeLogs(userId) {
+      const q = (cols) => supabase
+        .from('time_logs')
+        .select(cols)
+        .eq('user_id', userId)
+        .in('status', ['running', 'paused'])
+        .order('started_at', { ascending: true });
+      let { data, error } = await q(WITH_ITEMS);
+      // before the task / bug list tables exist there is nothing to embed
+      if (error && isMissingEmbed(error)) ({ data, error } = await q('*, time_log_items(wbs_item_id)'));
+      if (error && isMissingEmbed(error)) ({ data, error } = await q('*'));
+      if (error) {
+        if (isMissingTimeLogs(error)) return [];
+        throw error;
+      }
+      return (data || []).map(mapTimeLog);
+    },
+
+    // one open timer, or null: the most recently started (the Chrome extension
+    // shows one timer; the portal shows them all)
     async fetchMyOpenTimeLog(userId) {
       const q = (cols) => supabase
         .from('time_logs')
         .select(cols)
         .eq('user_id', userId)
         .in('status', ['running', 'paused'])
+        .order('started_at', { ascending: false })
+        .limit(1)
         .maybeSingle();
       let { data, error } = await q(WITH_ITEMS);
-      // before the task / bug list tables exist there is nothing to embed
       if (error && isMissingEmbed(error)) ({ data, error } = await q('*, time_log_items(wbs_item_id)'));
       if (error && isMissingEmbed(error)) ({ data, error } = await q('*'));
       if (error) {

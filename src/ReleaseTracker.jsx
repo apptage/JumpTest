@@ -791,7 +791,7 @@ export default function ReleaseTracker() {
           await api.createNotification({
             user_id: qaId,
             type: 'release_followup',
-            message: `${user.name} submitted a follow-up ${formatVersion(form.version)} for QA — ${s.pendingVerify} fix(es) to verify, ${s.unresolved} still open.`,
+            message: `${user.name} submitted a follow-up ${formatVersion(form.version)} for QA — ${s.pendingVerify} fix(es) to verify, ${s.unresolved} still open${s.awaitingLead ? `, ${s.awaitingLead} waiting for the Team Lead` : ''}.`,
             release_id: releaseId,
           });
         }

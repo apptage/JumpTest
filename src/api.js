@@ -610,7 +610,7 @@ export async function fetchWbsPlatformTargetsForProjects(projectIds) {
 /* ------------------------------------------------------------------ */
 const timeLogApi = makeTimeLogApi(supabase);
 export const {
-  fetchTimeLogsForProject, fetchTimeLogsForUsers, fetchMyTimeLogsForProject, fetchMyOpenTimeLog,
+  fetchTimeLogsForProject, fetchTimeLogsForUsers, fetchMyTimeLogsForProject, fetchMyOpenTimeLog, fetchMyOpenTimeLogs,
   createTimeLog, deleteTimeLog,
   startTimeLog, pauseTimeLog, resumeTimeLog, stopTimeLog, stopTimeLogAt, fetchServerNow, discardTimeLog,
   startWork, switchWork, fetchItemHours,
@@ -988,6 +988,8 @@ export async function closeRelease(id) {
 // nothing because the priors are already closed/emptied). Runs in a single
 // transaction inside the move_bugs_to_release RPC (see fixes15.sql).
 //  - fixed (not yet verified) → stays 'fixed' (pending verification)
+//  - pending_tl (close waiting for the Team Lead) → stays 'pending_tl', reason kept
+//    (202612180001_three_timers_keep_close_requests.sql)
 //  - open / in_progress / disputed → becomes 'open' (unresolved)
 export async function moveBugsToRelease(toReleaseId, priorIds, movedBy) {
   if (!toReleaseId || !priorIds || !priorIds.length) {
@@ -1003,6 +1005,7 @@ export async function moveBugsToRelease(toReleaseId, priorIds, movedBy) {
     moved: data?.moved || 0,
     pendingVerify: data?.pendingVerify || 0,
     unresolved: data?.unresolved || 0,
+    awaitingLead: data?.awaitingLead || 0,
   };
 }
 

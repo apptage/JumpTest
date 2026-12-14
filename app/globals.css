@@ -849,6 +849,8 @@ a:hover { text-decoration: underline; }
 .hm-bar-v { text-align: right; font-variant-numeric: tabular-nums; }
 .hm-note { background: var(--color-background-secondary); border-radius: 10px; padding: 10px 12px; font-size: 12px; color: var(--color-text-secondary); line-height: 1.5; }
 
+.hdr-timer-count { font-size: 11px; font-weight: 700; padding: 1px 6px; border-radius: 999px; background: var(--color-background-secondary); color: var(--color-text-secondary); }
+.timer-card { border: 1px solid var(--color-border-tertiary); border-radius: 10px; padding: 12px; }
 .hm-head .lk-crumbs { margin-bottom: 2px; }
 
 /* Insights: the trend row and a person's work, on the home's matrix parts */
