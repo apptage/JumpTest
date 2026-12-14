@@ -1076,7 +1076,8 @@ export async function fetchSentBackRelease(projectId, submitterId) {
   return data && data.length ? mapRelease(data[0]) : null;
 }
 
-// ALL open sent-back releases for a project + submitter on the same PLATFORM.
+// ALL open sent-back releases for a project on the same PLATFORM (and, for Web,
+// the same component), whoever submitted them.
 // Platform is 'Mobile' (covers both APK/Android and TestFlight/iOS) or 'Web',
 // so a new mobile build supersedes every open mobile cycle and carries all of
 // their bugs forward. Ordered newest-first (first item is the primary lineage).
@@ -1087,7 +1088,9 @@ export async function fetchSentBackReleases(projectId, submitterId, platform, co
     .eq('project_id', projectId)
     .eq('status', 'sent_back')
     .order('created_at', { ascending: false });
-  if (submitterId) q = q.eq('submitted_by_id', submitterId);
+  // Any developer's sent-back build in the same stream counts, not only the
+  // submitter's own: otherwise a build sent back for one developer keeps its
+  // bugs when a teammate submits the next build (submitterId is ignored).
   if (platform) q = q.eq('platform', platform);
   // Web projects run an independent release stream per component (Web App,
   // Admin Dashboard, Landing Page, Other), so a web follow-up only supersedes

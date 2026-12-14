@@ -5,7 +5,7 @@
 
    Reuses existing building blocks: computeProjectWbsHealth / computeCompositeHealth
    (wbsMetrics), computeReleaseMetrics, WbsPage (Plan), ReleaseHistory (Builds),
-   ProjectMembersSection (Team) and filterBugs (Bugs). WBS isn't loaded globally, so
+   ProjectMembersSection (Team) and historicalBugs (Bugs). WBS isn't loaded globally, so
    the hub fetches it per-project the same way the Command Center does. */
 import { useState, useEffect, useMemo } from 'react';
 import { useQuery, useQueryClient, keepPreviousData } from '@tanstack/react-query';
@@ -19,7 +19,7 @@ import { computeProjectWbsHealth, computeCompositeHealth, milestoneLabel, liveBu
 import { useProjectHealth } from '@shared/useProjectHealth.js';
 import { HEALTH_RULES_TEXT } from '@shared/projectHealth.js';
 import { computeReleaseMetrics } from '@shared/releaseMetrics.js';
-import { filterBugs } from '@shared/filters.js';
+import { historicalBugs } from '@shared/filters.js';
 import { isActiveBug, isActiveStatus, isClosedStatus, formatVersion, isCmsProject, hasCms, cmsKindLabel, PROJECT_TYPES, projectTypeLabel, formatDuration, logDurationMs, SEVERITIES, SEVERITY_ORDER, BUG_STATUSES, BUG_STATUS_ORDER } from '@/constants.js';
 import { CmsOverview, CmsTasksTab, CmsJourneyTab, useCmsData } from '@features/cms';
 import { IconPackage, IconGlobe, IconSmartphone, IconLayers, IconSearch } from '@/icons.jsx';
@@ -252,8 +252,10 @@ function TeamTab({ project, members, profiles, profilesById, wbsItems, rel, pbug
 /* ---- Bugs tab: the project's bugs, status chips that count and filter ---- */
 const BUG_TONE = { open: 'danger', in_progress: 'warning', disputed: 'warning', fixed: 'info', pending_tl: 'info', verified: 'success' };
 function BugsTab({ projectId, user, bugs, releaseById, projectsById, onOpenRelease, onOpenBug = null }) {
-  const [statusF, setStatusF] = useState('active');
-  const rows = filterBugs(bugs, { project: projectId }, { releaseById, projectById: projectsById });
+  // every bug the project ever had, including the fixed ones left on earlier
+  // (closed) builds; open bugs never sit on a closed build, so "Open" is the same
+  const [statusF, setStatusF] = useState('all');
+  const rows = historicalBugs(bugs, { project: projectId }, { releaseById, projectById: projectsById });
   const count = (k) => rows.filter((b) => b.status === k).length;
   const shown = statusF === 'all' ? rows : statusF === 'active' ? rows.filter(isActiveBug) : rows.filter((b) => b.status === statusF);
   const sevRank = (b) => { const i = SEVERITY_ORDER.indexOf(b.severity); return i < 0 ? 9 : i; };
@@ -263,7 +265,7 @@ function BugsTab({ projectId, user, bugs, releaseById, projectsById, onOpenRelea
     { label: 'Status', sort: (b) => BUG_STATUS_ORDER.indexOf(b.status), render: (b) => <Pill label={BUG_STATUSES[b.status]?.label || (b.status || '').replace(/_/g, ' ')} tone={BUG_TONE[b.status] || 'neutral'} /> },
     { label: 'Build', hide: 'phone', render: (b) => (releaseById[b.releaseId] ? (
       <button type="button" className="task-link" style={{ background: 'none', border: 'none', padding: 0, font: 'inherit', cursor: 'pointer', color: 'inherit' }} title="Open the build" onClick={(e) => { e.stopPropagation(); onOpenRelease(b.releaseId); }}>
-        v{formatVersion(releaseById[b.releaseId].version)}
+        {formatVersion(releaseById[b.releaseId].version)}
       </button>
     ) : '—') },
     { label: 'Reported by', hide: 'laptop', sort: (b) => b.createdBy || '', render: (b) => b.createdBy || '—', thStyle: { whiteSpace: 'nowrap' } },
