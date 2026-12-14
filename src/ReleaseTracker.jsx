@@ -857,7 +857,16 @@ export default function ReleaseTracker() {
         });
       }
     }, 'Release updated');
-    if (ok) refetchReleases();
+    if (ok) {
+      refetchReleases();
+      if (newStatus === 'sent_back') {
+        // sent back after the next build was already submitted: the database
+        // closed it and moved its open bugs to that newer build
+        refetchBugs();
+        const nowStatus = await api.fetchReleaseStatus(release.id).catch(() => null);
+        if (nowStatus === 'closed') showToast('A newer build was already submitted, so this one is closed and its open bugs moved there.');
+      }
+    }
   }
 
   async function handleSaveNote(release, qaNote) {

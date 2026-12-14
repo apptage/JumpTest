@@ -848,6 +848,13 @@ export async function fetchQaDecidedTaskIds(taskIds) {
   return new Set(data.map((r) => r.task_id));
 }
 
+// one build's current status (e.g. after a send-back the database may have closed it)
+export async function fetchReleaseStatus(id) {
+  const { data, error } = await supabase.from('releases').select('status').eq('id', id).maybeSingle();
+  if (error) throw error;
+  return data?.status || null;
+}
+
 export async function fetchReleaseTasks(releaseId) {
   const { data, error } = await supabase
     .from('release_tasks')

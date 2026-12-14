@@ -93,6 +93,9 @@ export function ReleasesPage({
   // "All" lists every build that isn't closed, so its count is the sum of the
   // status tabs after it (counts add up); closed builds have their own tab
   const liveCount = countsQ.data ? CHIP_STATUSES.reduce((n, k) => n + (counts[k] || 0), 0) : null;
+  // "in play" = still moving through QA (waiting, in QA, sign-off, sent back).
+  // Approved is the end of the line, so it's counted on its own, like Closed.
+  const inPlayCount = liveCount == null ? null : liveCount - (counts.approved || 0);
   const tabs = [
     { key: 'all', label: 'All', count: liveCount ?? '…' },
     ...CHIP_STATUSES.map((k) => ({ key: k, label: TAB_LABEL[k] || STATUSES[k].label, count: counts[k] ?? '…' })),
@@ -150,7 +153,7 @@ export function ReleasesPage({
     <div className="anim-in">
       <PageHead
         title="Builds"
-        context={<><strong className="tnum">{fmt(liveCount)}</strong> builds in play{counts.closed ? <> · {counts.closed} closed</> : null}{openBugTotal > 0 && <> · <strong className="tnum" style={{ color: 'var(--danger)' }}>{openBugTotal}</strong> open bugs</>}</>}
+        context={<><strong className="tnum">{fmt(inPlayCount)}</strong> builds in play{counts.approved ? <> · {counts.approved} approved</> : null}{counts.closed ? <> · {counts.closed} closed</> : null}{openBugTotal > 0 && <> · <strong className="tnum" style={{ color: 'var(--danger)' }}>{openBugTotal}</strong> open bugs</>}</>}
         actions={canSubmit && (
           <button style={{ ...primaryButton(false), display: 'inline-flex', alignItems: 'center', gap: 8 }} onClick={onSubmit}>
             <IconUpload size={15} /> Submit a build
