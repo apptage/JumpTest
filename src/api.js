@@ -52,6 +52,12 @@ export function mapProject(p) {
     // 'YYYY-MM-DD' or null (202611120001_project_dates.sql)
     startDate: p.start_date ?? null,
     targetCompletionDate: p.target_completion_date ?? null,
+    // workload stage 3 (202612240001): null = not set yet, counts as active
+    status: p.status ?? null,
+    statusChangedAt: p.status_changed_at ?? null,
+    escalation: p.escalated_at ? {
+      at: p.escalated_at, by: p.escalated_by ?? null, due: p.escalation_due ?? null, reason: p.escalation_reason || '',
+    } : null,
   };
 }
 
@@ -920,6 +926,25 @@ export async function createProject(p) {
     .single();
   if (error) throw error;
   return data.id;
+}
+
+/* project status and escalation go through guarded functions (202612240001):
+   the project's Team Lead, a PM, a Manager or an Admin */
+export async function setProjectStatus(projectId, status) {
+  const { error } = await supabase.rpc('set_project_status', { p_project: projectId, p_status: status });
+  if (error) throw error;
+}
+export async function setProjectEscalation(projectId, { on, due = null, reason = null }) {
+  const { error } = await supabase.rpc('set_project_escalation', { p_project: projectId, p_on: on, p_due: due, p_reason: reason });
+  if (error) throw error;
+}
+export async function fetchProjectEscalations(projectId) {
+  const { data, error } = await supabase.from('project_escalations').select('*').eq('project_id', projectId).order('at', { ascending: false });
+  if (error) {
+    if (error.code === '42P01' || error.code === 'PGRST205') return []; // not applied yet
+    throw error;
+  }
+  return data.map((e) => ({ id: e.id, action: e.action, due: e.due, reason: e.reason || '', byId: e.by_id, at: e.at }));
 }
 
 export async function updateProject(id, patch) {

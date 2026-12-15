@@ -27,6 +27,8 @@ import { WbsPage } from '@features/wbs';
 import { ReleaseHistory } from '@features/analytics/ReleaseHistory.jsx';
 import { ProjectMembersSection, ProjectsTab, PROJECTS_FILTERS, EditProjectModal, ManageProjectModal } from '@features/admin';
 import { managesProject, canMoveProjectTeam } from '@shared/permissions.js';
+import { PROJECT_STATUSES, canSetProjectStatus, escalationLine, isEscalated, suggestStatus } from '@shared/projectStatus.js';
+import { StatusPanel } from './StatusPanel.jsx';
 import { ProjectTimerStrip, StartWorkButton, WorkPicker, workText, WORK_TYPE_LABEL, canTimeBug, canTimeBuild } from '@features/timer';
 
 const panelHead = { fontFamily: 'var(--font-display)', fontSize: 16, fontWeight: 700, letterSpacing: 'var(--tracking-tight)' };
@@ -600,6 +602,7 @@ export function ProjectHub({
   const [wbs, setWbs] = useState({ items: [], targets: [], loading: false, error: null });
   const [wbsReload, setWbsReload] = useState(0);
   const [timeLogs, setTimeLogs] = useState({ list: [], loading: false });
+  const [statusOpen, setStatusOpen] = useState(false); // status and escalation panel
 
   const project = selId ? projectsById[selId] : null;
   // manager rights on the open project: Admin, the team's Team Lead, or its Project Manager
@@ -803,6 +806,8 @@ export function ProjectHub({
                     {withCms && <Pill label={`CMS · ${cmsKindLabel(project.cmsKind)}`} tone="info" />}
                   </>}
                   {project.ongoingSupport && <Pill label="Ongoing support" tone="info" />}
+                  {isEscalated(project) && <span title={project.escalation.reason}><Pill label={escalationLine(project.escalation)} tone="danger" /></span>}
+                  {project.status && project.status !== 'active' && <Pill label={PROJECT_STATUSES[project.status].label} tone={PROJECT_STATUSES[project.status].tone} />}
                   <span title={HEALTH_RULES_TEXT} style={{ display: 'inline-flex' }}>
                     {healthLoading ? <Skeleton width={96} height={18} /> : relFailed && !healthQ.byId[selId] ? null : <Pill label={health.label} tone={health.tone} />}
                   </span>
@@ -816,7 +821,23 @@ export function ProjectHub({
                   ].filter(Boolean);
                   return <span>{bits.join(' · ')}</span>;
                 })()}
-                actions={submit}
+                actions={<>
+                  {canSetProjectStatus(user, managesThis) && (
+                    <button style={ghostButton} onClick={() => setStatusOpen(true)} title={project.status ? `Status: ${PROJECT_STATUSES[project.status].label}` : 'Status not set yet (counts as active)'}>
+                      {isEscalated(project) ? 'Escalation' : project.status ? `Status: ${PROJECT_STATUSES[project.status].label}` : 'Set status'}
+                    </button>
+                  )}
+                  {submit}
+                </>}
+              />
+              <StatusPanel
+                open={statusOpen}
+                project={project}
+                suggestion={project.status ? null : suggestStatus({ releases: rel, tasks: wbs.items, openBugs: openBugs.length })}
+                profilesById={profilesById}
+                onClose={() => setStatusOpen(false)}
+                onSaved={onProjectsChanged}
+                showToast={showToast}
               />
             </div>
           </>

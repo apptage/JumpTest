@@ -24,6 +24,7 @@ import {
   St, C, Items, HomeHead, TeamSelect, ScopeFixed, PeriodSeg, AboveLine, Matrix, Strip, Facts, Bars, Note, CellPanel, worse, meter,
 } from './matrix.jsx';
 import { useDailyWork, dailyFor, daysLine, DaysSections } from './daily.jsx';
+import { isEscalated, escalationLine } from '@shared/projectStatus.js';
 
 const STAFF = ['Developer', 'QA', 'Team Lead', 'Project Manager'];
 const NO_TEAM = 'none';
@@ -189,6 +190,7 @@ function projectPanel(s, nav, extra = {}) {
     body: (
       <>
         <Facts items={[
+          isEscalated(p) ? ['Escalation', <><St k="risk">{escalationLine(p.escalation)}</St>{p.escalation.reason ? <div className="hm-muted">{p.escalation.reason}</div> : null}</>] : null,
           ['Plan', s.pct == null ? 'No plan tasks' : s.planKind === 'cms' ? `${N(s.cmsDone)} of ${N(s.cmsTotal)} CMS tasks done · ${s.pct}%` : `${N(s.done)} of ${N(s.tasks)} tasks done · ${s.pct}%`],
           ['Blocking bugs', s.blocking ? `${s.blocking} open (${s.critical} critical)` : 'None open'],
           ['Builds in QA', s.inQa ? `${s.inQa}${s.overLimit ? ` · ${s.overLimit} past the QA limit` : ''}${s.noTester ? ` · ${s.noTester} with no tester` : ''}` : 'None'],
@@ -559,7 +561,7 @@ export function ExecHome({ user, teams, profiles, projects, canSubmit, onSubmit,
       { key: 'flow', label: 'Flow', hint: 'Builds in QA' },
       { key: 'last', label: 'Last build', hint: 'Days since the last build' },
     ];
-    const withWork = all.filter((s) => s.open > 0 || s.overdue.length || s.dueSoon.length || s.cmsOverdue);
+    const withWork = all.filter((s) => s.open > 0 || s.overdue.length || s.dueSoon.length || s.cmsOverdue || isEscalated(s.project));
     const mx = { blocking: maxOf(withWork, 'blocking'), inQa: maxOf(withWork, 'inQa'), overdue: maxOf(withWork, (s) => s.overdue[0]?.days) };
     const rank = (s) => (s.overdue.length ? 1e6 + (s.overdue[0].days || 0) : 0) + (s.dueSoon.length ? 1e5 : 0) + s.blocking * 10 + s.inQa;
     const groupsAll = [
@@ -579,9 +581,9 @@ export function ExecHome({ user, teams, profiles, projects, canSubmit, onSubmit,
             {late > 0 && <St k="risk">{late} date{late === 1 ? '' : 's'} passed</St>}
           </>
         ),
-        rows: list.sort((a, b) => rank(b) - rank(a)).map((s) => ({
+        rows: list.sort((a, b) => isEscalated(b.project) - isEscalated(a.project) || rank(b) - rank(a)).map((s) => ({
           id: s.id, label: s.project.name, onOpen: () => nav.project(s.id), openTitle: 'Open the project',
-          meta: s.health ? s.health.reason : s.tasks ? `${N(s.tasks)} plan tasks` : 'No plan', ref: s,
+          meta: isEscalated(s.project) ? `▲ ${escalationLine(s.project.escalation)}` : s.health ? s.health.reason : s.tasks ? `${N(s.tasks)} plan tasks` : 'No plan', ref: s,
           cells: cols.map((c) => projectCell(s, c.key, mx)),
         })),
       };
@@ -716,9 +718,10 @@ export function LeadHome({ user, teams, profiles, projects, scopeProjectIds, can
       { key: 'decisions', label: 'Decisions', hint: 'Bug closes waiting for you' },
       { key: 'last', label: 'Last build', hint: 'Days since the last build' },
     ];
-    const list = projs.filter((s) => s.open > 0 || s.overdue.length).sort((a, b) => b.inQa * 100 + b.blocking - (a.inQa * 100 + a.blocking));
+    const list = projs.filter((s) => s.open > 0 || s.overdue.length || isEscalated(s.project))
+      .sort((a, b) => isEscalated(b.project) - isEscalated(a.project) || b.inQa * 100 + b.blocking - (a.inQa * 100 + a.blocking));
     const mx = { blocking: maxOf(list, 'blocking'), inQa: maxOf(list, 'inQa'), decisions: maxOf(list, 'decisions'), overdue: 0 };
-    rows = list.map((s) => ({ id: s.id, label: s.project.name, meta: s.tasks ? `${N(s.tasks)} plan tasks` : 'No plan', onOpen: () => nav.project(s.id), openTitle: 'Open the project', ref: s, cells: cols.map((c) => projectCell(s, c.key, mx)) }));
+    rows = list.map((s) => ({ id: s.id, label: s.project.name, meta: [isEscalated(s.project) ? `▲ ${escalationLine(s.project.escalation)}` : null, s.tasks ? `${N(s.tasks)} plan tasks` : 'No plan'].filter(Boolean).join(' · '), onOpen: () => nav.project(s.id), openTitle: 'Open the project', ref: s, cells: cols.map((c) => projectCell(s, c.key, mx)) }));
   }
 
   const support = ps.filter((r) => r.load >= 5 && r.load > normal * 1.5).map((r) => ({
