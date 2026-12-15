@@ -13,6 +13,7 @@ import { PageHeader, Empty, sideHead, filterSelect, filterInput, ActionMenu, pre
 import { PageToolbar, CountChips, SummaryStrip, PageHead } from '@shared/layout-kit.jsx';
 import { StatSmall, SubTabs, Pill, SkeletonList } from '@shared/dashboard-kit.jsx';
 import { capPct, computeWorkCompletion, liveBugs, wbsQaStatus } from '@shared/wbsMetrics.js';
+import { moduleDate, moduleState, moduleStateLine, MODULE_STATES, MODULE_STATE_ORDER } from '@shared/moduleDates.js';
 import {
   WBS_STATUSES,
   WBS_STATUS_ORDER,
@@ -47,25 +48,10 @@ export function WbsBadge({ status }) {
   );
 }
 
-// a group's target date = the latest parseable estimate of its items (kept as
-// an export because the client portal reuses it)
+// a group's target date = the latest readable date of its items, as typed (kept
+// as an export because the client portal reuses it); see @shared/moduleDates
 export function latestEst(items) {
-  let best = null;
-  let bestStr = '';
-  items.forEach((t) => {
-    const s = t.estimatedCompletionDate || t.est || '';
-    if (!s) return;
-    const ms = Date.parse(s);
-    if (Number.isNaN(ms)) {
-      if (!best && !bestStr) bestStr = s;
-      return;
-    }
-    if (best == null || ms > best) {
-      best = ms;
-      bestStr = s;
-    }
-  });
-  return bestStr;
+  return moduleDate(items).text;
 }
 
 const pctDone = (items) => {
@@ -921,7 +907,7 @@ function WbsColumns() {
 /* One module = one (platform, module) group. Holds the shared metadata (target
    date, assignee) once in its header; tasks below only carry title/status/priority.
    A fast inline adder appends tasks that inherit the module's metadata. */
-function ModuleCard({ group, timerTasks = [], canTime = null, qaByItem, role, canManage, canEdit, canCompleteAll, profiles, bugsByItem, hoursByItem = {}, modules = [], ongoingSupport, collapsed, onToggle, onAddTask, onSaveItem, onDeleteItem, onReorderItem, onSaveMeta, onCompleteAll, onApproveQa }) {
+function ModuleCard({ group, state, timerTasks = [], canTime = null, qaByItem, role, canManage, canEdit, canCompleteAll, profiles, bugsByItem, hoursByItem = {}, modules = [], ongoingSupport, collapsed, onToggle, onAddTask, onSaveItem, onDeleteItem, onReorderItem, onSaveMeta, onCompleteAll, onApproveQa }) {
   const { platform, module, items } = group;
   // SQA's button approves what's only waiting on sign-off, not everything
   const sqaSignsOff = role === 'QA';
@@ -935,7 +921,7 @@ function ModuleCard({ group, timerTasks = [], canTime = null, qaByItem, role, ca
   const platformLabel = platform || 'Ungrouped';
   const moduleLabel = module || 'General';
   const done = pctDone(items);
-  const est = latestEst(items);
+  const est = state?.date.iso || '';
   const slotIds = (k) => [...new Set(items.map((i) => i[k]).filter(Boolean))];
   const assigneeIds = slotIds('assignedTo');
   const backendIds = slotIds('backendAssignedTo');
@@ -974,7 +960,9 @@ function ModuleCard({ group, timerTasks = [], canTime = null, qaByItem, role, ca
           <span style={{ display: 'block', width: `${done}%`, height: '100%', background: done === 100 ? 'var(--success)' : 'var(--brand)' }} />
         </span>
         <span className="tnum" style={{ fontSize: 12, fontWeight: 700, color: done === 100 ? 'var(--success)' : 'var(--color-text-secondary)' }}>{done}%</span>
-        {est && <span style={metaItem}>Target <b style={{ color: 'var(--color-text-secondary)', fontWeight: 600 }}>{est}</b></span>}
+        {state && (state.key === 'overdue' || state.key === 'week' || state.date.unreadable
+          ? <span title={state.date.text ? `Delivery date as typed: ${state.date.text}` : undefined}><Pill label={moduleStateLine(state)} tone={state.date.unreadable && state.key !== 'done' ? 'warning' : MODULE_STATES[state.key].tone} /></span>
+          : <span style={metaItem} title={state.date.text ? `Delivery date as typed: ${state.date.text}` : undefined}>{moduleStateLine(state)}</span>)}
         <span style={metaItem} title="Builds the screens of this module">Frontend <b style={{ color: 'var(--color-text-secondary)', fontWeight: 600 }}>{assigneeLabel}</b></span>
         {(backendIds.length > 0 || assigneeIds.length > 0) && <span style={metaItem} title="Builds the API of this module">Backend <b style={{ color: 'var(--color-text-secondary)', fontWeight: 600 }}>{backendLabel}</b></span>}
         <span style={{ flex: 1 }} />
@@ -992,7 +980,11 @@ function ModuleCard({ group, timerTasks = [], canTime = null, qaByItem, role, ca
         <div style={{ padding: '10px 14px', display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: 8, alignItems: 'end', borderBottom: '1px solid var(--color-border-tertiary)', background: 'var(--color-background-secondary)' }}>
           <input aria-label="Module name" style={inputStyle} value={meta.module} placeholder="Module name" onChange={(e) => setMeta((m) => ({ ...m, module: e.target.value }))} />
           <input aria-label="Platform" style={inputStyle} list="wbs-platforms" value={meta.platform} placeholder="Platform" onChange={(e) => setMeta((m) => ({ ...m, platform: e.target.value }))} />
-          <input aria-label="Target date" style={inputStyle} value={meta.est} placeholder="Target date" onChange={(e) => setMeta((m) => ({ ...m, est: e.target.value }))} />
+          <label style={{ display: 'flex', flexDirection: 'column', gap: 2, fontSize: 12, color: 'var(--color-text-tertiary)' }}>
+            Delivery date
+            <input type="date" aria-label="Delivery date" style={inputStyle} value={meta.est} onChange={(e) => setMeta((m) => ({ ...m, est: e.target.value }))} />
+            {state?.date.unreadable && !meta.est && <span style={{ color: 'var(--tone-warning-fg)' }}>Typed as “{state.date.unreadable}”, which can’t be read. Pick the date.</span>}
+          </label>
           <select aria-label="Frontend developer" title="Frontend developer" style={inputStyle} value={meta.assignee} onChange={(e) => setMeta((m) => ({ ...m, assignee: e.target.value }))}>
             {assigneeIds.length > 1 && <option value="__mixed">Frontend: mixed (keep)</option>}
             <option value="">Frontend: nobody</option>
@@ -1014,7 +1006,7 @@ function ModuleCard({ group, timerTasks = [], canTime = null, qaByItem, role, ca
                 await onSaveMeta(group, {
                   module: meta.module.trim(),
                   platform_type: meta.platform.trim(),
-                  estimated_completion_date: meta.est.trim(),
+                  ...(meta.est !== est ? { estimated_completion_date: meta.est } : {}),
                   ...(meta.assignee !== ownerNow && meta.assignee !== '__mixed' ? { assigned_to: meta.assignee || null } : {}),
                   ...(meta.backend !== backendNow && meta.backend !== '__mixed' ? { backend_assigned_to: meta.backend || null } : {}),
                   ...(meta.track !== track ? { track: meta.track } : {}),
@@ -1099,6 +1091,7 @@ export function WbsPage({ user, projects, profiles = [], showToast, releases: re
   const [platformTargets, setPlatformTargets] = useState({}); // platformType -> {completionDate, deploymentDate}
   const [loading, setLoading] = useState(false);
   const [statusF, setStatusF] = useState('all');
+  const [deliveryF, setDeliveryF] = useState('all'); // module delivery state
   const [track, setTrack] = useState('scope');
   const [q, setQ] = useState('');
   const [importData, setImportDataState] = useState(null); // {headers, rows}
@@ -1465,10 +1458,23 @@ export function WbsPage({ user, projects, profiles = [], showToast, releases: re
     }
     groupMap.get(key).items.push(i);
   });
+  // each module's delivery state, from all its tasks (not just the filtered rows)
+  const stateOf = new Map();
+  trackItems.forEach((i) => {
+    const key = `${i.platformType || ''}\u0000${i.module || ''}`;
+    if (!stateOf.has(key)) stateOf.set(key, []);
+    stateOf.get(key).push(i);
+  });
+  stateOf.forEach((list, key) => stateOf.set(key, moduleState(list)));
+  const allStates = [...stateOf.values()];
+  const unreadable = [...stateOf.entries()].filter(([, st]) => st.date.unreadable && st.key !== 'done');
+  const deliveryCount = (k) => (k === 'unreadable' ? unreadable.length : allStates.filter((st) => st.key === k).length);
+  const shownGroups = deliveryF === 'all' ? groupList
+    : groupList.filter((g) => (deliveryF === 'unreadable' ? stateOf.get(g.key)?.date.unreadable && stateOf.get(g.key)?.key !== 'done' : stateOf.get(g.key)?.key === deliveryF));
   // group the module cards by platform, preserving first-seen order
   const platformOrder = [];
   const platformMap = new Map();
-  groupList.forEach((g) => {
+  shownGroups.forEach((g) => {
     if (!platformMap.has(g.platform)) { platformMap.set(g.platform, []); platformOrder.push(g.platform); }
     platformMap.get(g.platform).push(g);
   });
@@ -1579,7 +1585,7 @@ export function WbsPage({ user, projects, profiles = [], showToast, releases: re
           return [t, n ? `${wbsTrackLabel(t)} (${n})` : wbsTrackLabel(t)];
         })}
         active={track}
-        onChange={(t) => { setTrack(t); setAdding(false); setStatusF('all'); setQaF('all'); }}
+        onChange={(t) => { setTrack(t); setAdding(false); setStatusF('all'); setQaF('all'); setDeliveryF('all'); }}
       />
       {(WBS_TRACKS[track].hint || track === 'support') && (
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap', marginBottom: 10 }}>
@@ -1597,7 +1603,7 @@ export function WbsPage({ user, projects, profiles = [], showToast, releases: re
         <div style={{ ...card, padding: 12, marginBottom: 16, display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 1fr))', gap: 8, alignItems: 'end' }}>
           <input style={inputStyle} value={form.module} placeholder="Module name *" onChange={(e) => setForm((f) => ({ ...f, module: e.target.value }))} />
           <input style={inputStyle} list="wbs-platforms" value={form.platformType} placeholder="Platform" onChange={(e) => setForm((f) => ({ ...f, platformType: e.target.value }))} />
-          <input style={inputStyle} value={form.est} placeholder="Target date" onChange={(e) => setForm((f) => ({ ...f, est: e.target.value }))} />
+          <input type="date" aria-label="Delivery date" title="Delivery date" style={inputStyle} value={form.est} onChange={(e) => setForm((f) => ({ ...f, est: e.target.value }))} />
           <input style={inputStyle} value={form.title} placeholder="First task title *" onChange={(e) => setForm((f) => ({ ...f, title: e.target.value }))} onKeyDown={(e) => e.key === 'Enter' && addItem()} />
           <button style={primaryButton(!form.title.trim() || !form.module.trim())} disabled={!form.title.trim() || !form.module.trim()} onClick={addItem}>Create module</button>
           <div style={{ gridColumn: '1 / -1', fontSize: 12, color: 'var(--color-text-tertiary)' }}>
@@ -1615,6 +1621,26 @@ export function WbsPage({ user, projects, profiles = [], showToast, releases: re
             onChange={setStatusF}
             options={[{ key: 'all', label: 'All', count: trackItems.length }, ...WBS_STATUS_ORDER.map((k) => ({ key: k, label: WBS_STATUSES[k].label, count: byStatus(k), color: WBS_STATUSES[k].color }))]}
           />
+          <div style={{ marginTop: 8 }}>
+            <CountChips
+              label="Filter modules by delivery"
+              value={deliveryF}
+              onChange={setDeliveryF}
+              options={[
+                { key: 'all', label: 'All modules', count: allStates.length },
+                ...MODULE_STATE_ORDER.map((k) => ({ key: k, label: MODULE_STATES[k].label, count: deliveryCount(k), color: `var(--tone-${MODULE_STATES[k].tone}-fg)` })),
+                { key: 'unreadable', label: 'Date not readable', count: deliveryCount('unreadable'), color: 'var(--tone-warning-fg)' },
+              ]}
+            />
+          </div>
+          {unreadable.length > 0 && deliveryF !== 'unreadable' && (
+            <div role="status" style={{ marginTop: 8, padding: '8px 12px', borderRadius: 8, background: 'var(--tone-warning-bg)', color: 'var(--tone-warning-fg)', fontSize: 12, display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+              <span>
+                {unreadable.length === 1 ? '1 module has a delivery date' : `${unreadable.length} modules have delivery dates`} that can’t be read, so {unreadable.length === 1 ? 'it doesn’t' : 'they don’t'} count as deliveries. Fix with Edit module.
+              </span>
+              <button type="button" className="chip" onClick={() => setDeliveryF('unreadable')}>Show them</button>
+            </div>
+          )}
         </div>
       )}
 
@@ -1634,7 +1660,7 @@ export function WbsPage({ user, projects, profiles = [], showToast, releases: re
             <button style={{ ...primaryButton(false), marginTop: 12 }} onClick={() => setAdding(true)}>+ New module</button>
           )}
         </Empty>
-      ) : filtered.length === 0 ? (
+      ) : filtered.length === 0 || shownGroups.length === 0 ? (
         <Empty>No items match the filter.</Empty>
       ) : (
         // one table per platform (its dates in the band), modules as row groups
@@ -1664,6 +1690,7 @@ export function WbsPage({ user, projects, profiles = [], showToast, releases: re
                       <div key={g.key}>
                         <ModuleCard
                           group={g}
+                          state={stateOf.get(g.key)}
                           timerTasks={wholeModule(g).filter((i) => i.type !== 'milestone' && i.status !== 'completed' && canTimeTask(i))}
                           canTime={canTimeTask}
                           role={user.role}
