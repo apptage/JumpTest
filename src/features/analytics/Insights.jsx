@@ -19,6 +19,9 @@ import { StatusBadge, SeverityBadge } from '@/ui.jsx';
 import { DataTable } from '@shared/dashboard-kit.jsx';
 import { Section } from '@shared/layout-kit.jsx';
 import { buildContext } from '@features/dashboard/home/metrics.js';
+import { useDailyWork, dailyFor, DaysSections } from '@features/dashboard/home/daily.jsx';
+import { dayKey } from '@shared/dailyWork.js';
+import { filterInput } from '@shared/ui-kit.jsx';
 import { plural, N, fmtDay } from '@features/dashboard/home/model.js';
 import {
   St, C, HomeHead, TeamSelect, ScopeFixed, PeriodSeg, Matrix, Strip, Facts, Bars, Note, CellPanel, meter,
@@ -445,9 +448,36 @@ export function InsightsPage({ user, teams, profiles, projects, scopeProjectIds 
         empty={{ title: 'Nothing in this period.', text: `No builds or bugs in the last ${period * 2} days. Try a longer period.` }}
       />
       {strip}
+      {scope.kind === 'person' && <PersonDaily person={scope.person} ctx={ctx} nav={nav} />}
       {scope.kind === 'person' && <PersonWork person={scope.person} ctx={ctx} period={period} nav={nav} loading={loading} />}
       <CellPanel panel={cellSel?.panel} onClose={() => setCell(null)} />
     </div>
+  );
+}
+
+/* a person's last three working days up to a picked day: hours by project and
+   kind, and what they finished (same sections as the Home panels) */
+function PersonDaily({ person, ctx, nav }) {
+  const [end, setEnd] = useState('');
+  const daily = useDailyWork([person.id], end || null);
+  const mine = dailyFor(person.id, daily, ctx);
+  const picker = (
+    <input
+      type="date"
+      aria-label="Up to this day"
+      title="Show the three working days up to this day"
+      style={{ ...filterInput, width: 'auto' }}
+      value={end || dayKey(Date.now())}
+      max={dayKey(Date.now())}
+      onChange={(e) => setEnd(e.target.value === dayKey(Date.now()) ? '' : e.target.value)}
+    />
+  );
+  return (
+    <Section title="Daily work" actions={picker}>
+      {daily.error ? <span className="hm-muted">Could not load time logs.</span>
+        : !mine ? <span className="hm-muted">Loading…</span>
+        : <div className="hm-panel-body"><DaysSections list={mine.list} ctx={ctx} nav={nav} /></div>}
+    </Section>
   );
 }
 

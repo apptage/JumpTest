@@ -23,6 +23,7 @@ import { ownsTask } from '@shared/wbsMetrics.js';
 import {
   St, C, Items, HomeHead, TeamSelect, ScopeFixed, PeriodSeg, AboveLine, Matrix, Strip, Facts, Bars, Note, CellPanel, worse, meter,
 } from './matrix.jsx';
+import { useDailyWork, dailyFor, daysLine, DaysSections } from './daily.jsx';
 
 const STAFF = ['Developer', 'QA', 'Team Lead', 'Project Manager'];
 const NO_TEAM = 'none';
@@ -243,8 +244,9 @@ function personPanel(r, normal, nav, period, ctx, focus) {
     ) : null,
     back: <Items key="back" title="Sent back to them" rows={(L.sentBack || []).map((x) => buildRow(x))} empty="Nothing sent back" />,
     inqa: <Items key="inqa" title="Their builds in QA" rows={(L.inQa || []).map((x) => buildRow(x, tester(x)))} empty="No builds in QA" />,
+    days: r.daily ? <DaysSections key="days" list={r.daily.list} ctx={ctx} nav={nav} /> : null,
   };
-  const order = isQa ? ['qa', 'work', 'bugs', 'back', 'inqa'] : ['work', 'bugs', 'back', 'inqa', 'qa'];
+  const order = isQa ? ['qa', 'work', 'bugs', 'back', 'inqa', 'days'] : ['work', 'bugs', 'back', 'inqa', 'qa', 'days'];
   const first = focus === 'load' ? null : focus;
   const keys = first && sections[first] ? [first, ...order.filter((k) => k !== first)] : order;
   return {
@@ -333,7 +335,16 @@ function teamPanel(t, key, nav, { role, period }) {
     return { ...base, body: (
       <>
         <Bars title={`People by waiting items · team normal ${t.normal}`} rows={rows} empty="Nobody is on this team yet." />
-        <Note>Waiting items are bugs to fix, builds to test, re-tests, tasks in progress and builds sent back. Team normal is the middle value across the team.</Note>
+        {t.people.some((r) => r.daily) && (
+          <Bars
+            title="Hours logged a day · last working days"
+            rows={t.people.filter((r) => r.daily).sort((a, b) => b.daily.sum.avg - a.daily.sum.avg).map((r) => ({
+              key: `h-${r.id}`, label: r.name, note: daysLine(r.daily.list), value: Math.min(r.daily.sum.avg, 12),
+              show: `${Math.round(r.daily.sum.avg * 10) / 10}h${r.daily.sum.overCap ? ' !' : ''}`, onClick: () => nav.person(r.id),
+            }))}
+          />
+        )}
+        <Note>Waiting items are bugs to fix, builds to test, re-tests, tasks in progress and builds sent back. Team normal is the middle value across the team. Hours are the average of the last finished working days (today shows in the line); a day over 12 h is marked ! and counts as 12 h.</Note>
       </>
     ), actions: [...teamActs, { label: 'Move people between teams', onClick: () => nav.go(`/users?team=${t.id}`) }] };
   }
@@ -414,7 +425,9 @@ export function ExecHome({ user, teams, profiles, projects, canSubmit, onSubmit,
   const d = useHomeData({ scopeProjectIds: null, projects, profiles, period, wantTasks: !isPm });
   const { ctx, projStats, loading, pass } = d;
   const staff = useMemo(() => profiles.filter((p) => STAFF.includes(p.role)), [profiles]);
-  const peopleStats = useMemo(() => personStats(ctx, staff, { periodDays: period }), [ctx, staff, period]);
+  const daily = useDailyWork(isPm ? [] : staff.map((p) => p.id));
+  const peopleStats0 = useMemo(() => personStats(ctx, staff, { periodDays: period }), [ctx, staff, period]);
+  const peopleStats = useMemo(() => peopleStats0.map((r) => ({ ...r, daily: dailyFor(r.id, daily, ctx) })), [peopleStats0, daily.data, daily.days, ctx]); // eslint-disable-line react-hooks/exhaustive-deps
   const allTeams = useMemo(() => teamStats(ctx, { teams, profiles, projStats, peopleStats }), [ctx, teams, profiles, projStats, peopleStats]);
   const shown = teamSel === 'all' ? allTeams : allTeams.filter((t) => t.id === teamSel);
   const teamOf = (pid) => allTeams.find((t) => t.projects.some((p) => p.id === pid));
@@ -631,7 +644,9 @@ export function LeadHome({ user, teams, profiles, projects, scopeProjectIds, can
   const d = useHomeData({ scopeProjectIds, projects: mine, profiles, period });
   const { ctx, projStats, loading } = d;
   const people = useMemo(() => profiles.filter((p) => p.teamId && p.teamId === user.teamId && STAFF.includes(p.role)), [profiles, user.teamId]);
-  const ps = useMemo(() => personStats(ctx, people, { periodDays: period }), [ctx, people, period]);
+  const daily = useDailyWork(people.map((p) => p.id));
+  const ps0 = useMemo(() => personStats(ctx, people, { periodDays: period }), [ctx, people, period]);
+  const ps = useMemo(() => ps0.map((r) => ({ ...r, daily: dailyFor(r.id, daily, ctx) })), [ps0, daily.data, daily.days, ctx]); // eslint-disable-line react-hooks/exhaustive-deps
   const normal = useMemo(() => {
     const s = ps.map((r) => r.load).sort((a, b) => a - b);
     return s.length ? (s.length % 2 ? s[(s.length - 1) / 2] : Math.round((s[s.length / 2 - 1] + s[s.length / 2]) / 2)) : 0;
@@ -658,6 +673,7 @@ export function LeadHome({ user, teams, profiles, projects, scopeProjectIds, can
       { key: 'bugs', label: 'Bugs to fix', hint: 'On builds they submitted' },
       { key: 'qa', label: 'QA queue', hint: 'Builds to test + re-tests' },
       { key: 'back', label: 'Sent back', hint: 'Builds returned, not resubmitted' },
+      { key: 'days', label: 'Last 3 days', hint: 'Hours logged per working day' },
       { key: 'load', label: 'Load', hint: 'Waiting items vs team normal' },
     ];
     const mxBugs = maxOf(ps, 'bugsToFix');
@@ -675,6 +691,16 @@ export function LeadHome({ user, teams, profiles, projects, scopeProjectIds, can
         const q = r.toTest + r.retests;
         if (!q) return C('good', 'Clear', 0, 'in queue', 'Nothing to test', 0);
         return C(q === mxQ && qa.length > 1 ? 'warn' : 'neutral', q === mxQ && qa.length > 1 ? 'Largest queue' : 'Normal', q, 'in queue', `${r.toTest} builds · ${r.retests} re-tests`, meter(q, mxQ));
+      }
+      if (k === 'days') {
+        if (!r.daily) return C('neutral', daily.error ? 'Not available' : 'Loading', '…', '', daily.error ? 'Could not load time logs' : '', 0);
+        const { avg, overCap, finished } = r.daily.sum;
+        const line = daysLine(r.daily.list);
+        const h = Math.round(avg * 10) / 10;
+        if (overCap) return C('warn', 'Check timer', h, 'h a day', line, Math.min(100, (avg / 8) * 100));
+        if (avg >= 6) return C('good', 'Full days', h, 'h a day', line, Math.min(100, (avg / 8) * 100));
+        if (avg >= 4) return C('neutral', 'Part days', h, 'h a day', line, (avg / 8) * 100);
+        return C(r.role === 'Team Lead' ? 'neutral' : 'warn', avg ? 'Low hours' : finished ? 'No time logged' : 'Nothing logged', h, 'h a day', line, (avg / 8) * 100);
       }
       if (k === 'back') return r.sentBack ? C('warn', 'Fix and resubmit', r.sentBack, 'sent back', `${r.approvedP} approved in ${period} days`, Math.min(100, r.sentBack * 34)) : C(r.approvedP ? 'good' : 'neutral', r.approvedP ? 'None sent back' : 'None', 0, 'sent back', `${r.approvedP} approved in ${period} days`, 0);
       if (!r.load) return C('good', 'Free', 0, 'items', 'Can take work', 0);

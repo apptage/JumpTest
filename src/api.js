@@ -2121,3 +2121,38 @@ export async function fetchTaskDetail(itemId) {
   const bugLogs = uniq([...directBugLogs, ...(await logsWhere('id', viaBugs))]).filter((l) => l.workType === 'bug');
   return { item, logs, bugLogs, releases, bugs };
 }
+
+/* Daily work (workload stage 2): what these people logged and finished since a
+   day. Time logs (running timers too), bug fixes and QA approvals from
+   bug_history, and plan tasks completed. Reads only; each list is what the
+   reader is allowed to see (time_logs / bug_history / wbs_items policies). */
+export async function fetchDailyWork(userIds, fromDay) {
+  if (!userIds?.length) return { logs: [], moves: [], tasks: [] };
+  const ids = [...new Set(userIds)];
+  const page = async (build) => {
+    const out = [];
+    for (let from = 0; ; from += 1000) {
+      const { data, error } = await build().range(from, from + 999);
+      if (error) {
+        if (error.code === '42P01' || error.code === 'PGRST205') return out; // table not there
+        throw error;
+      }
+      out.push(...data);
+      if (data.length < 1000) return out;
+    }
+  };
+  const [logs, moves, tasks] = await Promise.all([
+    page(() => supabase.from('time_logs').select('*').in('user_id', ids)
+      .or(`log_date.gte.${fromDay},status.eq.running,status.eq.paused`).order('id')),
+    page(() => supabase.from('bug_history').select('id, bug_id, release_id, action, moved_by, created_at')
+      .in('moved_by', ids).in('action', ['fixed', 'approved']).gte('created_at', `${fromDay}T00:00:00`).order('id')),
+    page(() => supabase.from('wbs_items').select('id, project_id, title, module, platform_type, assigned_to, backend_assigned_to, actual_completion_date')
+      .eq('status', 'completed').gte('actual_completion_date', `${fromDay}T00:00:00`)
+      .or(`assigned_to.in.(${ids.join(',')}),backend_assigned_to.in.(${ids.join(',')})`).order('id')),
+  ]);
+  return {
+    logs: logs.map(mapTimeLogRow),
+    moves: moves.map((m) => ({ id: m.id, bugId: m.bug_id, releaseId: m.release_id, action: m.action, by: m.moved_by, at: m.created_at })),
+    tasks: tasks.map((t) => ({ id: t.id, projectId: t.project_id, title: t.title, module: t.module, platformType: t.platform_type, assignedTo: t.assigned_to, backendAssignedTo: t.backend_assigned_to, doneAt: t.actual_completion_date })),
+  };
+}
