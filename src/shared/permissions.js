@@ -78,6 +78,30 @@ export function hasOrgScope(user) {
      Project Manager  anyone except an Admin
      Team Lead        Developers and QA on their own team
    Everyone can edit their own details. */
+/* Who may move someone's LOGIN email (stricter than editing details: a new email
+   plus a password reset hands over the account). Mirrors mayChangeEmail() in
+   the admin-update-user function. */
+const PRIVILEGED_ROLES = ['Admin', PM_ROLE, 'Manager'];
+export function canChangeLoginEmail(user, target) {
+  if (!user || !target) return false;
+  if (user.id === target.id) return true;
+  if (target.role === 'Admin') return false;
+  if (user.role === 'Admin') return true;
+  if (PRIVILEGED_ROLES.includes(target.role)) return false;
+  return canEditUserDetails(user, target);
+}
+
+/* Who may mark someone as left (blocks sign-in) or restore them. Mirrors
+   mayChange() in the admin-user-status function: no one can lock out an Admin,
+   and a Project Manager can't lock out another org-wide account. */
+export function canMarkPersonLeft(user, target) {
+  if (!user || !target || user.id === target.id) return false;
+  if (target.role === 'Admin') return false;
+  if (user.role === 'Admin') return true;
+  if (user.role === PM_ROLE) return !PRIVILEGED_ROLES.includes(target.role);
+  return false;
+}
+
 export function canEditUserDetails(user, target) {
   if (!user || !target) return false;
   if (user.id === target.id) return true;

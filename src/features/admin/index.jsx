@@ -25,7 +25,7 @@ import {
   CMS_KIND_ORDER,
   cmsKindLabel, tint,
   PROJECT_PARTS, PROJECT_PART_LABELS, projectParts, partsLabel, typeFromParts, hasCms, hasWbs, isCmsProject, projectInTeam, formatDuration } from '@/constants.js';
-import { managesProject, PM_ROLE, canMoveProjectTeam, canDeleteProjects, canDeleteProject, canEditUserDetails } from '@shared/permissions.js';
+import { managesProject, PM_ROLE, canMoveProjectTeam, canDeleteProjects, canDeleteProject, canEditUserDetails, canChangeLoginEmail, canMarkPersonLeft } from '@shared/permissions.js';
 import { IconGlobe, IconPlus, IconSmartphone, IconLayers, IconList, IconGrid } from '@/icons.jsx';
 
 /* the CMS kind picker shown next to Type when the project is a CMS project */
@@ -313,7 +313,7 @@ function CreateUserForm({ teams, isSubmitting, onCreateUser }) {
 /* Edit a person's name and login email (Users / Team members). Who may edit whom
    is canEditUserDetails(); the database and the admin-update-user function
    check the same rule. */
-function EditUserModal({ person, isSelf, onClose, onSaved, showToast, variant }) {
+function EditUserModal({ person, isSelf, emailLocked = false, onClose, onSaved, showToast, variant }) {
   const [name, setName] = useState(person.name || '');
   const [email, setEmail] = useState(person.email || '');
   const [saving, setSaving] = useState(false);
@@ -359,9 +359,13 @@ function EditUserModal({ person, isSelf, onClose, onSaved, showToast, variant })
         </div>
         <div>
           <label style={labelStyle} htmlFor="edit-user-email">Email</label>
-          <input id="edit-user-email" type="email" style={{ ...inputStyle, borderColor: emailTrim && emailBad ? 'var(--c-red)' : undefined }} value={email} onChange={(e) => setEmail(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && save()} />
+          <input id="edit-user-email" type="email" disabled={emailLocked} style={{ ...inputStyle, borderColor: emailTrim && emailBad ? 'var(--c-red)' : undefined }} value={email} onChange={(e) => setEmail(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && save()} />
           <div style={{ fontSize: 12, marginTop: 4, color: emailTrim && emailBad ? 'var(--c-red)' : 'var(--color-text-tertiary)' }}>
-            {emailTrim && emailBad
+            {emailLocked
+              ? person.role === 'Admin'
+                ? 'Only this Admin can change their own sign-in email.'
+                : 'Only an Admin, or the person themselves, can change this sign-in email.'
+              : emailTrim && emailBad
               ? 'Enter a valid @jumppace.com email address.'
               : emailChanged
               ? `This is also the sign-in email. ${isSelf ? 'You' : 'They'}'ll sign in with the new address; the password stays the same.`
@@ -469,27 +473,9 @@ export function UsersTab({
     }
   }
 
-  async function removeUser(p) {
-    if (
-      !await confirmAction({
-        title: `Permanently delete ${p.name}?`,
-        message: `This also deletes all of their logged time and project memberships, and their builds and bugs lose the link to them. It can't be undone.${p.leftAt ? '' : '\n\nIf they resigned, use Mark as left instead: it keeps their history.'}`,
-        confirmLabel: 'Delete permanently',
-        danger: true,
-      })
-    )
-      return;
-    setBusyId(p.id);
-    try {
-      await api.adminDeleteUser(p.id);
-      showToast('User deleted');
-      refetchProfiles();
-    } catch (e) {
-      showToast(e.message, 'error');
-    } finally {
-      setBusyId(null);
-    }
-  }
+  // There is no "delete account" here on purpose: accounts can't be deleted
+  // from the app (migration 202612300001). People who leave are marked as left.
+
 
   const selStyle = { ...inputStyle, width: '100%', padding: '8px 8px', fontSize: 13 };
 
@@ -499,7 +485,7 @@ export function UsersTab({
   const [teamFilter, setTeamFilter] = useUrlParam('team', 'all');
   const [openId, setOpenId] = useState(null);
   const [editingDetails, setEditingDetails] = useState(false);
-  const canMarkLeft = (p) => p.id !== currentUser.id && (isAdmin || (viewerIsPm && p.role !== 'Admin'));
+  const canMarkLeft = (p) => canMarkPersonLeft(currentUser, p);
   const current = profiles.filter((p) => !p.leftAt);
   const leftPeople = profiles.filter((p) => p.leftAt);
   const roleCount = (r) => current.filter((p) => p.role === r).length;
@@ -603,7 +589,7 @@ export function UsersTab({
         footer={(
           <span style={{ fontSize: 12, color: 'var(--color-text-secondary)' }}>
             {viewerIsPm
-              ? 'You can edit anyone’s name and email except an admin’s. Ask an admin to change roles or teams, or to add or remove people.'
+              ? 'You can edit anyone’s name and email except an admin’s. Ask an admin to change roles or teams, or to add people.'
               : isAdmin
               ? 'New sign-ups join as Developer. Open a person to set their team and role; one Team Lead per team. Project Managers manage every project and have no team.'
               : viewerIsManager
@@ -641,13 +627,8 @@ export function UsersTab({
             title={p.name}
             subtitle={<>{p.email}{p.leftAt ? ` · left on ${new Date(p.leftAt).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })}` : ''}</>}
             onClose={closePanel}
-            footer={(canMarkLeft(p) || isAdmin) && (
+            footer={canMarkLeft(p) && (
               <>
-                {isAdmin && (
-                  <button onClick={() => removeUser(p)} disabled={isSelf || busyId === p.id} style={{ ...ghostButton, color: isSelf ? 'var(--color-text-secondary)' : 'var(--danger)', opacity: isSelf ? 0.5 : 1, marginRight: 'auto' }}>
-                    Remove
-                  </button>
-                )}
                 {canMarkLeft(p) && (
                   <button onClick={() => setLeft(p, !p.leftAt)} disabled={busyId === p.id} title={p.leftAt ? 'Let them sign in again' : 'They resigned: block sign-in, keep their history'} style={ghostButton}>
                     {p.leftAt ? 'Restore' : 'Mark as left'}
@@ -701,7 +682,7 @@ export function UsersTab({
 
             {canEdit && !p.leftAt && (
               editingDetails ? (
-                <EditUserModal variant="section" person={p} isSelf={isSelf} showToast={showToast} onSaved={refetchProfiles} onClose={() => setEditingDetails(false)} />
+                <EditUserModal variant="section" person={p} isSelf={isSelf} emailLocked={!canChangeLoginEmail(currentUser, p)} showToast={showToast} onSaved={refetchProfiles} onClose={() => setEditingDetails(false)} />
               ) : (
                 <div>
                   <div className="ps-sec-t">Name and sign-in email</div>

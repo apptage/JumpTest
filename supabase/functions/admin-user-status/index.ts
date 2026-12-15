@@ -3,9 +3,15 @@
 // them and their history. Left: their sign-in is blocked, they come off their
 // team and project memberships, and everything they did stays. Restore: they
 // can sign in again and go back on their old team.
-// Who (same as editing someone's details, minus Team Leads):
-//   Admin            anyone but themselves
-//   Project Manager  anyone except an Admin, not themselves
+// Who:
+//   Admin            anyone except themselves and other Admins
+//   Project Manager  Developers, QA and Team Leads (not Admins, Project
+//                    Managers or Managers)
+// No one with org-wide power can lock out another such account from the app;
+// the database records every change in public.account_audit.
+//
+// This function never deletes an account: accounts can't be deleted from the
+// app at all (migration 202612300001).
 //
 // Body: { id: string, left: boolean }
 // Deploy:  supabase functions deploy admin-user-status
@@ -27,10 +33,12 @@ function json(body: unknown, status = 200) {
 
 type Profile = { id: string; role: string; name: string };
 
+const PRIVILEGED = ['Admin', 'Project Manager', 'Manager'];
 function mayChange(caller: Profile, target: Profile) {
   if (caller.id === target.id) return false;
+  if (target.role === 'Admin') return false;
   if (caller.role === 'Admin') return true;
-  if (caller.role === 'Project Manager') return target.role !== 'Admin';
+  if (caller.role === 'Project Manager') return !PRIVILEGED.includes(target.role);
   return false;
 }
 

@@ -286,10 +286,8 @@ export async function setPersonLeft(id, left) {
   if (data?.error) throw new Error(data.error);
 }
 
-export async function adminDeleteUser(id) {
-  const { error } = await supabase.rpc('admin_delete_user', { target: id });
-  if (error) throw error;
-}
+// No adminDeleteUser: accounts can't be deleted from the app (migration
+// 202612300001). Mark people as left with setPersonLeft instead.
 
 // Admin creates a fully-provisioned account for any role via Edge Function.
 // (No confirmation email is sent, so this also avoids the email rate limit.)

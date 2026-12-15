@@ -7,6 +7,13 @@
 //   Project Manager  anyone except an Admin
 //   Team Lead        Developers and QA on their own team
 //   anyone           themselves
+// Changing someone ELSE's login email is stricter, because a new email plus a
+// password reset hands over the account (see mayChangeEmail):
+//   Admin            anyone except another Admin
+//   Project Manager  Developers, QA and Team Leads only
+//   Team Lead        their own team's Developers and QA
+//   anyone           their own
+// Every email change is written to public.account_audit with who made it.
 //
 // Deploy:  supabase functions deploy admin-update-user
 
@@ -28,6 +35,17 @@ function json(body: unknown, status = 200) {
 }
 
 type Profile = { id: string; role: string; team_id: string | null; name: string; email: string | null };
+
+// accounts with org-wide power: only the person themselves, or an Admin for the
+// non-Admin ones, may move their login to another email
+const PRIVILEGED = ['Admin', 'Project Manager', 'Manager'];
+function mayChangeEmail(caller: Profile, target: Profile) {
+  if (caller.id === target.id) return true;
+  if (target.role === 'Admin') return false;
+  if (caller.role === 'Admin') return true;
+  if (PRIVILEGED.includes(target.role)) return false;
+  return mayEdit(caller, target);
+}
 
 function mayEdit(caller: Profile, target: Profile) {
   if (caller.id === target.id) return true;
@@ -81,6 +99,9 @@ Deno.serve(async (req) => {
 
     // 4) the login email first (fails on a duplicate), then the profile
     const emailChanged = cleanEmail !== String(target.email ?? '').toLowerCase();
+    if (emailChanged && !mayChangeEmail(callerProfile, target)) {
+      return json({ error: target.role === 'Admin' ? "Only an Admin can change their own login email" : "You can't change this person's login email" }, 403);
+    }
     if (emailChanged) {
       const { error: authErr } = await admin.auth.admin.updateUserById(id, {
         email: cleanEmail,
@@ -88,6 +109,11 @@ Deno.serve(async (req) => {
         user_metadata: { name: cleanName },
       });
       if (authErr) return json({ error: authErr.message }, 400);
+      // who did it (the database records the change itself, but can't see who)
+      await admin.from('account_audit').insert({
+        action: 'email_changed', target_id: id, target_email: cleanEmail, target_name: cleanName, target_role: target.role,
+        actor_id: callerUser.id, detail: { from: target.email, to: cleanEmail, source: 'admin-update-user' },
+      });
     }
     const { error: updErr } = await admin.from('profiles').update({ name: cleanName, email: cleanEmail }).eq('id', id);
     if (updErr) return json({ error: updErr.message }, 400);
