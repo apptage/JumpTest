@@ -27,6 +27,7 @@ import { useDailyWork, dailyFor, daysLine, DaysSections } from './daily.jsx';
 import { isEscalated, escalationLine } from '@shared/projectStatus.js';
 import { buildModules, workloadFor, projectDeliveries, whenLine, WORKLOAD_ORDER } from '@shared/workload.js';
 import { fmtModuleDate, moduleStateLine, daysUntil } from '@shared/moduleDates.js';
+import { assessRisk, progressByProject, paceFrom, RISK, PACE_DAYS } from '@shared/completionRisk.js';
 
 const STAFF = ['Developer', 'QA', 'Team Lead', 'Project Manager'];
 const NO_TEAM = 'none';
@@ -48,6 +49,10 @@ function useHomeData({ scopeProjectIds = null, projects, profiles, period, wantT
     () => buildContext({ releases: data.releases, bugs: data.bugs, projects, profiles, tasks }),
     [data.releases, data.bugs, projects, profiles, tasks],
   );
+  // recent progress per project for completion risk (stage 5)
+  const paceDay = paceFrom();
+  const progQ = useQuery({ queryKey: ['metrics', 'home', 'progress', key, paceDay], queryFn: () => api.fetchProjectProgress(planIds, paceDay), enabled: wantTasks && planIds.length > 0, staleTime: 120_000 });
+  const progress = useMemo(() => (progQ.data ? progressByProject(progQ.data) : null), [progQ.data]);
   // open modules on active projects (workload stage 4), and each project's deliveries
   const modules = useMemo(() => buildModules(ctx.tasks, ctx.projectById, ctx.now), [ctx]);
   const projStats = useMemo(() => {
@@ -59,7 +64,19 @@ function useHomeData({ scopeProjectIds = null, projects, profiles, period, wantT
     || (wantTasks && planIds.length > 0 && openWbsQ.isPending);
   const since = ctx.now - period * DAY;
   const pass = computeReleaseMetrics(ctx.releases.filter((r) => new Date(r.createdAt).getTime() >= since), ctx.bugs);
-  return { ctx, projStats, modules, health, loading, error: data.error || health.error, pass, planMissing: wbsQ.data === null };
+  return { ctx, projStats, modules, progress, health, loading, error: data.error || health.error, pass, planMissing: wbsQ.data === null };
+}
+
+/* completion risk (stage 5): needs the owners' workload, so it runs after it.
+   Returns projStats with .risk on each project (modules get .risk too). */
+function useRisk(d, people) {
+  return useMemo(() => {
+    if (!d.progress) return d.projStats;
+    const statusById = new Map(people.map((r) => [r.id, r.w?.status]));
+    const list = Object.values(d.projStats).filter((x) => x?.project).map((x) => x.project);
+    const risks = assessRisk({ modules: d.modules, projects: list, progress: d.progress, statusOf: (id) => statusById.get(id), now: d.ctx.now });
+    return Object.fromEntries(Object.entries(d.projStats).map(([id, x]) => [id, x?.project ? { ...x, risk: risks.get(id) || null } : x]));
+  }, [d.projStats, d.modules, d.progress, d.ctx.now, people]);
 }
 
 const passText = (pass) => (pass.decided ? `${pass.passRate}% of ${pass.decided} decided` : 'none decided');
@@ -74,7 +91,8 @@ function teamWorkload(t, now = Date.now()) {
   const escalated = t.ps.filter((s) => isEscalated(s.project));
   const escWeek = escalated.filter((s) => { const n = s.project.escalation.due ? daysUntil(s.project.escalation.due, now) : null; return n != null && n >= 0 && n <= 7; });
   const weekModules = t.ps.flatMap((s) => s.deliv?.week || []);
-  return { rated, by, escalated, escWeek, weekModules, thisWeek: weekModules.length + escWeek.length };
+  const atRisk = t.ps.filter((s) => s.risk && (s.risk.key === 'late' || s.risk.key === 'risk')).sort((a, b) => a.risk.rank - b.risk.rank);
+  return { rated, by, escalated, escWeek, weekModules, atRisk, thisWeek: weekModules.length + escWeek.length };
 }
 function teamCell(t, key, mx, period) {
   if (key === 'progress') {
@@ -109,7 +127,7 @@ function teamCell(t, key, mx, period) {
     const n = wl.by;
     const k = n.overloaded ? 'risk' : n.busy * 2 > wl.rated.length ? 'warn' : 'good';
     const word = n.overloaded ? `${n.overloaded} overloaded` : n.busy ? `${n.busy} busy` : 'Room for work';
-    const sub = [`${n.busy} busy`, `${n.light} light`, wl.escalated.length ? `${wl.escalated.length} escalated` : null, wl.thisWeek ? `${wl.thisWeek} due this week` : null].filter(Boolean).join(' · ');
+    const sub = [`${n.busy} busy`, `${n.light} light`, wl.escalated.length ? `${wl.escalated.length} escalated` : null, wl.thisWeek ? `${wl.thisWeek} due this week` : null, wl.atRisk.length ? `${wl.atRisk.length} late or at risk` : null].filter(Boolean).join(' · ');
     return C(k, word, n.available, 'available', sub, Math.round(((n.overloaded + n.busy) / wl.rated.length) * 100));
   }
   if (key === 'dates') {
@@ -137,6 +155,13 @@ function projectCell(s, key, mx) {
   if (key === 'delivery') {
     const dl = s.deliv;
     if (!dl) return C('neutral', 'Not loaded', '—', '', '', 0);
+    const rk = s.risk;
+    if (rk && rk.key !== 'none') {
+      const iso = rk.against?.iso || dl.next?.iso || null;
+      const fig = rk.key === 'late' && !rk.against ? dl.overdue.length : iso ? fmtModuleDate(iso) : '—';
+      const unit = rk.key === 'late' && !rk.against ? (dl.overdue.length === 1 ? 'module late' : 'modules late') : rk.against ? rk.against.kind : '';
+      return C(rk.k, rk.label, fig, unit, rk.reason, { late: 100, risk: 85, watch: 55, ok: 25 }[rk.key]);
+    }
     if (dl.overdue.length) {
       const o = dl.overdue[0];
       return C('risk', `${dl.overdue.length} overdue`, dl.overdue.length, dl.overdue.length === 1 ? 'module' : 'modules', `${o.name} · ${moduleStateLine(o.state)}`, 100);
@@ -217,10 +242,11 @@ function buildItem(x, nav, { name = vName, extra = null } = {}) {
 const openPlan = (nav, projectId) => nav.go(`/projecthub/${projectId}/plan`);
 function moduleItem(m, nav) {
   const hot = m.state.key === 'overdue' || m.state.key === 'week';
+  const rk = m.risk && m.risk.key !== 'none' && m.risk.key !== 'ok' ? m.risk : null;
   return {
     key: m.key, label: m.name,
-    note: [m.project.name, m.platform || null, moduleStateLine(m.state)].filter(Boolean).join(' · '),
-    tag: hot ? m.state.label : null, tagK: m.state.key === 'overdue' ? 'risk' : 'warn',
+    note: [m.project.name, m.platform || null, moduleStateLine(m.state), rk && rk.key !== 'late' ? rk.reason : null].filter(Boolean).join(' · '),
+    tag: rk ? rk.label : hot ? m.state.label : null, tagK: rk ? rk.k : m.state.key === 'overdue' ? 'risk' : 'warn',
     onClick: () => openPlan(nav, m.projectId),
   };
 }
@@ -284,10 +310,15 @@ function projectPanel(s, nav, extra = {}) {
           ['Sent back', s.sentBack || 'None'],
           ['Last build', s.lastBuild ? `${fmtDay(s.lastBuild)} · ${s.lastDays} days ago` : 'None yet'],
           ['Dates', o ? `${o.label} passed ${fmtDay(o.date)} · ${o.pct}% done` : s.dueSoon[0] ? `${s.dueSoon[0].label} due in ${plural(s.dueSoon[0].days, 'day')}` : 'Nothing passed or due in 7 days'],
+          s.risk ? ['Completion risk', <><St k={s.risk.k}>{s.risk.label}</St> <span className="hm-muted">{s.risk.reason}</span></>] : null,
           s.deliv ? ['Open modules', s.deliv.modules.length ? `${s.deliv.overdue.length} overdue · ${s.deliv.week.length} this week · ${s.deliv.upcoming.length} later · ${s.deliv.nodate.length} no date` : 'None'] : null,
           s.deliv?.next ? ['Next delivery', `${whenLine(s.deliv.next.iso)}${s.deliv.next.escalation ? ' · escalation' : ''}`] : null,
         ]} />
         {s.deliv?.overdue.length > 0 && <Items title="Overdue modules" rows={s.deliv.overdue.map((m) => moduleItem(m, nav))} />}
+        {s.deliv && s.deliv.modules.some((m) => m.risk && (m.risk.key === 'risk' || m.risk.key === 'watch')) && (
+          <Items title="Modules at risk or to watch" rows={s.deliv.modules.filter((m) => m.risk && (m.risk.key === 'risk' || m.risk.key === 'watch')).sort((a, b) => a.risk.rank - b.risk.rank).map((m) => moduleItem(m, nav))} />
+        )}
+        {s.risk?.against && s.deliv?.nodate.length > 0 && <Items title={`Modules with no date (the ${s.risk.against.label} still needs them)`} rows={s.deliv.nodate.map((m) => moduleItem(m, nav))} limit={4} />}
         {s.deliv && [...s.deliv.week, ...(s.deliv.next && s.deliv.next.days > 7 ? s.deliv.next.modules : [])].length > 0 && (
           <Items title="Next deliveries" rows={[...s.deliv.week, ...(s.deliv.next && s.deliv.next.days > 7 ? s.deliv.next.modules : [])].map((m) => moduleItem(m, nav))} />
         )}
@@ -436,6 +467,7 @@ function teamPanel(t, key, nav, { role, period }) {
           ['Light', names('light')],
           ['Available', names('available')],
           ['Escalated projects', wl.escalated.length ? wl.escalated.map((s) => s.project.name).join(', ') : 'None'],
+          ['Late or at risk', wl.atRisk.length ? wl.atRisk.map((x) => x.project.name).join(', ') : 'None'],
           ['Due this week', wl.thisWeek ? `${plural(wl.weekModules.length, 'module')}${wl.escWeek.length ? ` · ${plural(wl.escWeek.length, 'escalation')}` : ''}` : 'Nothing'],
         ]} />
         <Items
@@ -450,6 +482,9 @@ function teamPanel(t, key, nav, { role, period }) {
           <Items title="Escalated projects" rows={wl.escalated.map((s) => ({ key: s.id, label: s.project.name, note: [escalationLine(s.project.escalation), s.project.escalation.reason].filter(Boolean).join(' · '), tag: 'Escalated', tagK: 'risk', onClick: () => nav.project(s.id) }))} />
         )}
         {wl.weekModules.length > 0 && <Items title="Modules due this week" rows={wl.weekModules.map((m) => moduleItem(m, nav))} />}
+        {wl.atRisk.length > 0 && (
+          <Items title="Deliveries late or at risk" rows={wl.atRisk.map((x) => ({ key: `r-${x.id}`, label: x.project.name, note: x.risk.reason, tag: x.risk.label, tagK: x.risk.k, onClick: () => nav.project(x.id) }))} />
+        )}
         {t.people.some((r) => r.daily) && (
           <Bars
             title="Hours logged a day · last working days"
@@ -538,7 +573,7 @@ export function ExecHome({ user, teams, profiles, projects, canSubmit, onSubmit,
   const [cell, setCell] = useState(null); // { row, col, panel }
   const isPm = role === 'Project Manager';
   const d = useHomeData({ scopeProjectIds: null, projects, profiles, period });
-  const { ctx, projStats, loading, pass } = d;
+  const { ctx, loading, pass } = d;
   const staff = useMemo(() => profiles.filter((p) => STAFF.includes(p.role)), [profiles]);
   const daily = useDailyWork(isPm ? [] : staff.map((p) => p.id));
   const peopleStats0 = useMemo(() => personStats(ctx, staff, { periodDays: period }), [ctx, staff, period]);
@@ -547,6 +582,7 @@ export function ExecHome({ user, teams, profiles, projects, canSubmit, onSubmit,
     const wl = workloadFor(rows, { ctx, modules: d.modules, now: ctx.now });
     return rows.map((r) => ({ ...r, w: wl.get(r.id) }));
   }, [peopleStats0, daily.data, daily.days, ctx, d.modules]); // eslint-disable-line react-hooks/exhaustive-deps
+  const projStats = useRisk(d, peopleStats); // with completion risk
   const allTeams = useMemo(() => teamStats(ctx, { teams, profiles, projStats, peopleStats }), [ctx, teams, profiles, projStats, peopleStats]);
   const shown = teamSel === 'all' ? allTeams : allTeams.filter((t) => t.id === teamSel);
   const teamOf = (pid) => allTeams.find((t) => t.projects.some((p) => p.id === pid));
@@ -609,7 +645,7 @@ export function ExecHome({ user, teams, profiles, projects, canSubmit, onSubmit,
       .map((r) => ({ label: r.name, detail: `${allTeams.find((t) => t.id === r.teamId)?.name || 'no team'} · ${r.w.status.reason}`, onClick: () => nav.person(r.id) }));
     const escalatedProjects = all.filter((s) => isEscalated(s.project))
       .sort((a, b) => (a.project.escalation.due || '').localeCompare(b.project.escalation.due || ''))
-      .map((s) => ({ label: `${s.project.name} escalated`, detail: escalationLine(s.project.escalation).replace(/^Escalated · /, ''), onClick: () => nav.project(s.id) }));
+      .map((s) => ({ label: `${s.project.name} escalated`, detail: [escalationLine(s.project.escalation).replace(/^Escalated · /, ''), s.risk && s.risk.key !== 'ok' ? s.risk.label.toLowerCase() : null].filter(Boolean).join(' · '), onClick: () => nav.project(s.id) }));
     const devsWell = peopleStats.filter((r) => r.role === 'Developer' && r.approvedP >= 2).sort((a, b) => b.approvedP - a.approvedP || (b.firstTimeP || 0) - (a.firstTimeP || 0));
     const qaWell = peopleStats.filter((r) => r.role === 'QA' && (r.testedP || r.verifiedP)).sort((a, b) => (b.verifiedP + b.testedP * 5) - (a.verifiedP + a.testedP * 5));
     const well = [
@@ -620,11 +656,16 @@ export function ExecHome({ user, teams, profiles, projects, canSubmit, onSubmit,
       const loose = peopleWithoutTeam(profiles);
       const orphanProjects = projects.filter((p) => !p.teamId && !p.cmsTeamId);
       const noQa = allTeams.filter((t) => t.lead && !t.qa.length && (t.inQa || t.ps.some((s) => s.lastBuild)));
+      // delivery dates (workload plan §6): open modules with no date, or dates that can't be read
+      const undated = all.filter((x) => x.deliv?.modules.length && !x.deliv.modules.some((m) => m.state.date.iso));
+      const unreadable = all.flatMap((x) => (x.deliv?.modules || []).filter((m) => m.state.date.unreadable));
       const gaps = [
         ...noLead.map((t) => ({ label: `${t.name} has no Team Lead`, detail: 'set one on People', onClick: () => nav.go(`/users?team=${t.id}`) })),
         ...noQa.map((t) => ({ label: `${t.name} has no QA tester`, detail: 'its builds have no one to test them', onClick: () => nav.go(`/users?team=${t.id}`) })),
         loose.length ? { label: `${plural(loose.length, 'person', 'people')} in no team`, detail: loose.slice(0, 2).map((p) => p.name).join(', '), onClick: () => nav.page('users') } : null,
         orphanProjects.length ? { label: `${plural(orphanProjects.length, 'project')} with no team`, detail: orphanProjects.slice(0, 2).map((p) => p.name).join(', '), onClick: () => nav.page('projecthub') } : null,
+        undated.length ? { label: `${plural(undated.length, 'active project')} with no module dates`, detail: `${undated.slice(0, 2).map((x) => x.project.name).join(', ')} · their leads set them with Edit module`, onClick: () => nav.project(undated[0].id) } : null,
+        unreadable.length ? { label: `${plural(unreadable.length, 'module date')} that can’t be read`, detail: unreadable.slice(0, 2).map((m) => `${m.project.name}: “${m.state.date.unreadable}”`).join(', '), onClick: () => nav.go(`/projecthub/${unreadable[0].projectId}/plan`) } : null,
       ].filter(Boolean);
       const overAll = allTeams.reduce((n, t) => n + t.overLimit, 0);
       const noTester = allTeams.reduce((n, t) => n + t.noTester, 0);
@@ -676,7 +717,7 @@ export function ExecHome({ user, teams, profiles, projects, canSubmit, onSubmit,
     /* Project Manager: active projects, grouped by team */
     const cols = [
       { key: 'progress', label: 'Progress', hint: 'Plan tasks done' },
-      { key: 'delivery', label: 'Next delivery', hint: 'Module dates and escalation' },
+      { key: 'delivery', label: 'Delivery', hint: 'Completion risk · escalation, target or module date' },
       { key: 'date', label: 'Milestones', hint: 'Passed or due in 7 days' },
       { key: 'quality', label: 'Quality', hint: 'Open critical and major bugs' },
       { key: 'flow', label: 'Flow', hint: 'Builds in QA' },
@@ -702,7 +743,7 @@ export function ExecHome({ user, teams, profiles, projects, canSubmit, onSubmit,
             {late > 0 && <St k="risk">{late} date{late === 1 ? '' : 's'} passed</St>}
           </>
         ),
-        rows: list.sort((a, b) => isEscalated(b.project) - isEscalated(a.project) || rank(b) - rank(a)).map((s) => ({
+        rows: list.sort((a, b) => isEscalated(b.project) - isEscalated(a.project) || (a.risk?.rank ?? 9) - (b.risk?.rank ?? 9) || rank(b) - rank(a)).map((s) => ({
           id: s.id, label: s.project.name, onOpen: () => nav.project(s.id), openTitle: 'Open the project',
           meta: isEscalated(s.project) ? `▲ ${escalationLine(s.project.escalation)}` : s.health ? s.health.reason : s.tasks ? `${N(s.tasks)} plan tasks` : 'No plan', ref: s,
           cells: cols.map((c) => projectCell(s, c.key, mx)),
@@ -765,7 +806,7 @@ export function LeadHome({ user, teams, profiles, projects, scopeProjectIds, can
   // the lead's own team only (an org-wide list is never a Team Lead's home)
   const mine = useMemo(() => (user.teamId ? projects.filter((p) => projectInTeam(p, user.teamId)) : projects), [projects, user.teamId]);
   const d = useHomeData({ scopeProjectIds, projects: mine, profiles, period });
-  const { ctx, projStats, loading } = d;
+  const { ctx, loading } = d;
   const people = useMemo(() => profiles.filter((p) => p.teamId && p.teamId === user.teamId && STAFF.includes(p.role)), [profiles, user.teamId]);
   const daily = useDailyWork(people.map((p) => p.id));
   const ps0 = useMemo(() => personStats(ctx, people, { periodDays: period }), [ctx, people, period]);
@@ -775,6 +816,7 @@ export function LeadHome({ user, teams, profiles, projects, scopeProjectIds, can
     const rank = (r) => (r.w.status ? WORKLOAD_ORDER.indexOf(r.w.status.key) : 9);
     return rows.map((r) => ({ ...r, w: wl.get(r.id) })).sort((a, b) => rank(a) - rank(b) || b.w.count - a.w.count || a.name.localeCompare(b.name));
   }, [ps0, daily.data, daily.days, ctx, d.modules]); // eslint-disable-line react-hooks/exhaustive-deps
+  const projStats = useRisk(d, ps); // with completion risk
   const projs = Object.values(projStats).filter((s) => s.project);
   const sum = (k) => projs.reduce((n, s) => n + s[k], 0);
   const qa = ps.filter((r) => r.role === 'QA');
@@ -835,14 +877,14 @@ export function LeadHome({ user, teams, profiles, projects, scopeProjectIds, can
   } else {
     cols = [
       { key: 'progress', label: 'Progress', hint: 'Plan tasks done' },
-      { key: 'delivery', label: 'Next delivery', hint: 'Module dates and escalation' },
+      { key: 'delivery', label: 'Delivery', hint: 'Completion risk · escalation, target or module date' },
       { key: 'blocking', label: 'Blocking bugs', hint: 'Critical and major, open' },
       { key: 'inqa', label: 'In QA', hint: 'Builds waiting or being tested' },
       { key: 'decisions', label: 'Decisions', hint: 'Bug closes waiting for you' },
       { key: 'last', label: 'Last build', hint: 'Days since the last build' },
     ];
     const list = projs.filter((s) => s.open > 0 || s.overdue.length || isEscalated(s.project) || s.deliv?.modules.length)
-      .sort((a, b) => isEscalated(b.project) - isEscalated(a.project) || (b.deliv?.overdue.length || 0) - (a.deliv?.overdue.length || 0) || b.inQa * 100 + b.blocking - (a.inQa * 100 + a.blocking));
+      .sort((a, b) => isEscalated(b.project) - isEscalated(a.project) || (a.risk?.rank ?? 9) - (b.risk?.rank ?? 9) || (b.deliv?.overdue.length || 0) - (a.deliv?.overdue.length || 0) || b.inQa * 100 + b.blocking - (a.inQa * 100 + a.blocking));
     const mx = { blocking: maxOf(list, 'blocking'), inQa: maxOf(list, 'inQa'), decisions: maxOf(list, 'decisions'), overdue: 0 };
     rows = list.map((s) => ({ id: s.id, label: s.project.name, meta: [isEscalated(s.project) ? `▲ ${escalationLine(s.project.escalation)}` : null, s.tasks ? `${N(s.tasks)} plan tasks` : 'No plan'].filter(Boolean).join(' · '), onOpen: () => nav.project(s.id), openTitle: 'Open the project', ref: s, cells: cols.map((c) => projectCell(s, c.key, mx)) }));
   }
@@ -878,7 +920,7 @@ export function LeadHome({ user, teams, profiles, projects, scopeProjectIds, can
               <button type="button" aria-pressed={mode === 'people'} onClick={() => { setMode('people'); setCell(null); }}>People</button>
               <button type="button" aria-pressed={mode === 'projects'} onClick={() => { setMode('projects'); setCell(null); }}>Projects</button>
             </span>
-            <span>{mode === 'people' ? 'Overloaded first, then Busy, Light and Available' : 'Escalated first, then overdue modules, then most in QA'}</span>
+            <span>{mode === 'people' ? 'Overloaded first, then Busy, Light and Available' : 'Escalated first, then by completion risk, then most in QA'}</span>
           </>
         )}
         cols={cols}
@@ -889,7 +931,7 @@ export function LeadHome({ user, teams, profiles, projects, scopeProjectIds, can
         onCell={(row, col) => open(row, col, mode === 'people' ? personPanel(row.ref, nav, period, ctx, col.key) : projectPanel(row.ref, nav, { actions: row.ref.decisions ? [{ label: 'Review decisions', onClick: () => nav.go(`/bugs?project=${row.id}&status=pending_tl`) }] : [] }))}
         foot={mode === 'people'
           ? 'Committed work: modules overdue or due this week, bugs to fix and builds sent back (QA: builds to test and re-tests), on active projects. Overloaded: overdue work, 2+ deliveries this week on different projects, an escalated project plus other work, or over 1.5 × the normal. Busy: work on 2+ projects or 6h+ a day.'
-          : 'Next delivery is the nearest module date (set in the plan with Edit module) or escalation date.'}
+          : `Delivery: completion risk against the escalation date first, then the project's target date, otherwise each module's date (set in the plan with Edit module). It compares tasks left with the project's pace over the last ${PACE_DAYS} working days, and checks owners, blocked tasks and time logged.`}
         empty={mode === 'people'
           ? { title: 'Nobody is on this team yet.', text: 'People appear here once an Admin adds them to your team.' }
           : { title: 'No projects with open work.', text: 'Projects appear here once they have a plan, a build or open bugs.' }}

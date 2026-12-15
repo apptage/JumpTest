@@ -590,13 +590,13 @@ export async function fetchWbsPlatformTargets(projectId) {
    items, which over-reports completion % in the Command Center. Paging by the
    unique `id` keeps page boundaries stable. */
 // `narrow` optionally adds filters, e.g. (q) => q.in('status', [...])
-async function selectAllByProjects(table, projectIds, narrow = (q) => q) {
+async function selectAllByProjects(table, projectIds, narrow = (q) => q, columns = '*') {
   const PAGE = 1000;
   const out = [];
   for (let from = 0; ; from += PAGE) {
     const { data, error } = await narrow(supabase
       .from(table)
-      .select('*')
+      .select(columns)
       .in('project_id', projectIds))
       .order('id', { ascending: true })
       .range(from, from + PAGE - 1);
@@ -2179,5 +2179,23 @@ export async function fetchDailyWork(userIds, fromDay) {
     logs: logs.map(mapTimeLogRow),
     moves: moves.map((m) => ({ id: m.id, bugId: m.bug_id, releaseId: m.release_id, action: m.action, by: m.moved_by, at: m.created_at })),
     tasks: tasks.map((t) => ({ id: t.id, projectId: t.project_id, title: t.title, module: t.module, platformType: t.platform_type, assignedTo: t.assigned_to, backendAssignedTo: t.backend_assigned_to, doneAt: t.actual_completion_date })),
+  };
+}
+
+/* Completion risk (stage 5): plan tasks finished and hours logged per project
+   since fromDay ('YYYY-MM-DD'). Finished logs only; a running timer isn't progress yet. */
+export async function fetchProjectProgress(projectIds, fromDay) {
+  if (!projectIds?.length) return { done: [], logs: [] };
+  const [done, logs] = await Promise.all([
+    selectAllByProjects('wbs_items', projectIds, (q) => q.eq('status', 'completed').gte('actual_completion_date', `${fromDay}T00:00:00`), 'id, project_id, actual_completion_date'),
+    selectAllByProjects('time_logs', projectIds, (q) => q.gte('log_date', fromDay), 'id, project_id, hours, worked_ms, status').catch((e) => {
+      if (e?.code === '42P01' || e?.code === 'PGRST205') return [];
+      throw e;
+    }),
+  ]);
+  return {
+    done: done.map((t) => ({ projectId: t.project_id, doneAt: t.actual_completion_date })),
+    logs: logs.filter((l) => l.status !== 'running' && l.status !== 'paused')
+      .map((l) => ({ projectId: l.project_id, hours: l.hours != null ? Number(l.hours) : (l.worked_ms || 0) / 3_600_000 })),
   };
 }
