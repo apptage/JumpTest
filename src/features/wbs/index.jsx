@@ -28,7 +28,7 @@ import {
   WBS_PRESETS,
   normalizeWbsStatus,
   SEVERITIES,
-  BUG_STATUSES, tint, formatDuration, partKey } from '@/constants.js';
+  BUG_STATUSES, tint, formatDuration, partKey, snapPart } from '@/constants.js';
 import { managesProject } from '@shared/permissions.js';
 import { AssignPanel } from './AssignPanel.jsx';
 
@@ -1276,16 +1276,28 @@ export function WbsPage({ user, projects, profiles = [], showToast, releases: re
     [ids[a], ids[b]] = [ids[b], ids[a]];
     run(() => api.reorderWbsItems(ids));
   };
+  // a typed part snaps to the part it was meant to be ("Admin pannel" → "Admin Panel");
+  // the database applies the same rule, this just shows it straight away
+  const projectParts = items.map((i) => i.platformType);
+  const fixPart = (name, fixes) => {
+    const raw = String(name || '').trim();
+    const out = snapPart(raw, projectParts);
+    if (raw && out !== raw && fixes) fixes.add(`“${raw}” → “${out}”`);
+    return out;
+  };
+  const fixNote = (fixes) => (fixes.size ? ` · part names fixed: ${[...fixes].join(', ')}` : '');
   const addItem = () => {
     if (!form.title.trim()) return;
+    const fixes = new Set();
+    const platformType = fixPart(form.platformType, fixes);
     run(
       () => api.createWbsItem(projectId, {
-        title: form.title.trim(), platformType: form.platformType, module: form.module,
+        title: form.title.trim(), platformType, module: form.module,
         estimatedCompletionDate: form.est, priority: form.priority || null, position: items.length, track,
       }),
-      'Item added'
+      `Item added${fixNote(fixes)}`
     );
-    setForm({ title: '', platformType: form.platformType, module: form.module, est: '', priority: '' });
+    setForm({ title: '', platformType, module: form.module, est: '', priority: '' });
   };
   // every item of a module card's module, not just the rows a filter/search left
   // visible — module edits and "mark all" must not split a module in two
@@ -1327,8 +1339,10 @@ export function WbsPage({ user, projects, profiles = [], showToast, releases: re
     }
   };
   // edit module-level metadata → apply to every item in the group at once
-  const saveModuleMeta = (group, patch) =>
-    run(async () => {
+  const saveModuleMeta = (group, patch0) => {
+    const fixes = new Set();
+    const patch = 'platform_type' in patch0 ? { ...patch0, platform_type: fixPart(patch0.platform_type, fixes) } : patch0;
+    return run(async () => {
       const all = wholeModule(group);
       // a new owner takes every task, completed ones too (status untouched)
       const { assigned_to: owner, backend_assigned_to: backendOwner, ...rest0 } = patch;
@@ -1338,7 +1352,8 @@ export function WbsPage({ user, projects, profiles = [], showToast, releases: re
       if (held.length) await api.updateWbsItems(held, { ...rest0, status: 'in_qa', actual_completion_date: null });
       const owners = { ...(owner !== undefined ? { assigned_to: owner } : {}), ...(backendOwner !== undefined ? { backend_assigned_to: backendOwner } : {}) };
       if (Object.keys(owners).length) await api.updateWbsItems(all.map((i) => i.id), owners);
-    }, patch.track ? `Module moved to ${wbsTrackLabel(patch.track)}` : 'Module updated');
+    }, `${patch.track ? `Module moved to ${wbsTrackLabel(patch.track)}` : 'Module updated'}${fixNote(fixes)}`);
+  };
   // mark every task in a module completed — optimistic + background bulk update
   const completeModule = async (group) => {
     const isQa = user.role === 'QA';
@@ -1402,7 +1417,9 @@ export function WbsPage({ user, projects, profiles = [], showToast, releases: re
   const importRows = async (rows, verb, toTrack = track) => {
     const holdForSqa = isSqaTrack(toTrack) && user.role !== 'QA' && !canManage;
     let held = 0;
-    const prepared = rows.map((r) => {
+    const fixes = new Set();
+    const prepared = rows.map((r0) => {
+      const r = { ...r0, platform_type: fixPart(r0.platform_type, fixes) };
       if (holdForSqa && normalizeWbsStatus(r.status) === 'completed') {
         held += 1;
         return { ...r, track: toTrack, status: 'in_qa' };
@@ -1410,7 +1427,7 @@ export function WbsPage({ user, projects, profiles = [], showToast, releases: re
       return { ...r, track: toTrack };
     });
     const res = await api.importWbs(projectId, prepared);
-    showToast(`${verb} ${res.added} item${res.added === 1 ? '' : 's'}${toTrack !== track ? ` to ${wbsTrackLabel(toTrack)}` : ''}${held ? ` · ${held} marked Completed are In QA until SQA approves them` : ''}`);
+    showToast(`${verb} ${res.added} item${res.added === 1 ? '' : 's'}${toTrack !== track ? ` to ${wbsTrackLabel(toTrack)}` : ''}${held ? ` · ${held} marked Completed are In QA until SQA approves them` : ''}${fixNote(fixes)}`);
   };
   const confirmImport = async (mapped) => {
     setImportData(null);

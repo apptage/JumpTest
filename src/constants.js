@@ -304,6 +304,56 @@ export function partKey(name) {
 }
 export const samePart = (a, b) => partKey(a) === partKey(b);
 
+// letters added, dropped, changed or swapped ("ohter" → "other" is 1)
+function editDistance(a, b) {
+  let before = null;
+  let prev = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i += 1) {
+    const cur = [i];
+    for (let j = 1; j <= b.length; j += 1) {
+      cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+      if (before && i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) cur[j] = Math.min(cur[j], before[j - 2] + 1);
+    }
+    before = prev;
+    prev = cur;
+  }
+  return prev[b.length];
+}
+
+/* The part a typed name was meant to be, so a typo can't become a new part.
+   `projectParts`: the part names the project's tasks already use (repeats
+   welcome: the most used spelling wins). Mirrors public.part_snap() in
+   202612230001_part_name_guard.sql, which enforces it on save — keep in step.
+   1. a name the project already uses, typed exactly → kept
+   2. same part, other spelling (a standard name too) → the project's
+      spelling, else the standard one, so a part never splits in two
+   3. a near-miss ("Admin pannel") → the closest known part: 1 letter off for
+      short names, 2 for long ones, never across different numbers
+   4. anything else is a real new part → kept (tidied) */
+export function snapPart(name, projectParts = []) {
+  const v = String(name || '').replace(/\s+/g, ' ').trim();
+  if (!v) return '';
+  const counts = new Map();
+  projectParts.forEach((p) => { const t = String(p || ''); if (t.trim()) counts.set(t, (counts.get(t) || 0) + 1); });
+  if (counts.has(v)) return v;
+  const byUse = [...counts.entries()].sort((a, b) => b[1] - a[1]).map(([n]) => n);
+  const k = partKey(v);
+  const same = byUse.find((n) => partKey(n) === k) || WBS_PLATFORM_TYPES.find((n) => partKey(n) === k);
+  if (same) return same;
+  if (k.length < 4) return v;
+  const digits = (x) => x.replace(/[^0-9]/g, '');
+  const max = k.length >= 8 ? 2 : 1;
+  let best = null;
+  let bestD = Infinity;
+  [...byUse, ...WBS_PLATFORM_TYPES].forEach((n) => {
+    const kn = partKey(n);
+    if (digits(kn) !== digits(k) || Math.abs(kn.length - k.length) > 2) return;
+    const d = editDistance(kn, k);
+    if (d <= max && d < bestD) { best = n; bestD = d; }
+  });
+  return best || v;
+}
+
 /* The WBS platform bucket a release's work belongs to, derived from its
    Platform + Component (spec: Mobile → Mobile App; Web → the component name —
    Web Application / Admin Panel / Landing Page / the custom 'Other' name). This
