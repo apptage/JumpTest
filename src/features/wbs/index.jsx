@@ -1307,13 +1307,13 @@ export function WbsPage({ user, projects, profiles = [], showToast, releases: re
   const saveModuleMeta = (group, patch) =>
     run(async () => {
       const all = wholeModule(group);
-      // a new owner takes the open tasks; completed ones keep who did them
+      // a new owner takes every task, completed ones too (status untouched)
       const { assigned_to: owner, ...rest0 } = patch;
       const held = all.filter((i) => holdsForSqa(i, patch.track)).map((i) => i.id);
       const rest = all.map((i) => i.id).filter((id) => !held.includes(id));
       await api.updateWbsItems(rest, rest0);
       if (held.length) await api.updateWbsItems(held, { ...rest0, status: 'in_qa', actual_completion_date: null });
-      if (owner !== undefined) await api.updateWbsItems(all.filter((i) => i.status !== 'completed').map((i) => i.id), { assigned_to: owner });
+      if (owner !== undefined) await api.updateWbsItems(all.map((i) => i.id), { assigned_to: owner });
     }, patch.track ? `Module moved to ${wbsTrackLabel(patch.track)}` : 'Module updated');
   // mark every task in a module completed — optimistic + background bulk update
   const completeModule = async (group) => {

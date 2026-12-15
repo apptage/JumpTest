@@ -1,8 +1,9 @@
 'use client';
 /* Assign developers to modules, many at once.
    One row per module on the current tab. Pick an owner per row, or tick rows
-   and give them all to one person / share them between several. Only open
-   tasks change owner: completed tasks keep the person who did them. */
+   and give them all to one person / share them between several.
+   Completed tasks can be given an owner too (to fill in who did them); their
+   status and QA sign-off never change. */
 import { useMemo, useState } from 'react';
 import { SidePanel } from '@shared/layout-kit.jsx';
 import { inputStyle, ghostButton, primaryButton } from '@/ui.jsx';
@@ -16,30 +17,29 @@ export function buildAssignRows(items, track) {
     const platform = i.platformType || '';
     const module = i.module || '';
     const k = keyOf(platform, module);
-    if (!by.has(k)) by.set(k, { key: k, platform, module, total: 0, openIds: [], owners: new Set() });
+    if (!by.has(k)) by.set(k, { key: k, platform, module, total: 0, open: 0, ids: [], owners: new Set() });
     const r = by.get(k);
     r.total += 1;
-    if (i.status !== 'completed') {
-      r.openIds.push(i.id);
-      r.owners.add(i.assignedTo || '');
-    }
+    r.ids.push(i.id);
+    r.owners.add(i.assignedTo || '');
+    if (i.status !== 'completed') r.open += 1;
   });
   return [...by.values()].map((r) => {
     const owners = [...r.owners];
     const current = owners.length === 0 ? '' : owners.length === 1 ? owners[0] : MIXED;
-    return { ...r, open: r.openIds.length, current };
+    return { ...r, current };
   });
 }
 
-// share modules between people as evenly as possible by number of open tasks
+// share modules between people as evenly as possible by number of tasks
 export function shareRows(rows, personIds) {
   const load = new Map(personIds.map((id) => [id, 0]));
   const out = {};
-  [...rows].sort((a, b) => b.open - a.open).forEach((r) => {
+  [...rows].sort((a, b) => b.total - a.total).forEach((r) => {
     let best = personIds[0];
     personIds.forEach((id) => { if (load.get(id) < load.get(best)) best = id; });
     out[r.key] = best;
-    load.set(best, load.get(best) + r.open);
+    load.set(best, load.get(best) + r.total);
   });
   return out;
 }
@@ -64,11 +64,11 @@ export function AssignPanel({ open, onClose, items, track, trackLabel, people, p
   }, [people, rows, profiles]);
 
   const visible = rows.filter((r) => part === 'all' || r.platform === part);
-  const pickable = visible.filter((r) => r.open > 0);
+  const pickable = visible;
   const allPicked = pickable.length > 0 && pickable.every((r) => picked.has(r.key));
   const valueOf = (r) => (r.key in draft ? draft[r.key] : r.current);
-  const changed = rows.filter((r) => r.open > 0 && r.key in draft && draft[r.key] !== r.current && draft[r.key] !== MIXED);
-  const changedTasks = changed.reduce((n, r) => n + r.open, 0);
+  const changed = rows.filter((r) => r.key in draft && draft[r.key] !== r.current && draft[r.key] !== MIXED);
+  const changedTasks = changed.reduce((n, r) => n + r.total, 0);
   const pickedRows = pickable.filter((r) => picked.has(r.key));
 
   const togglePick = (k) => setPicked((prev) => { const s = new Set(prev); s.has(k) ? s.delete(k) : s.add(k); return s; });
@@ -81,7 +81,7 @@ export function AssignPanel({ open, onClose, items, track, trackLabel, people, p
     if (!changed.length) return;
     setSaving(true);
     try {
-      await onSave(changed.map((r) => ({ ids: r.openIds, assignedTo: draft[r.key] || null })), { modules: changed.length, tasks: changedTasks });
+      await onSave(changed.map((r) => ({ ids: r.ids, assignedTo: draft[r.key] || null })), { modules: changed.length, tasks: changedTasks });
       setDraft({});
       setPicked(new Set());
       onClose();
@@ -115,7 +115,7 @@ export function AssignPanel({ open, onClose, items, track, trackLabel, people, p
       )}
     >
       <div style={{ fontSize: 12, color: 'var(--color-text-tertiary)' }}>
-        Only open tasks change owner. Completed tasks keep the person who did them.
+        Every task in the module gets the owner, completed ones too. Status and QA sign-off don’t change.
       </div>
 
       {pickedRows.length > 0 && (
@@ -136,7 +136,7 @@ export function AssignPanel({ open, onClose, items, track, trackLabel, people, p
             {people.map((p) => <button key={p.id} type="button" aria-pressed={sharers.includes(p.id)} style={chip(sharers.includes(p.id))} onClick={() => toggleSharer(p.id)}>{p.name}</button>)}
           </div>
           <button style={{ ...ghostButton, marginTop: 8 }} disabled={sharers.length < 2} onClick={share}
-            title={sharers.length < 2 ? 'Pick at least two people' : 'Splits the modules evenly by number of open tasks'}>
+            title={sharers.length < 2 ? 'Pick at least two people' : 'Splits the modules evenly by number of tasks'}>
             Share evenly{sharers.length >= 2 ? ` between ${sharers.length}` : ''}
           </button>
         </div>
@@ -162,15 +162,15 @@ export function AssignPanel({ open, onClose, items, track, trackLabel, people, p
           const isChanged = r.key in draft && draft[r.key] !== r.current && draft[r.key] !== MIXED;
           return (
             <div key={r.key} style={{ display: 'grid', gridTemplateColumns: 'auto 1fr minmax(140px, 46%)', gap: 10, alignItems: 'center', padding: '8px 0', borderTop: '1px solid var(--color-border-tertiary)' }}>
-              <input type="checkbox" aria-label={`Select ${r.module || 'General'}`} checked={picked.has(r.key)} disabled={!r.open} onChange={() => togglePick(r.key)} />
+              <input type="checkbox" aria-label={`Select ${r.module || 'General'}`} checked={picked.has(r.key)} onChange={() => togglePick(r.key)} />
               <div style={{ minWidth: 0 }}>
                 <div style={{ fontSize: 13, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{r.module || 'General'}</div>
                 <div style={{ fontSize: 12, color: 'var(--color-text-tertiary)' }}>
                   {parts.length > 1 && part === 'all' ? `${r.platform || 'Ungrouped'} · ` : ''}
-                  {r.open ? `${r.open} open of ${r.total}` : 'All done'}
+                  {r.open ? `${r.open} open of ${r.total}` : `All ${r.total} done`}
                 </div>
               </div>
-              <select aria-label={`Owner of ${r.module || 'General'}`} disabled={!r.open}
+              <select aria-label={`Owner of ${r.module || 'General'}`}
                 style={{ ...inputStyle, width: '100%', borderColor: isChanged ? 'var(--brand)' : undefined, color: v === '' ? 'var(--color-text-tertiary)' : undefined }}
                 value={v} onChange={(e) => setDraft((d) => ({ ...d, [r.key]: e.target.value }))}>
                 {r.current === MIXED && <option value={MIXED}>Mixed: {[...r.owners].map((id) => (id ? nameOf(id) : 'nobody')).join(', ')}</option>}
