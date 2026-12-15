@@ -15,6 +15,7 @@ import { isBlockingSeverity, slaLevel, projectInTeam } from '@/constants.js';
 import { statusSince } from '@shared/ui-kit.jsx';
 import { computeReleaseMetrics } from '@shared/releaseMetrics.js';
 import { bugOwnerId } from './metrics.js';
+import { ownsTask } from '@shared/wbsMetrics.js';
 
 export const DAY = 86_400_000;
 export const IN_QA = ['qa_pending', 'qa_in_progress', 'qa_done'];
@@ -107,7 +108,7 @@ export function personStats(ctx, people, { periodDays = 30 } = {}) {
     const bugsToFix = ctx.activeBugs.filter((b) => bugOwnerId(ctx, b) === p.id && ['open', 'in_progress', 'disputed'].includes(b.status));
     const toTest = ctx.activeReleases.filter((r) => r.assignedQa === p.id && (r.status === 'qa_pending' || r.status === 'qa_in_progress'));
     const retests = ctx.activeBugs.filter((b) => b.status === 'fixed' && ctx.releaseById[b.releaseId]?.assignedQa === p.id);
-    const tasks = ctx.tasks.filter((t) => t.assignedTo === p.id);
+    const tasks = ctx.tasks.filter((t) => ownsTask(t, p.id));
     const tasksActive = tasks.filter((t) => t.state === 'doing' || t.state === 'blocked').length;
     const sentBack = mine.filter((r) => r.status === 'sent_back').length;
     const inQa = mine.filter((r) => IN_QA.includes(r.status)).length;

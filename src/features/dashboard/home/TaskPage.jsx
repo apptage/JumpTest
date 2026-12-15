@@ -9,6 +9,16 @@ import { Pill, SkeletonList, DataTable } from '@shared/dashboard-kit.jsx';
 import { RecordHead, Section } from '@shared/layout-kit.jsx';
 import { SEVERITY_ORDER, BUG_STATUS_ORDER } from '@/constants.js';
 import { WBS_STATUSES, formatDuration, isActiveBug } from '@/constants.js';
+
+// "assigned to A", or "A (frontend) · B (backend)" when two people share it
+function ownerLine(item, name) {
+  const f = item.assignedTo;
+  const b = item.backendAssignedTo;
+  if (!f && !b) return 'not assigned';
+  if (!b || b === f) return <>assigned to <strong>{name(f)}</strong></>;
+  if (!f) return <><strong>{name(b)}</strong> on backend</>;
+  return <><strong>{name(f)}</strong> frontend · <strong>{name(b)}</strong> backend</>;
+}
 import { StartWorkButton } from '@features/timer';
 
 const muted = { fontSize: 12, color: 'var(--color-text-tertiary)' };
@@ -67,7 +77,7 @@ export function TaskPage({ taskId, user, projectsById, profilesById, teams, isEx
   ].filter(Boolean);
   const status = WBS_STATUSES[item.status] || { label: item.status };
   const canTime = item.type !== 'milestone' && item.status !== 'completed'
-    && (canManageProject || user.role !== 'Developer' || item.assignedTo === user.id || !item.assignedTo);
+    && (canManageProject || user.role !== 'Developer' || item.assignedTo === user.id || item.backendAssignedTo === user.id || !item.assignedTo);
   const openBugs = bugs.filter(isActiveBug);
 
   const history = [
@@ -103,7 +113,7 @@ export function TaskPage({ taskId, user, projectsById, profilesById, teams, isEx
         </>}
         context={<span>
           {[project?.name, item.platformType, item.module].filter(Boolean).join(' · ')}
-          {' · '}{item.assignedTo ? <>assigned to <strong>{name(item.assignedTo)}</strong></> : 'not assigned'}
+          {' · '}{ownerLine(item, name)}
         </span>}
         actions={<>
           <button style={ghostButton} onClick={() => onOpenPlan(item.projectId)}>Open in plan</button>
@@ -178,7 +188,8 @@ export function TaskPage({ taskId, user, projectsById, profilesById, teams, isEx
           <SideBox title="Task">
             <dl className="ps-facts">
               <dt>Status</dt><dd><Pill label={status.label} tone={STATUS_TONE[item.status] || 'neutral'} /></dd>
-              <dt>Assigned to</dt><dd>{item.assignedTo ? name(item.assignedTo) : item.status === 'completed' ? <span className="ps-muted">No one</span> : <span style={{ color: 'var(--tone-warning-fg)', fontWeight: 600 }}>! Not assigned</span>}</dd>
+              <dt>Frontend</dt><dd>{item.assignedTo ? name(item.assignedTo) : item.status === 'completed' ? <span className="ps-muted">No one</span> : <span style={{ color: 'var(--tone-warning-fg)', fontWeight: 600 }}>! Not assigned</span>}</dd>
+              <dt>Backend</dt><dd>{item.backendAssignedTo ? name(item.backendAssignedTo) : <span className="ps-muted">No one</span>}</dd>
               {item.module && <><dt>Module</dt><dd>{item.module}</dd></>}
               {item.platformType && <><dt>Platform</dt><dd>{item.platformType}</dd></>}
               {item.priority && <><dt>Priority</dt><dd style={{ textTransform: 'capitalize' }}>{item.priority}</dd></>}

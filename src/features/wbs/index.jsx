@@ -769,7 +769,12 @@ function WbsItemRow({ item, qa, role, canManage, canEdit, profiles, bugs = [], m
     );
   }
 
-  const owner = item.assignedTo ? profiles.find((p) => p.id === item.assignedTo)?.name : null;
+  const nameOf = (id) => (id ? profiles.find((p) => p.id === id)?.name || 'Someone' : null);
+  const fe = nameOf(item.assignedTo);
+  const be = nameOf(item.backendAssignedTo);
+  // one name when one person does both; "A / B" when frontend and backend differ
+  const owner = fe && be && fe !== be ? `${fe} / ${be}` : fe || (be ? `${be} (backend)` : null);
+  const ownerTitle = fe || be ? `Frontend: ${fe || 'nobody'} · Backend: ${be || 'nobody'}` : 'Not assigned';
   const menu = [
     canEdit && { label: item.devComments ? 'Edit note' : 'Add note', onSelect: () => { setNote(item.devComments); setNoteOpen(true); } },
     canManage && { label: 'Edit task', onSelect: () => { setF(item); setEditing(true); } },
@@ -820,7 +825,7 @@ function WbsItemRow({ item, qa, role, canManage, canEdit, profiles, bugs = [], m
         )}
       </div>
       <div role="cell" className="wbs-c-qa"><WbsQaCell qa={qa} role={role} profiles={profiles} onApprove={() => onApproveQa([item.id])} /></div>
-      <div role="cell" className="wbs-c-owner" title={owner || 'Not assigned'} style={{ fontSize: 12, color: owner ? 'var(--color-text-secondary)' : 'var(--color-text-tertiary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{owner || '—'}</div>
+      <div role="cell" className="wbs-c-owner" title={ownerTitle} style={{ fontSize: 12, color: owner ? 'var(--color-text-secondary)' : 'var(--color-text-tertiary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{owner || '—'}</div>
       <div role="cell" className="wbs-c-prio"><PriorityTag value={item.priority} /></div>
       <div role="cell" className="wbs-c-time" style={{ display: 'flex', alignItems: 'center', gap: 6, justifyContent: 'flex-end' }}>
         {hours > 0 && <span className="tnum" title={`${formatDuration(hours)} logged on this task`} style={{ fontSize: 12, color: 'var(--color-text-secondary)' }}>{formatDuration(hours)}</span>}
@@ -931,14 +936,19 @@ function ModuleCard({ group, timerTasks = [], canTime = null, qaByItem, role, ca
   const moduleLabel = module || 'General';
   const done = pctDone(items);
   const est = latestEst(items);
-  const assigneeIds = [...new Set(items.map((i) => i.assignedTo).filter(Boolean))];
-  const moduleAssignee = assigneeIds.length === 1 ? profiles.find((p) => p.id === assigneeIds[0]) : null;
-  const assigneeLabel = moduleAssignee ? moduleAssignee.name : assigneeIds.length > 1 ? 'Mixed' : 'Unassigned';
+  const slotIds = (k) => [...new Set(items.map((i) => i[k]).filter(Boolean))];
+  const assigneeIds = slotIds('assignedTo');
+  const backendIds = slotIds('backendAssignedTo');
+  const slotLabel = (ids) => (ids.length === 1 ? profiles.find((p) => p.id === ids[0])?.name || 'Someone' : ids.length > 1 ? 'Mixed' : 'Unassigned');
+  const assigneeLabel = slotLabel(assigneeIds);
+  const backendLabel = slotLabel(backendIds);
+  const slotNow = (ids) => (ids.length === 1 ? ids[0] : ids.length > 1 ? '__mixed' : '');
 
   const track = items[0]?.track || 'scope';
-  const ownerNow = assigneeIds.length === 1 ? assigneeIds[0] : assigneeIds.length > 1 ? '__mixed' : '';
-  const [meta, setMeta] = useState({ module: moduleLabel === 'General' ? '' : module, platform, est: est || '', assignee: ownerNow, track });
-  const openMeta = () => { setMeta({ module: module || '', platform: platform || '', est: est || '', assignee: ownerNow, track }); setMetaOpen(true); };
+  const ownerNow = slotNow(assigneeIds);
+  const backendNow = slotNow(backendIds);
+  const [meta, setMeta] = useState({ module: moduleLabel === 'General' ? '' : module, platform, est: est || '', assignee: ownerNow, backend: backendNow, track });
+  const openMeta = () => { setMeta({ module: module || '', platform: platform || '', est: est || '', assignee: ownerNow, backend: backendNow, track }); setMetaOpen(true); };
 
   const add = async () => {
     const t = text.trim();
@@ -965,7 +975,8 @@ function ModuleCard({ group, timerTasks = [], canTime = null, qaByItem, role, ca
         </span>
         <span className="tnum" style={{ fontSize: 12, fontWeight: 700, color: done === 100 ? 'var(--success)' : 'var(--color-text-secondary)' }}>{done}%</span>
         {est && <span style={metaItem}>Target <b style={{ color: 'var(--color-text-secondary)', fontWeight: 600 }}>{est}</b></span>}
-        <span style={metaItem}>Lead <b style={{ color: 'var(--color-text-secondary)', fontWeight: 600 }}>{assigneeLabel}</b></span>
+        <span style={metaItem} title="Builds the screens of this module">Frontend <b style={{ color: 'var(--color-text-secondary)', fontWeight: 600 }}>{assigneeLabel}</b></span>
+        {(backendIds.length > 0 || assigneeIds.length > 0) && <span style={metaItem} title="Builds the API of this module">Backend <b style={{ color: 'var(--color-text-secondary)', fontWeight: 600 }}>{backendLabel}</b></span>}
         <span style={{ flex: 1 }} />
         {!collapsed && canManage && !adderOpen && <button style={{ ...linkBtn, color: 'var(--brand)' }} onClick={() => setAdderOpen(true)}>+ Add task</button>}
         {timerTasks.length > 1 && <StartWorkButton label="Start module" projectId={timerTasks[0].projectId} work={multiWork(timerTasks)} />}
@@ -982,10 +993,15 @@ function ModuleCard({ group, timerTasks = [], canTime = null, qaByItem, role, ca
           <input aria-label="Module name" style={inputStyle} value={meta.module} placeholder="Module name" onChange={(e) => setMeta((m) => ({ ...m, module: e.target.value }))} />
           <input aria-label="Platform" style={inputStyle} list="wbs-platforms" value={meta.platform} placeholder="Platform" onChange={(e) => setMeta((m) => ({ ...m, platform: e.target.value }))} />
           <input aria-label="Target date" style={inputStyle} value={meta.est} placeholder="Target date" onChange={(e) => setMeta((m) => ({ ...m, est: e.target.value }))} />
-          <select aria-label="Assignee" style={inputStyle} value={meta.assignee} onChange={(e) => setMeta((m) => ({ ...m, assignee: e.target.value }))}>
-            {assigneeIds.length > 1 && <option value="__mixed">Mixed (keep as is)</option>}
-            <option value="">Unassigned</option>
-            {profiles.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+          <select aria-label="Frontend developer" title="Frontend developer" style={inputStyle} value={meta.assignee} onChange={(e) => setMeta((m) => ({ ...m, assignee: e.target.value }))}>
+            {assigneeIds.length > 1 && <option value="__mixed">Frontend: mixed (keep)</option>}
+            <option value="">Frontend: nobody</option>
+            {profiles.map((p) => <option key={p.id} value={p.id}>Frontend: {p.name}</option>)}
+          </select>
+          <select aria-label="Backend developer" title="Backend developer" style={inputStyle} value={meta.backend} onChange={(e) => setMeta((m) => ({ ...m, backend: e.target.value }))}>
+            {backendIds.length > 1 && <option value="__mixed">Backend: mixed (keep)</option>}
+            <option value="">Backend: nobody</option>
+            {profiles.map((p) => <option key={p.id} value={p.id}>Backend: {p.name}</option>)}
           </select>
           <select aria-label="WBS tab" style={inputStyle} value={meta.track} onChange={(e) => setMeta((m) => ({ ...m, track: e.target.value }))}>
             {moveTargets(track, ongoingSupport).map((t) => <option key={t} value={t}>{wbsTrackLabel(t)}</option>)}
@@ -1000,6 +1016,7 @@ function ModuleCard({ group, timerTasks = [], canTime = null, qaByItem, role, ca
                   platform_type: meta.platform.trim(),
                   estimated_completion_date: meta.est.trim(),
                   ...(meta.assignee !== ownerNow && meta.assignee !== '__mixed' ? { assigned_to: meta.assignee || null } : {}),
+                  ...(meta.backend !== backendNow && meta.backend !== '__mixed' ? { backend_assigned_to: meta.backend || null } : {}),
                   ...(meta.track !== track ? { track: meta.track } : {}),
                 });
                 setMetaOpen(false);
@@ -1132,7 +1149,7 @@ export function WbsPage({ user, projects, profiles = [], showToast, releases: re
     ]);
   }, [releases, items, user.id]);
   const canTimeTask = (i) => {
-    if (canManage || user.role !== 'Developer' || i.assignedTo === user.id) return true;
+    if (canManage || user.role !== 'Developer' || i.assignedTo === user.id || i.backendAssignedTo === user.id) return true;
     if (i.assignedTo) return false;
     const pt = partKey(i.platformType);
     return !pt || !myPlatforms.size || myPlatforms.has(pt);
@@ -1278,23 +1295,29 @@ export function WbsPage({ user, projects, profiles = [], showToast, releases: re
   const addTaskToGroup = (group, title) => {
     const all = wholeModule(group);
     const est = latestEst(all);
-    const assigneeIds = [...new Set(all.map((i) => i.assignedTo).filter(Boolean))];
+    const one = (k) => { const ids = [...new Set(all.map((i) => i[k]).filter(Boolean))]; return ids.length === 1 ? ids[0] : null; };
     return run(() => api.createWbsItem(projectId, {
       title,
       platformType: group.platform,
       module: group.module,
       estimatedCompletionDate: est || '',
-      assignedTo: assigneeIds.length === 1 ? assigneeIds[0] : null,
+      assignedTo: one('assignedTo'),
+      backendAssignedTo: one('backendAssignedTo'),
       position: items.length,
       track,
     }));
   };
   // Assign panel: one update per new owner
+  // changes: [{ ids, column: 'assigned_to' | 'backend_assigned_to', owner }]; one request per column + owner
   const saveAssignments = async (changes, { modules, tasks }) => {
-    const byOwner = new Map();
-    changes.forEach((c) => byOwner.set(c.assignedTo, [...(byOwner.get(c.assignedTo) || []), ...c.ids]));
+    const groups = new Map();
+    changes.forEach((c) => {
+      const k = `${c.column}|${c.owner || ''}`;
+      if (!groups.has(k)) groups.set(k, { column: c.column, owner: c.owner || null, ids: [] });
+      groups.get(k).ids.push(...c.ids);
+    });
     try {
-      for (const [owner, ids] of byOwner) await api.updateWbsItems(ids, { assigned_to: owner });
+      await Promise.all([...groups.values()].map((g) => api.updateWbsItems(g.ids, { [g.column]: g.owner })));
       showToast(`${tasks} task${tasks === 1 ? '' : 's'} in ${modules} module${modules === 1 ? '' : 's'} assigned`);
     } catch (e) {
       showToast(e.message, 'error');
@@ -1308,12 +1331,13 @@ export function WbsPage({ user, projects, profiles = [], showToast, releases: re
     run(async () => {
       const all = wholeModule(group);
       // a new owner takes every task, completed ones too (status untouched)
-      const { assigned_to: owner, ...rest0 } = patch;
+      const { assigned_to: owner, backend_assigned_to: backendOwner, ...rest0 } = patch;
       const held = all.filter((i) => holdsForSqa(i, patch.track)).map((i) => i.id);
       const rest = all.map((i) => i.id).filter((id) => !held.includes(id));
       await api.updateWbsItems(rest, rest0);
       if (held.length) await api.updateWbsItems(held, { ...rest0, status: 'in_qa', actual_completion_date: null });
-      if (owner !== undefined) await api.updateWbsItems(all.map((i) => i.id), { assigned_to: owner });
+      const owners = { ...(owner !== undefined ? { assigned_to: owner } : {}), ...(backendOwner !== undefined ? { backend_assigned_to: backendOwner } : {}) };
+      if (Object.keys(owners).length) await api.updateWbsItems(all.map((i) => i.id), owners);
     }, patch.track ? `Module moved to ${wbsTrackLabel(patch.track)}` : 'Module updated');
   // mark every task in a module completed — optimistic + background bulk update
   const completeModule = async (group) => {

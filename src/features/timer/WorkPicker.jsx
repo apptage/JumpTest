@@ -119,14 +119,15 @@ export function useProjectWork(project, user) {
     const myPlatformNames = [...new Set([
       ...(relQ.data || []).filter((r) => r.submittedById === me && norm(r.wbsPlatformType)).map((r) => r.wbsPlatformType.trim()),
     ])];
-    const taskOk = (i) => manager || !isDev || i.assignedTo === me
+    // the Frontend or Backend owner; an unowned task on a part they build
+    const taskOk = (i) => manager || !isDev || i.assignedTo === me || i.backendAssignedTo === me
       || (!i.assignedTo && (!norm(i.platformType) || !myPlatforms.size || myPlatforms.has(partKey(i.platformType))));
     const bugOk = (r) => manager || (isQaRole(user) ? !r || r.assignedQa === me || !r.assignedQa : r?.submittedById === me);
     const buildOk = (r) => manager || r.assignedQa === me || (!r.assignedQa && isQaRole(user));
     const tasks = !withWbs ? [] : (wbsQ.data || [])
       .filter((i) => i.type !== 'milestone' && i.status !== 'completed' && taskOk(i))
       .map((i) => ({
-        type: 'wbs', itemId: i.id, title: i.title || 'Task', module: i.module || '', mine: i.assignedTo === me,
+        type: 'wbs', itemId: i.id, title: i.title || 'Task', module: i.module || '', mine: i.assignedTo === me || i.backendAssignedTo === me,
         group: [i.track && i.track !== 'scope' ? wbsTrackLabel(i.track) : '', i.platformType, i.module || 'No module'].filter(Boolean).join(' · '),
       }));
     const cms = !withCms ? [] : (cmsQ.data || [])

@@ -8,6 +8,9 @@
 
 import { WBS_TRACK_ORDER, wbsTrackLabel, isActiveBug, isSqaTrack, isBlockingSeverity, formatVersion } from '@/constants.js';
 
+// a task has a Frontend owner (assignedTo) and a Backend owner; one person can be both
+export const ownsTask = (t, id) => !!id && (t.assignedTo === id || t.backendAssignedTo === id);
+
 export const workItems = (items) => (items || []).filter((i) => i.type !== 'milestone');
 
 /* done/total as a %, never rounding up to a false 100: 223 of 224 reads 99%. */

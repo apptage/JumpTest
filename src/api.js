@@ -482,7 +482,8 @@ export function mapWbsItem(t) {
     actualCompletionDate: t.actual_completion_date || null,
     qaApprovedBy: t.qa_approved_by || null,
     qaApprovedAt: t.qa_approved_at || null,
-    assignedTo: t.assigned_to || null,
+    assignedTo: t.assigned_to || null, // Frontend owner
+    backendAssignedTo: t.backend_assigned_to || null,
     priority: t.priority || '',
     position: t.position,
   };
@@ -518,6 +519,7 @@ export async function createWbsItem(projectId, item) {
     estimatedCompletionDate = '',
     priority = null,
     assignedTo = null,
+    backendAssignedTo = null,
     type = 'task',
     position = 0,
     track = 'scope',
@@ -537,6 +539,7 @@ export async function createWbsItem(projectId, item) {
       estimated_completion_date: estimatedCompletionDate,
       priority,
       assigned_to: assignedTo,
+      ...(backendAssignedTo ? { backend_assigned_to: backendAssignedTo } : {}),
       position,
       ...(track !== 'scope' ? { track } : {}), // column default covers 'scope'
     })
@@ -645,14 +648,16 @@ export async function upsertWbsPlatformTarget(projectId, platformType, { complet
 }
 
 // bulk metadata patch across a set of items (module-level fields: platform_type,
-// module, estimated_completion_date, assigned_to). Does NOT touch status.
+// module, estimated_completion_date, assigned_to, backend_assigned_to). Does NOT touch status.
 export async function updateWbsItems(ids, patch) {
   if (!ids || !ids.length) return;
-  const { error } = await supabase
-    .from('wbs_items')
-    .update({ ...patch, updated_at: new Date().toISOString() })
-    .in('id', ids);
-  if (error) throw error;
+  const row = { ...patch, updated_at: new Date().toISOString() };
+  // ids travel in the URL: chunk big lists so a request never gets too long
+  const CHUNK = 150;
+  for (let i = 0; i < ids.length; i += CHUNK) {
+    const { error } = await supabase.from('wbs_items').update(row).in('id', ids.slice(i, i + CHUNK));
+    if (error) throw error;
+  }
 }
 export async function reorderWbsItems(orderedIds) {
   await reorderRows('wbs_items', orderedIds);

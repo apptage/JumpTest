@@ -15,7 +15,7 @@ import { SubTabs, DataTable, Pill, TONES, SkeletonList, Skeleton } from '@shared
 import { SummaryStrip, CountChips, Section, RecordHead } from '@shared/layout-kit.jsx';
 import { relativeTime, StatusAge, Pager } from '@shared/ui-kit.jsx';
 import { ProjectInfoTab } from '@features/project-info';
-import { computeProjectWbsHealth, computeCompositeHealth, milestoneLabel, liveBugs } from '@shared/wbsMetrics.js';
+import { computeProjectWbsHealth, computeCompositeHealth, milestoneLabel, liveBugs, ownsTask } from '@shared/wbsMetrics.js';
 import { useProjectHealth } from '@shared/useProjectHealth.js';
 import { HEALTH_RULES_TEXT } from '@shared/projectHealth.js';
 import { computeReleaseMetrics } from '@shared/releaseMetrics.js';
@@ -197,7 +197,7 @@ function OverviewTab({ project, rel, pbugs, wh, wbsLoading, relLoading = false, 
 function TeamTab({ project, members, profiles, profilesById, wbsItems, rel, pbugs, hoursByUser = {}, canManage, currentUser, isSubmitting, onAddMember, onUpdateMember, onRemoveMember }) {
   const memberRows = members.map((mem) => {
     const prof = profilesById[mem.userId];
-    const assigned = wbsItems.filter((i) => i.assignedTo === mem.userId).length;
+    const assigned = wbsItems.filter((i) => ownsTask(i, mem.userId)).length;
     const activeBuilds = rel.filter((r) => r.submittedById === mem.userId && isActiveStatus(r.status)).length;
     const openBugs = pbugs.filter((b) => b.createdById === mem.userId && isActiveBug(b)).length;
     // completed time only — an open timer has no hours yet

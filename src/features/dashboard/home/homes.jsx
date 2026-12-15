@@ -19,6 +19,7 @@ import { hasCms, slaLevel, isBlockingSeverity, SLA_HOURS, projectInTeam } from '
 import { IconUpload } from '@/icons.jsx';
 import { buildContext, normaliseTasks, bugOwnerId, releaseLabel } from './metrics.js';
 import { projectStats, personStats, teamStats, peopleWithoutTeam, IN_QA, DAY, plural, N, fmtDay } from './model.js';
+import { ownsTask } from '@shared/wbsMetrics.js';
 import {
   St, C, HomeHead, TeamSelect, ScopeFixed, PeriodSeg, AboveLine, Matrix, Strip, Facts, Bars, Note, CellPanel, worse, meter,
 } from './matrix.jsx';
@@ -708,7 +709,7 @@ export function DevHome({ user, teams, profiles, projects, scopeProjectIds, canS
     if (r.status === 'sent_back') { const x = get(r.projectId); x.sentBack += 1; x.oldestBack = x.oldestBack || r; }
   });
   ctx.tasks.forEach((t) => {
-    if (t.assignedTo !== user.id) return;
+    if (!ownsTask(t, user.id)) return;
     const x = get(t.projectId);
     x.tasks += 1;
     if (t.state === 'doing' || t.state === 'blocked') x.active += 1;

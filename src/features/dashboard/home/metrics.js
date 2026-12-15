@@ -7,6 +7,7 @@ import { isActiveBug, slaLevel, bugSlaLevel, isBlockingSeverity, STATUSES } from
 import { statusSince } from '@shared/ui-kit.jsx';
 import { filterBugs } from '@shared/filters.js';
 import { computeProjectSummaries, computeReleaseMetrics } from '@shared/releaseMetrics.js';
+import { ownsTask } from '@shared/wbsMetrics.js';
 
 const DAY = 86_400_000;
 export const ageDays = (iso, now = Date.now()) => (iso ? Math.max(0, Math.floor((now - new Date(iso).getTime()) / DAY)) : 0);
@@ -48,7 +49,7 @@ export function normaliseTasks(wbsItems = [], cmsTasks = []) {
   wbsItems.forEach((i) => {
     const s = WBS_TASK[i.status];
     if (!s || i.type === 'module') return;
-    out.push({ id: `w-${i.id}`, kind: 'wbs', projectId: i.projectId, title: i.title, state: s[0], statusLabel: s[1], priority: i.priority || null, due: parseDue(i.estimatedCompletionDate), assignedTo: i.assignedTo });
+    out.push({ id: `w-${i.id}`, kind: 'wbs', projectId: i.projectId, title: i.title, state: s[0], statusLabel: s[1], priority: i.priority || null, due: parseDue(i.estimatedCompletionDate), assignedTo: i.assignedTo, backendAssignedTo: i.backendAssignedTo || null });
   });
   cmsTasks.forEach((t) => {
     const s = CMS_TASK[t.status];
@@ -240,7 +241,7 @@ export function peopleWorkload(ctx, people) {
       const bugsToFix = ctx.activeBugs.filter((b) => bugOwnerId(ctx, b) === p.id && (needsDevWork(b) || b.status === 'disputed'));
       const reviews = ctx.activeReleases.filter((r) => r.assignedQa === p.id && (r.status === 'qa_pending' || r.status === 'qa_in_progress')).length;
       const retests = p.role === 'QA' ? ctx.activeBugs.filter((b) => b.status === 'fixed' && ctx.releaseById[b.releaseId]?.assignedQa === p.id).length : 0;
-      const tasks = ctx.tasks.filter((t) => t.assignedTo === p.id);
+      const tasks = ctx.tasks.filter((t) => ownsTask(t, p.id));
       const tasksActive = tasks.filter((t) => t.state === 'doing' || t.state === 'blocked').length;
       const overdue = tasks.filter((t) => isOverdue(t, ctx.now)).length;
       const blocking = bugsToFix.filter((b) => isBlockingSeverity(b.severity)).length;
@@ -337,7 +338,7 @@ export function attentionForDeveloper(ctx, { me }) {
   const minor = myBugs.filter((b) => needsDevWork(b) && !isBlockingSeverity(b.severity));
   const disputed = myBugs.filter((b) => b.status === 'disputed');
   const sentBack = ctx.activeReleases.filter((r) => r.submittedById === me.id && r.status === 'sent_back');
-  const myTasks = ctx.tasks.filter((t) => t.assignedTo === me.id);
+  const myTasks = ctx.tasks.filter((t) => ownsTask(t, me.id));
   const overdue = sortTasks(myTasks.filter((t) => isOverdue(t, ctx.now)), ctx.now);
   const soon = sortTasks(myTasks.filter((t) => dueSoon(t, ctx.now)), ctx.now);
   const blocked = myTasks.filter((t) => t.state === 'blocked');
