@@ -233,6 +233,33 @@ export function Bars({ title, rows, empty = 'Nothing to show.' }) {
     </div>
   );
 }
+/* The items behind a number, each one openable.
+   rows: [{ key, label, note, tag, tagK, onClick }]; long lists show the first few */
+export function Items({ title, rows, empty = 'None', limit = 6 }) {
+  const [all, setAll] = useState(false);
+  const shown = all ? rows : rows.slice(0, limit);
+  return (
+    <div className="hm-items">
+      <p className="hm-sec-t">{title} <span className="hm-muted">· {rows.length}</span></p>
+      {rows.length ? shown.map((r) => (
+        <div key={r.key} className="hm-item-row">
+          <span className="hm-item-main">
+            {r.onClick
+              ? <button type="button" className="hm-lk" title={r.label} onClick={r.onClick}>{r.label}</button>
+              : <span className="hm-lk-static">{r.label}</span>}
+            {r.note && <span className="hm-item-note">{r.note}</span>}
+          </span>
+          {r.tag && <St k={r.tagK}>{r.tag}</St>}
+        </div>
+      )) : <span className="hm-muted">{empty}</span>}
+      {rows.length > limit && (
+        <button type="button" className="hm-lk hm-item-more" onClick={() => setAll((v) => !v)}>
+          {all ? 'Show fewer' : `Show all ${rows.length}`}
+        </button>
+      )}
+    </div>
+  );
+}
 export function Note({ children }) {
   return <div className="hm-note">{children}</div>;
 }

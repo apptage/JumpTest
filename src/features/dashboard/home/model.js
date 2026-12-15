@@ -48,6 +48,8 @@ export function projectStats(ctx, { facts = {}, healthById = {}, wbsRows = [], c
   const get = (id) => (by[id] = by[id] || {
     id, tasks: 0, done: 0, cmsDone: 0, cmsTotal: 0, blocking: 0, critical: 0, inQa: 0, overLimit: 0, noTester: 0,
     retests: 0, decisions: 0, sentBack: 0, approvedPeriod: 0, lastBuild: null, overdue: [], dueSoon: [],
+    // the items behind the numbers, so panels can list them
+    lists: { blocking: [], inQa: [], retests: [], decisions: [], sentBack: [] },
   });
   ctx.projects.forEach((p) => {
     const s = get(p.id);
@@ -72,10 +74,11 @@ export function projectStats(ctx, { facts = {}, healthById = {}, wbsRows = [], c
     const s = get(r.projectId);
     if (IN_QA.includes(r.status)) {
       s.inQa += 1;
+      s.lists.inQa.push(r);
       if (r.status !== 'qa_done' && slaLevel(r.status, statusSince(r)) === 'over') s.overLimit += 1;
       if (r.status === 'qa_pending' && !r.assignedQa) s.noTester += 1;
     }
-    if (r.status === 'sent_back') s.sentBack += 1;
+    if (r.status === 'sent_back') { s.sentBack += 1; s.lists.sentBack.push(r); }
   });
   ctx.releases.forEach((r) => {
     const s = get(r.projectId);
@@ -86,10 +89,10 @@ export function projectStats(ctx, { facts = {}, healthById = {}, wbsRows = [], c
     const r = ctx.releaseById[b.releaseId];
     if (!r) return;
     const s = get(r.projectId);
-    if (isBlockingSeverity(b.severity)) s.blocking += 1;
+    if (isBlockingSeverity(b.severity)) { s.blocking += 1; s.lists.blocking.push({ ...b, rel: r }); }
     if (b.severity === 'critical') s.critical += 1;
-    if (b.status === 'fixed') s.retests += 1;
-    if (b.status === 'pending_tl') s.decisions += 1;
+    if (b.status === 'fixed') { s.retests += 1; s.lists.retests.push({ ...b, rel: r }); }
+    if (b.status === 'pending_tl') { s.decisions += 1; s.lists.decisions.push({ ...b, rel: r }); }
   });
   Object.values(by).forEach((s) => {
     s.pct = s.tasks ? pct(s.done, s.tasks) : s.cmsTotal ? pct(s.cmsDone, s.cmsTotal) : null;
@@ -109,9 +112,12 @@ export function personStats(ctx, people, { periodDays = 30 } = {}) {
     const toTest = ctx.activeReleases.filter((r) => r.assignedQa === p.id && (r.status === 'qa_pending' || r.status === 'qa_in_progress'));
     const retests = ctx.activeBugs.filter((b) => b.status === 'fixed' && ctx.releaseById[b.releaseId]?.assignedQa === p.id);
     const tasks = ctx.tasks.filter((t) => ownsTask(t, p.id));
-    const tasksActive = tasks.filter((t) => t.state === 'doing' || t.state === 'blocked').length;
-    const sentBack = mine.filter((r) => r.status === 'sent_back').length;
-    const inQa = mine.filter((r) => IN_QA.includes(r.status)).length;
+    const activeList = tasks.filter((t) => t.state === 'doing' || t.state === 'blocked');
+    const tasksActive = activeList.length;
+    const sentBackList = mine.filter((r) => r.status === 'sent_back');
+    const inQaList = mine.filter((r) => IN_QA.includes(r.status));
+    const sentBack = sentBackList.length;
+    const inQa = inQaList.length;
     const blocking = bugsToFix.filter((b) => isBlockingSeverity(b.severity)).length;
     // in the period
     const submittedP = ctx.releases.filter((r) => r.submittedById === p.id && new Date(r.createdAt).getTime() >= since);
@@ -125,6 +131,8 @@ export function personStats(ctx, people, { periodDays = 30 } = {}) {
       tasks: tasks.length, tasksActive, sentBack, inQa, load,
       approvedP: m.approved, sentBackP: m.rejected, decidedP: m.decided, firstTimeP: m.decided ? m.passRate : null,
       testedP, verifiedP,
+      // the items behind each number, so the panel can list them
+      lists: { tasks: activeList, bugs: bugsToFix, toTest, retests, sentBack: sentBackList, inQa: inQaList },
     };
   });
   return rows.sort((a, b) => b.load - a.load || a.name.localeCompare(b.name));

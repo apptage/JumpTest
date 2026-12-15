@@ -7,7 +7,7 @@
      QA               rows: projects with my testing · to test, re-tests, past limit, waiting for a tester
    Altitude: the Manager and Admin see each team's signal; the build-by-build and
    bug-by-bug work stays with the Team Lead, the Developer and QA. */
-import { useMemo, useState } from 'react';
+import { useMemo, useState, Fragment } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import * as api from '@/api.js';
 import { primaryButton, ghostButton } from '@/ui.jsx';
@@ -15,13 +15,13 @@ import { useMetricsData, daysAgo } from '@shared/useMetricsData.js';
 import { useProjectHealth } from '@shared/useProjectHealth.js';
 import { computeReleaseMetrics } from '@shared/releaseMetrics.js';
 import { statusSince } from '@shared/ui-kit.jsx';
-import { hasCms, slaLevel, isBlockingSeverity, SLA_HOURS, projectInTeam } from '@/constants.js';
+import { hasCms, slaLevel, isBlockingSeverity, SLA_HOURS, projectInTeam, STATUSES, BUG_STATUSES } from '@/constants.js';
 import { IconUpload } from '@/icons.jsx';
-import { buildContext, normaliseTasks, bugOwnerId, releaseLabel } from './metrics.js';
+import { buildContext, normaliseTasks, bugOwnerId, releaseLabel, ageDays, ageText } from './metrics.js';
 import { projectStats, personStats, teamStats, peopleWithoutTeam, IN_QA, DAY, plural, N, fmtDay } from './model.js';
 import { ownsTask } from '@shared/wbsMetrics.js';
 import {
-  St, C, HomeHead, TeamSelect, ScopeFixed, PeriodSeg, AboveLine, Matrix, Strip, Facts, Bars, Note, CellPanel, worse, meter,
+  St, C, Items, HomeHead, TeamSelect, ScopeFixed, PeriodSeg, AboveLine, Matrix, Strip, Facts, Bars, Note, CellPanel, worse, meter,
 } from './matrix.jsx';
 
 const STAFF = ['Developer', 'QA', 'Team Lead', 'Project Manager'];
@@ -153,6 +153,32 @@ function projectCell(s, key, mx) {
 const maxOf = (list, k) => Math.max(0, ...list.map((x) => (typeof k === 'function' ? k(x) : x[k]) || 0));
 
 /* ======================= shared panels ======================= */
+/* Every number in a panel is followed by the items behind it, each one openable
+   (same rows for every role; only which numbers a role sees differs). */
+const SEV_K = { critical: 'risk', major: 'warn', minor: 'neutral' };
+const SEV_RANK = { critical: 0, major: 1, minor: 2 };
+const cap = (x) => (x ? x[0].toUpperCase() + x.slice(1) : '');
+const vName = (rel) => (rel ? `v${String(rel.version || '').replace(/^v/i, '')}` : null);
+const bySeverity = (list) => list.slice().sort((a, b) => (SEV_RANK[a.severity] ?? 3) - (SEV_RANK[b.severity] ?? 3));
+const oldestFirst = (list) => list.slice().sort((a, b) => new Date(statusSince(a)) - new Date(statusSince(b)));
+/* opts.build(rel) names the build (with its project when the panel spans projects) */
+function bugItem(b, nav, { build = vName, rel = b.rel } = {}) {
+  return {
+    key: b.id, label: b.title,
+    note: [build(rel), BUG_STATUSES[b.status]?.label, `open ${ageText(ageDays(b.createdAt))}`].filter(Boolean).join(' · '),
+    tag: cap(b.severity), tagK: SEV_K[b.severity] || 'neutral',
+    onClick: () => nav.go(`/bugs/${b.id}`),
+  };
+}
+function buildItem(x, nav, { name = vName, extra = null } = {}) {
+  return {
+    key: x.id, label: name(x),
+    note: [extra, `${STATUSES[x.status]?.label || x.status} for ${ageText(ageDays(statusSince(x)))}`].filter(Boolean).join(' · '),
+    tag: x.status !== 'sent_back' && x.status !== 'qa_done' && slaLevel(x.status, statusSince(x)) === 'over' ? 'Past the QA limit' : null, tagK: 'warn',
+    onClick: () => nav.release(x.id),
+  };
+}
+
 function projectPanel(s, nav, extra = {}) {
   const p = s.project;
   const o = s.overdue[0];
@@ -172,6 +198,13 @@ function projectPanel(s, nav, extra = {}) {
           ['Dates', o ? `${o.label} passed ${fmtDay(o.date)} · ${o.pct}% done` : s.dueSoon[0] ? `${s.dueSoon[0].label} due in ${plural(s.dueSoon[0].days, 'day')}` : 'Nothing passed or due in 7 days'],
         ]} />
         {extra.note && <Note>{extra.note}</Note>}
+        {s.lists && <>
+          <Items title="Blocking bugs" rows={bySeverity(s.lists.blocking).map((b) => bugItem(b, nav))} empty="No critical or major bugs open" />
+          <Items title="Builds in QA" rows={oldestFirst(s.lists.inQa).map((x) => buildItem(x, nav, { extra: x.assignedQa ? null : 'no tester' }))} empty="No builds in QA" />
+          {s.lists.retests.length > 0 && <Items title="Bugs to re-test" rows={s.lists.retests.map((b) => bugItem(b, nav))} />}
+          {s.lists.decisions.length > 0 && <Items title="Decisions waiting" rows={s.lists.decisions.map((b) => bugItem(b, nav))} />}
+          {s.lists.sentBack.length > 0 && <Items title="Sent back, not resubmitted" rows={s.lists.sentBack.map((x) => buildItem(x, nav, { extra: x.submittedBy ? `by ${x.submittedBy}` : null }))} />}
+        </>}
       </>
     ),
     actions: [
@@ -182,30 +215,55 @@ function projectPanel(s, nav, extra = {}) {
   };
 }
 
-function personPanel(r, normal, nav, period) {
+/* the person panel lists the actual tasks, bugs and builds behind each number;
+   the column that was clicked comes first */
+function personPanel(r, normal, nav, period, ctx, focus) {
   const isQa = r.role === 'QA';
+  const L = r.lists || {};
+  const proj = (id) => ctx?.projectById[id]?.name || 'Project';
+  const build = (x) => (x ? (ctx ? releaseLabel(ctx, x) : vName(x)) : null);
+  const taskRows = (L.tasks || []).map((t) => ({
+    key: t.id, label: t.title,
+    note: [proj(t.projectId), t.kind === 'cms' ? 'CMS' : null, t.due ? `due ${fmtDay(t.due)}` : null].filter(Boolean).join(' · '),
+    tag: t.statusLabel, tagK: t.state === 'blocked' ? 'risk' : 'good',
+    onClick: () => (t.kind === 'wbs' ? nav.go(`/task/${t.id.slice(2)}`) : nav.project(t.projectId)),
+  }));
+  const bugRow = (b) => bugItem(b, nav, { build, rel: ctx?.releaseById[b.releaseId] });
+  const bugs = bySeverity(L.bugs || []);
+  const buildRow = (x, extra) => buildItem(x, nav, { name: build, extra });
+  const tester = (x) => (x.assignedQa ? `tester ${ctx?.profileById[x.assignedQa]?.name || '—'}` : 'no tester');
+  const sections = {
+    work: <Items key="work" title="Tasks in progress" rows={taskRows} empty={r.tasks ? `${r.tasks} open tasks, none in progress` : 'No open tasks'} />,
+    bugs: <Items key="bugs" title="Bugs to fix" rows={bugs.map(bugRow)} empty="No bugs waiting on them" />,
+    qa: isQa ? (
+      <Fragment key="qa">
+        <Items title="Builds to test" rows={(L.toTest || []).map((x) => buildRow(x, `by ${x.submittedBy || '—'}`))} empty="No builds to test" />
+        <Items title="Bugs to re-test" rows={(L.retests || []).map(bugRow)} empty="No re-tests waiting" />
+      </Fragment>
+    ) : null,
+    back: <Items key="back" title="Sent back to them" rows={(L.sentBack || []).map((x) => buildRow(x))} empty="Nothing sent back" />,
+    inqa: <Items key="inqa" title="Their builds in QA" rows={(L.inQa || []).map((x) => buildRow(x, tester(x)))} empty="No builds in QA" />,
+  };
+  const order = isQa ? ['qa', 'work', 'bugs', 'back', 'inqa'] : ['work', 'bugs', 'back', 'inqa', 'qa'];
+  const first = focus === 'load' ? null : focus;
+  const keys = first && sections[first] ? [first, ...order.filter((k) => k !== first)] : order;
   return {
     title: r.name,
     sub: `${r.role} · ${r.load} items waiting · team normal ${normal}`,
     body: (
       <>
-        <Facts items={[
-          ['Tasks in progress', r.tasksActive],
-          ['Bugs to fix', r.bugsToFix ? `${r.bugsToFix} (${r.blocking} blocking)` : 'None'],
-          ['Builds to test', isQa ? r.toTest : '—'],
-          ['Re-tests', isQa ? r.retests : '—'],
-          ['Sent back to them', r.sentBack || 'None'],
-          ['Their builds in QA', r.inQa || 'None'],
-        ]} />
-        <p className="hm-sec-t" style={{ margin: 0 }}>Last {period} days</p>
-        <Facts items={isQa ? [
-          ['Builds tested', r.testedP],
-          ['Bugs verified', r.verifiedP],
-        ] : [
-          ['Builds approved', r.approvedP],
-          ['Builds sent back', r.sentBackP],
-          ['First-time pass', r.firstTimeP == null ? '—' : `${r.firstTimeP}%`],
-        ]} />
+        {keys.map((k) => sections[k]).filter(Boolean)}
+        <div>
+          <p className="hm-sec-t">Last {period} days</p>
+          <Facts items={isQa ? [
+            ['Builds tested', r.testedP],
+            ['Bugs verified', r.verifiedP],
+          ] : [
+            ['Builds approved', r.approvedP],
+            ['Builds sent back', r.sentBackP],
+            ['First-time pass', r.firstTimeP == null ? '—' : `${r.firstTimeP}%`],
+          ]} />
+        </div>
       </>
     ),
     actions: [
@@ -236,8 +294,16 @@ function teamPanel(t, key, nav, { role, period }) {
       </>
     ), actions: [...teamActs, { label: 'Open plans', onClick: () => nav.page('wbs') }] };
   }
+  const withProject = (rel) => (rel ? `${t.ps.find((s) => s.id === rel.projectId)?.project.name || 'Project'} ${vName(rel)}` : null);
+  const all = (k) => t.ps.flatMap((s) => s.lists?.[k] || []);
+  const tester = (x) => (x.assignedQa ? `tester ${t.people.find((r) => r.id === x.assignedQa)?.name || 'outside the team'}` : 'no tester');
   if (key === 'quality') {
-    return { ...base, body: <Bars title={`Projects with blocking bugs · ${t.blocking} in total`} rows={projBars('blocking')} empty="No open critical or major bugs." />,
+    return { ...base, body: (
+      <>
+        <Bars title={`Projects with blocking bugs · ${t.blocking} in total`} rows={projBars('blocking')} empty="No open critical or major bugs." />
+        {t.blocking > 0 && <Items title="The blocking bugs" rows={bySeverity(all('blocking')).map((b) => bugItem(b, nav, { build: withProject }))} />}
+      </>
+    ),
       actions: [...teamActs, { label: 'Open the team\'s bugs', onClick: () => nav.go(`/bugs?team=${t.id}`) }] };
   }
   if (key === 'flow') {
@@ -252,6 +318,9 @@ function teamPanel(t, key, nav, { role, period }) {
           ['Sent back, not resubmitted', t.sentBack],
         ]} />
         <Bars title="Builds in QA, by project" rows={projBars('inQa')} empty="No builds in QA." />
+        {t.inQa > 0 && <Items title="The builds in QA, oldest first" rows={oldestFirst(all('inQa')).map((x) => buildItem(x, nav, { name: withProject, extra: tester(x) }))} />}
+        {t.sentBack > 0 && <Items title="Sent back, not resubmitted" rows={oldestFirst(all('sentBack')).map((x) => buildItem(x, nav, { name: withProject, extra: x.submittedBy ? `by ${x.submittedBy}` : null }))} />}
+        {t.decisions > 0 && <Items title="Decisions waiting" rows={all('decisions').map((b) => bugItem(b, nav, { build: withProject }))} />}
         <Note>
           The Team Lead works these build by build. Here they show how work moves through the team
           {t.lead ? '.' : ', and they are yours until the team has a Team Lead.'}
@@ -669,7 +738,7 @@ export function LeadHome({ user, teams, profiles, projects, scopeProjectIds, can
         compact={mode === 'projects'}
         loading={loading}
         active={cell && [cell.row, cell.col]}
-        onCell={(row, col) => open(row, col, mode === 'people' ? personPanel(row.ref, normal, nav, period) : projectPanel(row.ref, nav, { actions: row.ref.decisions ? [{ label: 'Review decisions', onClick: () => nav.go(`/bugs?project=${row.id}&status=pending_tl`) }] : [] }))}
+        onCell={(row, col) => open(row, col, mode === 'people' ? personPanel(row.ref, normal, nav, period, ctx, col.key) : projectPanel(row.ref, nav, { actions: row.ref.decisions ? [{ label: 'Review decisions', onClick: () => nav.go(`/bugs?project=${row.id}&status=pending_tl`) }] : [] }))}
         foot="Team normal is the middle value of waiting items across your team: bugs to fix, builds to test, re-tests, tasks in progress and builds sent back."
         empty={mode === 'people'
           ? { title: 'Nobody is on this team yet.', text: 'People appear here once an Admin adds them to your team.' }

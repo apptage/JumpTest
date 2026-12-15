@@ -843,6 +843,14 @@ a:hover { text-decoration: underline; }
 .hm-bars { display: grid; }
 .hm-bar-row { display: grid; grid-template-columns: minmax(0, 1fr) 96px 48px; gap: 12px; align-items: center; padding: 7px 0; border-top: 1px solid var(--color-border-tertiary); font-size: 13px; }
 .hm-bar-row:first-of-type { border-top: 0; }
+.hm-items { display: flex; flex-direction: column; }
+.hm-item-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 0; border-top: 1px solid var(--color-border-tertiary); font-size: 13px; }
+.hm-items .hm-sec-t + .hm-item-row { border-top: 0; }
+.hm-item-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.hm-item-main .hm-lk, .hm-item-main .hm-lk-static { font-weight: 500; color: var(--text); white-space: nowrap; }
+.hm-item-note { font-size: 12px; color: var(--color-text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hm-item-row .hm-st { flex-shrink: 0; }
+.hm-item-more { align-self: flex-start; margin-top: 6px; font-size: 12px; color: var(--color-text-secondary); }
 .hm-bar-lbl { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .hm-meter { height: 5px; border-radius: 3px; background: var(--color-border-tertiary); position: relative; }
 .hm-meter b { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 3px; background: var(--tone-neutral-fg); min-width: 2px; }
