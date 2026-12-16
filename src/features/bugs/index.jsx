@@ -235,7 +235,7 @@ export function BugsPage({
 
   const ctx = loadingFirst ? '…' : (
     mine
-      ? <>Your bugs: <strong className="tnum">{listedCount.toLocaleString()}</strong> · {scopeOpen.toLocaleString()} open across the team</>
+      ? <><strong className="tnum">{listedCount.toLocaleString()}</strong> of your bugs listed (every status) · {scopeOpen.toLocaleString()} still open across the team</>
       : <><strong className="tnum" style={{ color: scopeOpen ? 'var(--danger)' : undefined }}>{scopeOpen.toLocaleString()}</strong> open on live builds · full history in Insights</>
   );
 
