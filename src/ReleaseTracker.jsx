@@ -374,6 +374,13 @@ export default function ReleaseTracker() {
     resetAll,
   } = useAppData(session, user, showToast);
 
+  /* the action succeeded but its alert couldn't be saved (api.notify) */
+  useEffect(() => {
+    const onFail = () => showToast('Saved, but the people involved could not be notified. Please tell them directly.', 'error');
+    window.addEventListener('miaro:notify-failed', onFail);
+    return () => window.removeEventListener('miaro:notify-failed', onFail);
+  }, [showToast]);
+
   /* ---- push notifications (FCM) ---- */
   usePush(user, {
     // app is focused → surface as a toast + refresh the bell
@@ -1392,7 +1399,11 @@ export default function ReleaseTracker() {
       await api.markNotificationRead(n.id);
       refetchNotifications();
     }
-    if (n.releaseId) {
+    // open what the alert is about: the bug, else the build
+    if (n.bugId) {
+      go(paths.bug(n.bugId));
+      setShowNotif(false);
+    } else if (n.releaseId) {
       setSelectedId(n.releaseId);
       setShowNotif(false);
     }

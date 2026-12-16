@@ -295,7 +295,7 @@ export function AppHeader({
         {notifOpen && (
           <>
             <div style={{ position: 'fixed', inset: 0, zIndex: 49 }} onClick={onToggleNotif} />
-            <NotificationsDropdown notifications={notifications} onNotifClick={onNotifClick} onMarkAllRead={onMarkAllRead} />
+            <NotificationsDropdown notifications={notifications} onNotifClick={onNotifClick} onMarkAllRead={onMarkAllRead} onClose={onToggleNotif} />
           </>
         )}
       </div>
@@ -517,30 +517,55 @@ function GlobalSearch({ projects, releases, bugs, scopeIds = null, projectsById,
   );
 }
 
-function NotificationsDropdown({ notifications, onNotifClick, onMarkAllRead }) {
+/* the bell list: Today / Earlier, unread first in each, Escape or a click outside closes it */
+function NotificationsDropdown({ notifications, onNotifClick, onMarkAllRead, onClose }) {
+  useEffect(() => {
+    const onKey = (e) => { if (e.key === 'Escape') onClose?.(); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+  const startOfToday = new Date(); startOfToday.setHours(0, 0, 0, 0);
+  const groups = [
+    ['Today', notifications.filter((n) => new Date(n.createdAt) >= startOfToday)],
+    ['Earlier', notifications.filter((n) => new Date(n.createdAt) < startOfToday)],
+  ].filter(([, list]) => list.length);
+  const unread = notifications.filter((n) => !n.read).length;
+  const when = (iso) => {
+    const d = new Date(iso);
+    return d >= startOfToday
+      ? d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })
+      : d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
+  };
   return (
-    <div style={{ ...card, position: 'absolute', top: 40, right: 0, width: 320, maxHeight: 400, overflowY: 'auto', zIndex: 50, padding: 0, boxShadow: 'var(--shadow-lg)' }}>
-      <div style={{ display: 'flex', alignItems: 'center', padding: '12px 12px', borderBottom: '1px solid var(--color-border-primary)' }}>
-        <div style={{ fontSize: 13, fontWeight: 600, flex: 1 }}>Notifications</div>
-        <button onClick={onMarkAllRead} style={{ ...ghostButton, padding: '4px 8px', minHeight: 0, fontSize: 12, border: 'none', background: 'transparent', color: 'var(--accent)' }}>
-          Mark all read
-        </button>
+    <div role="dialog" aria-label="Notifications" style={{ ...card, position: 'absolute', top: 40, right: 0, width: 340, maxHeight: 440, overflowY: 'auto', zIndex: 50, padding: 0, boxShadow: 'var(--shadow-lg)' }}>
+      <div style={{ display: 'flex', alignItems: 'center', padding: '12px 12px', borderBottom: '1px solid var(--color-border-primary)', position: 'sticky', top: 0, background: 'var(--color-background-primary)' }}>
+        <div style={{ fontSize: 13, fontWeight: 600, flex: 1 }}>Notifications{unread ? <span style={{ fontWeight: 400, color: 'var(--color-text-secondary)' }}> · {unread} unread</span> : null}</div>
+        {unread > 0 && (
+          <button onClick={onMarkAllRead} style={{ ...ghostButton, padding: '4px 8px', minHeight: 0, fontSize: 12, border: 'none', background: 'transparent', color: 'var(--accent)' }}>
+            Mark all read
+          </button>
+        )}
       </div>
       {notifications.length === 0 ? (
         <div style={{ padding: 24, fontSize: 12, color: 'var(--color-text-secondary)', textAlign: 'center' }}>No notifications.</div>
-      ) : (
-        notifications.map((n) => (
-          <div
-            key={n.id}
-            onClick={() => onNotifClick(n)}
-            className="mgr-row"
-            style={{ padding: '12px 12px', borderBottom: '1px solid var(--color-border-primary)', cursor: 'pointer', background: n.read ? 'transparent' : 'var(--accent-soft)' }}
-          >
-            <div style={{ fontSize: 12, lineHeight: 1.4 }}>{n.message}</div>
-            <div style={{ fontSize: 12, color: 'var(--color-text-secondary)', marginTop: 4 }}>{new Date(n.createdAt).toLocaleString()}</div>
-          </div>
-        ))
-      )}
+      ) : groups.map(([label, list]) => (
+        <div key={label}>
+          <div style={{ padding: '8px 12px 4px', fontSize: 11, fontWeight: 600, letterSpacing: '.04em', textTransform: 'uppercase', color: 'var(--color-text-tertiary)' }}>{label}</div>
+          {list.slice().sort((a, b) => Number(a.read) - Number(b.read)).map((n) => (
+            <button
+              type="button"
+              key={n.id}
+              onClick={() => onNotifClick(n)}
+              className="mgr-row"
+              style={{ display: 'block', width: '100%', textAlign: 'left', padding: '10px 12px', border: 'none', borderBottom: '1px solid var(--color-border-primary)', cursor: 'pointer', background: n.read ? 'transparent' : 'var(--accent-soft)', font: 'inherit', color: 'inherit' }}
+            >
+              {n.title && <div style={{ fontSize: 12, fontWeight: 600, marginBottom: 2 }}>{n.title}</div>}
+              <div style={{ fontSize: 12, lineHeight: 1.4 }}>{n.message}</div>
+              <div style={{ fontSize: 11, color: 'var(--color-text-secondary)', marginTop: 4 }}>{when(n.createdAt)}</div>
+            </button>
+          ))}
+        </div>
+      ))}
     </div>
   );
 }

@@ -1370,7 +1370,11 @@ export async function sendPush(messages) {
 export async function notify(recipients, base) {
   const ids = [...new Set((recipients || []).filter(Boolean))];
   if (!ids.length) return;
+  // the id is made here so the rows never have to be read back: people may only
+  // read their own notifications, so insert().select() failed for every sender
+  // but Admins (Aug–Dec 2026, audit stage 1)
   const rows = ids.map((uid) => ({
+    id: newId(),
     user_id: uid,
     type: base.type,
     title: base.title || null,
@@ -1380,14 +1384,25 @@ export async function notify(recipients, base) {
     data: base.data || {},
     link: base.link || null,
   }));
-  const { data, error } = await supabase.from('notifications').insert(rows).select();
+  const { error } = await supabase.from('notifications').insert(rows);
   if (error) {
     console.warn('[notify] insert failed', error.message);
+    // the action itself succeeded; tell the person their alert didn't go out
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('miaro:notify-failed', { detail: { count: rows.length, message: error.message } }));
+    }
     return;
   }
   // fire-and-forget push
-  sendPush((data || []).map(toPushMessage));
+  sendPush(rows.map(toPushMessage));
 }
+
+const newId = () => (globalThis.crypto?.randomUUID
+  ? globalThis.crypto.randomUUID()
+  : 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
+    const r = (Math.random() * 16) | 0;
+    return (c === 'x' ? r : (r & 0x3) | 0x8).toString(16);
+  }));
 
 /* Back-compat single-recipient helper — every existing caller now also pushes.
    Accepts the old { user_id, type, message, release_id } shape plus optional
