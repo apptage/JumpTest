@@ -88,6 +88,7 @@ Deno.serve(async (req) => {
         name,
         role: safeRole,
         team_id: teamId || null,
+        pending_approval: false, // an Admin made this account: nothing to approve
       },
       { onConflict: 'id' }
     );

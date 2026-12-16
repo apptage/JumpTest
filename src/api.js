@@ -31,7 +31,17 @@ export function mapProfile(p) {
     leftAt: p.left_at ?? null, // resigned: hidden from pickers and counts, history kept
     leftBy: p.left_by ?? null,
     formerTeamId: p.former_team_id ?? null,
+    pendingApproval: !!p.pending_approval, // signed up, waiting for an Admin (audit stage 10)
   };
+}
+
+/* an Admin approves a new account, with the role and team it should have */
+export async function approvePerson(id, { role, teamId }) {
+  const patch = { pending_approval: false };
+  if (role) patch.role = role;
+  if (teamId !== undefined) patch.team_id = teamId || null;
+  const { error } = await supabase.from('profiles').update(patch).eq('id', id);
+  if (error) throw error;
 }
 
 export function mapProject(p) {
@@ -283,6 +293,7 @@ export async function ensureProfile(session) {
         (session.user.email || '').split('@')[0] ||
         'User',
       role,
+      pending_approval: true, // the database decides (the very first account isn't held)
     });
   } catch (_) {
     // ignore — may race with the trigger; we re-fetch below

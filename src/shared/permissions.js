@@ -25,14 +25,14 @@ export function canCreateProjects(user) {
   return user?.role === 'Admin' || user?.role === 'Team Lead' || user?.role === PM_ROLE;
 }
 
-/* Delete projects: the project's managers — Admin, Project Managers, and the
-   Team Lead of the project's team. Mirrors projects_delete
-   (202612120001_managers_delete_projects.sql). */
+/* Delete projects (which also deletes the plan and logged time): Admins only,
+   since 17 Dec 2026; Team Leads and PMs mark them Done or Cancelled instead.
+   Mirrors projects_delete (202612310006_accounts_permissions.sql). */
 export function canDeleteProjects(user) {
-  return isManagerRole(user?.role);
+  return user?.role === 'Admin';
 }
 export function canDeleteProject(user, project) {
-  return managesProject(user, project);
+  return user?.role === 'Admin' && !!project;
 }
 
 /* Move a project to another team. */
@@ -81,14 +81,11 @@ export function hasOrgScope(user) {
 /* Who may move someone's LOGIN email (stricter than editing details: a new email
    plus a password reset hands over the account). Mirrors mayChangeEmail() in
    the admin-update-user function. */
-const PRIVILEGED_ROLES = ['Admin', PM_ROLE, 'Manager'];
 export function canChangeLoginEmail(user, target) {
   if (!user || !target) return false;
   if (user.id === target.id) return true;
   if (target.role === 'Admin') return false;
-  if (user.role === 'Admin') return true;
-  if (PRIVILEGED_ROLES.includes(target.role)) return false;
-  return canEditUserDetails(user, target);
+  return user.role === 'Admin'; // Admins only, since 17 Dec 2026
 }
 
 /* Who may mark someone as left (blocks sign-in) or restore them. Mirrors
@@ -97,9 +94,7 @@ export function canChangeLoginEmail(user, target) {
 export function canMarkPersonLeft(user, target) {
   if (!user || !target || user.id === target.id) return false;
   if (target.role === 'Admin') return false;
-  if (user.role === 'Admin') return true;
-  if (user.role === PM_ROLE) return !PRIVILEGED_ROLES.includes(target.role);
-  return false;
+  return user.role === 'Admin'; // Admins only, since 17 Dec 2026
 }
 
 export function canEditUserDetails(user, target) {

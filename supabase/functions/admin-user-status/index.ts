@@ -4,9 +4,8 @@
 // team and project memberships, and everything they did stays. Restore: they
 // can sign in again and go back on their old team.
 // Who:
-//   Admin            anyone except themselves and other Admins
-//   Project Manager  Developers, QA and Team Leads (not Admins, Project
-//                    Managers or Managers)
+//   Admin            anyone except themselves and other Admins (only Admins,
+//                    since 17 Dec 2026)
 // No one with org-wide power can lock out another such account from the app;
 // the database records every change in public.account_audit.
 //
@@ -33,13 +32,11 @@ function json(body: unknown, status = 200) {
 
 type Profile = { id: string; role: string; name: string };
 
-const PRIVILEGED = ['Admin', 'Project Manager', 'Manager'];
 function mayChange(caller: Profile, target: Profile) {
   if (caller.id === target.id) return false;
   if (target.role === 'Admin') return false;
-  if (caller.role === 'Admin') return true;
-  if (caller.role === 'Project Manager') return !PRIVILEGED.includes(target.role);
-  return false;
+  // blocking sign-in (marking someone as left) is Admin-only (owner's decision, 17 Dec 2026)
+  return caller.role === 'Admin';
 }
 
 Deno.serve(async (req) => {

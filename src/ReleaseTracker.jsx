@@ -1334,9 +1334,10 @@ export default function ReleaseTracker() {
     if (
       !await confirmAction({
         title: `Delete ${p?.name ? `"${p.name}"` : 'this project'}?`,
-        message: 'Its WBS plan, logged time, QA checklist, members, project info and CMS tasks are removed too. Its builds and bugs stay, without a project. This can\'t be undone.',
+        message: 'Its WBS plan, logged time, QA checklist, members, project info and CMS tasks are removed too. Its builds and bugs stay, without a project. This can\'t be undone.\n\nIf the work is finished or stopped, set the project to Done or Cancelled instead: that keeps its history.',
         confirmLabel: 'Delete project',
         danger: true,
+        typeToConfirm: p?.name || null,
       })
     )
       return false;
@@ -1485,6 +1486,24 @@ export default function ReleaseTracker() {
 
   if (!user) return <AppSkeleton mode={navMode} />;
 
+  // a new account waits for an Admin (audit stage 10): no data until approved
+  if (user.pendingApproval)
+    return (
+      <>
+        <CenteredMessage>
+          <div style={{ fontWeight: 600, fontSize: 15, color: 'var(--text)', marginBottom: 8 }}>Your account is waiting for approval</div>
+          <div style={{ marginBottom: 16, maxWidth: 380, lineHeight: 1.5 }}>
+            An Admin will confirm your role and team. You’ll see your work here once they do. If it’s urgent, ask your Team Lead.
+          </div>
+          <span style={{ display: 'inline-flex', gap: 8 }}>
+            <button style={ghostButton} onClick={() => window.location.reload()}>Check again</button>
+            <button style={ghostButton} onClick={handleSignOut}>Sign out</button>
+          </span>
+        </CenteredMessage>
+        <Toast toast={toast} />
+      </>
+    );
+
   const isAdmin = user.role === 'Admin';
   const isLead = user.role === 'Team Lead';
   const isPmUser = isPm(user);
@@ -1629,6 +1648,16 @@ export default function ReleaseTracker() {
 
         {page !== 'dashboard' && (
           <div className="page-area anim-in">
+            {/* a page this role can't open says so, instead of staying empty (audit stage 10) */}
+            {((page === 'team' && !(canManage || isTeamMgr)) || (page === 'analytics' && !canInsights) || (page === 'users' && !canSeePeople) || ((page === 'teams' || page === 'brands') && !isAdmin)) && (
+              <section style={{ ...card, padding: 24, maxWidth: 520, margin: '24px auto', textAlign: 'center' }}>
+                <div style={{ fontSize: 15, fontWeight: 600, marginBottom: 6 }}>You don’t have access to this page</div>
+                <div style={{ fontSize: 13, color: 'var(--color-text-secondary)', marginBottom: 14 }}>
+                  It’s for {page === 'teams' || page === 'brands' ? 'Admins' : page === 'users' ? 'Admins, Team Leads, Project Managers and the Manager' : 'other roles'}. If you need it, ask {user.role === 'Developer' || user.role === 'QA' ? 'your Team Lead or an Admin' : 'an Admin'}.
+                </div>
+                <button type="button" style={ghostButton} onClick={() => setPage('dashboard')}>Go to Home</button>
+              </section>
+            )}
             {page === 'team' && (canManage || isTeamMgr) && (
               <TeamPage
                 teamId={teamPageId || myTeamId || teams[0]?.id}

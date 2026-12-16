@@ -931,7 +931,10 @@ export function ExecHome({ user, teams, profiles, projects, canSubmit, onSubmit,
       // delivery dates (workload plan §6): open modules with no date, or dates that can't be read
       const undated = all.filter((x) => x.deliv?.modules.length && !x.deliv.modules.some((m) => m.state.date.iso));
       const unreadable = all.flatMap((x) => (x.deliv?.modules || []).filter((m) => m.state.date.unreadable));
+      const waiting = profiles.filter((p) => p.pendingApproval);
       const gaps = [
+        // new sign-ups waiting for an Admin (audit stage 10)
+        waiting.length ? { label: `${plural(waiting.length, 'account')} waiting for approval`, detail: waiting.slice(0, 3).map((p) => p.name).join(', '), onClick: () => nav.page('users') } : null,
         ...noLead.map((t) => ({ label: `${t.name} has no Team Lead`, detail: 'set one on People', onClick: () => nav.go(`/users?team=${t.id}`) })),
         ...noQa.map((t) => ({ label: `${t.name} has no QA tester`, detail: 'its builds have no one to test them', onClick: () => nav.go(`/users?team=${t.id}`) })),
         loose.length ? { label: `${plural(loose.length, 'person', 'people')} in no team`, detail: loose.slice(0, 2).map((p) => p.name).join(', '), onClick: () => nav.page('users') } : null,

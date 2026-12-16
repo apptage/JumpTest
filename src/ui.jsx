@@ -433,7 +433,10 @@ function DialogShell({ children, onClose, title, subtitle, footer, maxWidth = 52
    → Promise<boolean>. The app's own dialog instead of the browser's confirm():
    same look as every other dialog, works in dark mode, and Cancel has focus so
    Enter never deletes by accident. Deletions get a red confirm button. */
-function ConfirmDialog({ title, message, confirmLabel, cancelLabel = 'Cancel', danger, onDone }) {
+function ConfirmDialog({ title, message, confirmLabel, cancelLabel = 'Cancel', danger, typeToConfirm = null, onDone }) {
+  // typeToConfirm: the exact text (e.g. a project name) to type before the button works
+  const [typed, setTyped] = useState('');
+  const blocked = !!typeToConfirm && typed.trim() !== typeToConfirm.trim();
   return (
     <ModalShell variant="confirm" onClose={() => onDone(false)} title={title} maxWidth={440} zIndex={90} initialFocus="[data-confirm-cancel]"
       footer={
@@ -441,8 +444,9 @@ function ConfirmDialog({ title, message, confirmLabel, cancelLabel = 'Cancel', d
           <button data-confirm-cancel="" style={ghostButton} onClick={() => onDone(false)}>{cancelLabel}</button>
           <button
             style={danger
-              ? { ...primaryButton(false), background: 'var(--danger)', borderColor: 'var(--danger)', color: 'var(--on-status)' }
-              : primaryButton(false)}
+              ? { ...primaryButton(blocked), background: 'var(--danger)', borderColor: 'var(--danger)', color: 'var(--on-status)', opacity: blocked ? 0.5 : 1 }
+              : primaryButton(blocked)}
+            disabled={blocked}
             onClick={() => onDone(true)}
           >
             {confirmLabel}
@@ -451,6 +455,12 @@ function ConfirmDialog({ title, message, confirmLabel, cancelLabel = 'Cancel', d
       }
     >
       <div style={{ fontSize: 13, lineHeight: 1.55, color: 'var(--color-text-secondary)', whiteSpace: 'pre-line' }}>{message}</div>
+      {typeToConfirm && (
+        <label style={{ display: 'block', marginTop: 12, fontSize: 12, color: 'var(--color-text-secondary)' }}>
+          Type <b style={{ color: 'var(--text)' }}>{typeToConfirm}</b> to confirm
+          <input style={{ ...inputStyle, marginTop: 6 }} value={typed} onChange={(e) => setTyped(e.target.value)} aria-label={`Type ${typeToConfirm} to confirm`} autoComplete="off" />
+        </label>
+      )}
     </ModalShell>
   );
 }

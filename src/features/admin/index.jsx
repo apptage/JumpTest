@@ -521,7 +521,7 @@ export function UsersTab({
         </span>
       ),
     },
-    { label: 'Role', sort: (p) => p.role, render: (p) => (p.leftAt ? <Pill label={`Left · ${p.role}`} tone="neutral" /> : <Pill label={p.role} tone={roleTone(p.role)} />) },
+    { label: 'Role', sort: (p) => (p.pendingApproval ? ' ' : p.role), render: (p) => (p.leftAt ? <Pill label={`Left · ${p.role}`} tone="neutral" /> : p.pendingApproval ? <Pill label="Waiting for approval" tone="warning" /> : <Pill label={p.role} tone={roleTone(p.role)} />) },
     { label: 'Team', sort: (p) => teamName(p) || '', render: (p) => teamName(p) || <span className="ps-muted">—</span> },
     { label: 'Projects', align: 'right', sort: (p) => summaries[p.id]?.projectCount ?? 0, render: (p) => summaries[p.id]?.projectCount ?? 0 },
     {
@@ -627,8 +627,21 @@ export function UsersTab({
             title={p.name}
             subtitle={<>{p.email}{p.leftAt ? ` · left on ${new Date(p.leftAt).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })}` : ''}</>}
             onClose={closePanel}
-            footer={canMarkLeft(p) && (
+            footer={(canMarkLeft(p) || (isAdmin && p.pendingApproval)) && (
               <>
+                {isAdmin && p.pendingApproval && (
+                  <button
+                    style={primaryButton(busyId === p.id)}
+                    disabled={busyId === p.id}
+                    title="Let them in with the role and team set above"
+                    onClick={async () => {
+                      setBusyId(p.id);
+                      try { await api.approvePerson(p.id, {}); showToast?.(`${p.name} approved`); refetchProfiles?.(); }
+                      catch (e) { showToast?.(e.message || 'Could not approve', 'error'); }
+                      finally { setBusyId(null); }
+                    }}
+                  >Approve</button>
+                )}
                 {canMarkLeft(p) && (
                   <button onClick={() => setLeft(p, !p.leftAt)} disabled={busyId === p.id} title={p.leftAt ? 'Let them sign in again' : 'They resigned: block sign-in, keep their history'} style={ghostButton}>
                     {p.leftAt ? 'Restore' : 'Mark as left'}
@@ -637,6 +650,11 @@ export function UsersTab({
               </>
             )}
           >
+            {p.pendingApproval && (
+              <div role="status" style={{ fontSize: 12, padding: '8px 12px', borderRadius: 8, background: 'var(--color-background-secondary)', color: 'var(--color-text-secondary)' }}>
+                <b style={{ color: 'var(--text)' }}>Signed up, waiting for approval.</b> They chose “{p.role}”. {isAdmin ? 'Check the role and team below, then Approve.' : 'An Admin approves new accounts.'}
+              </div>
+            )}
             {!p.leftAt && (
               <div>
                 <div className="ps-sec-t">Team and role</div>

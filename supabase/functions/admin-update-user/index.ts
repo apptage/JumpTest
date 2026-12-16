@@ -10,9 +10,9 @@
 // Changing someone ELSE's login email is stricter, because a new email plus a
 // password reset hands over the account (see mayChangeEmail):
 //   Admin            anyone except another Admin
-//   Project Manager  Developers, QA and Team Leads only
-//   Team Lead        their own team's Developers and QA
 //   anyone           their own
+// (Project Managers and Team Leads no longer change other people's emails,
+//  since 17 Dec 2026.)
 // Every email change is written to public.account_audit with who made it.
 //
 // Deploy:  supabase functions deploy admin-update-user
@@ -36,15 +36,12 @@ function json(body: unknown, status = 200) {
 
 type Profile = { id: string; role: string; team_id: string | null; name: string; email: string | null };
 
-// accounts with org-wide power: only the person themselves, or an Admin for the
-// non-Admin ones, may move their login to another email
-const PRIVILEGED = ['Admin', 'Project Manager', 'Manager'];
+// sign-in email: only the person themselves, or an Admin for non-Admin accounts
+// (owner's decision, 17 Dec 2026: Project Managers and Team Leads no longer change emails)
 function mayChangeEmail(caller: Profile, target: Profile) {
   if (caller.id === target.id) return true;
   if (target.role === 'Admin') return false;
-  if (caller.role === 'Admin') return true;
-  if (PRIVILEGED.includes(target.role)) return false;
-  return mayEdit(caller, target);
+  return caller.role === 'Admin';
 }
 
 function mayEdit(caller: Profile, target: Profile) {
