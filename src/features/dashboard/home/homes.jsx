@@ -161,7 +161,7 @@ function teamCell(t, key, mx, range) {
     const word = { good: 'Clear', risk: 'Highest', warn: 'High', neutral: 'Low' }[k];
     const q = t.q.blocking;
     const top = t.ps.filter((s) => s.q.blocking.n).sort((a, b) => b.q.blocking.n - a.q.blocking.n).slice(0, 2).map((s) => `${s.project.name} ${s.q.blocking.n}`).join(' · ');
-    return C(k, word, N(q.n), 'blocking', withOutside(q, top) || (t.blocking ? `None reported ${range.inThe}` : 'No open critical or major bugs'), meter(t.blocking, mx.blocking));
+    return C(k, word, N(qTotal(q)), 'blocking', withOutside(q, top) || (t.blocking ? `None reported ${range.inThe}` : 'No open critical or major bugs'), meter(t.blocking, mx.blocking));
   }
   if (key === 'flow') {
     if (!t.inQa && !t.retests && !t.decisions) return C('neutral', 'Nothing in QA', 0, 'in QA', 'No builds waiting', 0);
@@ -169,7 +169,7 @@ function teamCell(t, key, mx, range) {
     const k = noLead ? 'risk' : t.overLimit ? 'warn' : 'neutral';
     const word = noLead ? 'Decisions have no lead' : t.overLimit ? `${t.overLimit} past the QA limit` : 'Moving';
     // "+ N older" is about the builds; re-tests and decisions carry their own older count
-    return C(k, word, N(t.q.inQa.n), 'builds in QA', withOutside(t.q.inQa, `${qShort(t.q.retests)} re-tests · ${qShort(t.q.decisions)} decisions`), meter(t.inQa, mx.inQa));
+    return C(k, word, N(qTotal(t.q.inQa)), 'builds in QA', withOutside(t.q.inQa, `${qShort(t.q.retests)} re-tests · ${qShort(t.q.decisions)} decisions`), meter(t.inQa, mx.inQa));
   }
   if (key === 'workload') {
     const wl = teamWorkload(t);
@@ -193,7 +193,7 @@ function teamCell(t, key, mx, range) {
       const o = t.overdue[0];
       const inP = t.overdue.filter((d) => d.inPeriod).length;
       return C('risk', t.overdue.length === 1 ? '1 date passed' : `${t.overdue.length} dates passed`, o.days ?? '—', 'days, oldest',
-        withOutside({ older: t.overdue.length - inP }, `${inP} passed ${range.lower}`, [...new Set(t.overdue.map((d) => d.project.name))].join(' · ')), meter(o.days, mx.overdue));
+        withOutside({ n: inP, older: t.overdue.length - inP }, [...new Set(t.overdue.map((d) => d.project.name))].join(' · ')), meter(o.days, mx.overdue));
     }
     if (t.dueSoon.length) {
       const d = t.dueSoon[0];
@@ -251,10 +251,10 @@ function projectCell(s, key, mx, range) {
     const k = s.blocking ? (s.critical >= 3 ? 'risk' : s.blocking >= 4 ? 'warn' : 'neutral') : 'good';
     const word = { good: 'Clear', risk: 'High', warn: 'Needs attention', neutral: 'Low' }[k];
     const q = s.q.blocking;
-    return C(k, word, N(q.n), 'blocking', s.blocking ? withOutside(q, q.n ? `${s.q.critical.n} critical · ${q.n - s.q.critical.n} major` : null) : 'None open', meter(s.blocking, mx.blocking));
+    return C(k, word, N(qTotal(q)), 'blocking', s.blocking ? withOutside(q, qTotal(q) ? `${qTotal(s.q.critical)} critical · ${qTotal(q) - qTotal(s.q.critical)} major` : null) : 'None open', meter(s.blocking, mx.blocking));
   }
   if (key === 'flow' || key === 'inqa') {
-    if (!s.inQa) return C('neutral', 'Nothing in QA', 0, 'in QA', s.retests ? withOutside(s.q.retests, `${s.q.retests.n} re-tests waiting`) : 'No builds waiting', 0);
+    if (!s.inQa) return C('neutral', 'Nothing in QA', 0, 'in QA', s.retests ? withOutside(s.q.retests, `${qTotal(s.q.retests)} re-tests waiting`) : 'No builds waiting', 0);
     const k = s.overLimit ? 'warn' : 'neutral';
     const q = s.q.inQa;
     return C(k, s.overLimit ? `${s.overLimit} past the QA limit` : 'In QA', q.n, q.n === 1 ? 'build in QA' : 'builds in QA',
@@ -263,7 +263,7 @@ function projectCell(s, key, mx, range) {
   if (key === 'decisions') {
     const q = s.q.decisions;
     return s.decisions
-      ? C('warn', 'Waiting for you', q.n, q.n === 1 ? 'decision' : 'decisions', withOutside(q, 'Bug closes to approve or reject'), meter(s.decisions, mx.decisions))
+      ? C('warn', 'Waiting for you', qTotal(q), qTotal(q) === 1 ? 'decision' : 'decisions', withOutside(q, 'Bug closes to approve or reject'), meter(s.decisions, mx.decisions))
       : C('good', 'None', 0, 'decisions', 'Nothing to decide', 0);
   }
   // last build: recent = one was submitted inside the period
@@ -921,8 +921,8 @@ export function ExecHome({ user, teams, profiles, projects, canSubmit, onSubmit,
         <Strip loading={loading} groups={[
           { k: gaps.length ? 'risk' : 'good', title: 'Setup gaps', items: gaps, empty: 'Every team has a lead and a tester.' },
           { k: 'warn', title: 'Company signals', items: [
-            overAll.total ? { label: `${plural(overAll.n, 'build')} past the QA limit`, detail: withOutside(overAll, 'across all teams'), onClick: () => nav.go('/releases?status=qa_pending') } : null,
-            noTester.total ? { label: `${plural(noTester.n, 'build')} waiting with no tester`, detail: withOutside(noTester, 'the Team Leads assign them'), onClick: () => nav.go('/releases?status=qa_pending') } : null,
+            overAll.total ? { label: `${plural(qTotal(overAll), 'build')} past the QA limit`, detail: withOutside(overAll, 'across all teams'), onClick: () => nav.go('/releases?status=qa_pending') } : null,
+            noTester.total ? { label: `${plural(qTotal(noTester), 'build')} waiting with no tester`, detail: withOutside(noTester, 'the Team Leads assign them'), onClick: () => nav.go('/releases?status=qa_pending') } : null,
             tally.at_risk ? { label: `${plural(tally.at_risk, 'project')} at risk`, detail: 'open Projects for the reasons', onClick: () => nav.page('projecthub') } : null,
           ].filter(Boolean), empty: 'Nothing unusual across the teams.' },
           { k: 'good', title: `Company, ${range.lower}`, items: [
@@ -1131,14 +1131,14 @@ export function LeadHome({ user, teams, profiles, projects, scopeProjectIds, can
       if (k === 'bugs') {
         if (!r.bugsToFix) return C('good', 'Clear', 0, 'to fix', 'None waiting', 0);
         const kk = r.bugsToFix === mxBugs && r.bugsToFix >= 8 ? 'warn' : 'neutral';
-        return C(kk, kk === 'warn' ? 'Most on the team' : 'Normal', r.q.bugs.n, 'to fix', withOutside(r.q.bugs, `${r.q.blocking.n} blocking`), meter(r.bugsToFix, mxBugs));
+        return C(kk, kk === 'warn' ? 'Most on the team' : 'Normal', qTotal(r.q.bugs), 'to fix', withOutside(r.q.bugs, `${qTotal(r.q.blocking)} blocking`), meter(r.bugsToFix, mxBugs));
       }
       if (k === 'qa') {
         if (r.role !== 'QA') return C('neutral', 'Not a tester', '—', '', r.role, 0);
         const q = r.toTest + r.retests;
         if (!q) return C('good', 'Clear', 0, 'in queue', 'Nothing to test', 0);
         const qq = sumQ([r.q.toTest, r.q.retests]);
-        return C(q === mxQ && qa.length > 1 ? 'warn' : 'neutral', q === mxQ && qa.length > 1 ? 'Largest queue' : 'Normal', qq.n, 'in queue', withOutside(qq, `${r.q.toTest.n} builds · ${r.q.retests.n} re-tests`), meter(q, mxQ));
+        return C(q === mxQ && qa.length > 1 ? 'warn' : 'neutral', q === mxQ && qa.length > 1 ? 'Largest queue' : 'Normal', qTotal(qq), 'in queue', withOutside(qq, `${qTotal(r.q.toTest)} builds · ${qTotal(r.q.retests)} re-tests`), meter(q, mxQ));
       }
       if (k === 'days' && (r.hoursP || !hours.error)) {
         // hours logged over the period: the average per working day, and how many of them had time logged
@@ -1161,7 +1161,7 @@ export function LeadHome({ user, teams, profiles, projects, scopeProjectIds, can
         if (avg >= 4) return C('neutral', 'Part days', h, 'h a day', line, (avg / 8) * 100);
         return C(r.role === 'Team Lead' ? 'neutral' : 'warn', avg ? 'Low hours' : finished ? 'No time logged' : 'Nothing logged', h, 'h a day', line, (avg / 8) * 100);
       }
-      if (k === 'back') return r.sentBack ? C('warn', 'Fix and resubmit', r.q.sentBack.n, 'sent back', withOutside(r.q.sentBack, `${r.approvedP} approved ${range.lower}`), Math.min(100, r.sentBack * 34)) : C(r.approvedP ? 'good' : 'neutral', r.approvedP ? 'None sent back' : 'None', 0, 'sent back', `${r.approvedP} approved ${range.lower}`, 0);
+      if (k === 'back') return r.sentBack ? C('warn', 'Fix and resubmit', qTotal(r.q.sentBack), 'sent back', withOutside(r.q.sentBack, `${r.approvedP} approved ${range.lower}`), Math.min(100, r.sentBack * 34)) : C(r.approvedP ? 'good' : 'neutral', r.approvedP ? 'None sent back' : 'None', 0, 'sent back', `${r.approvedP} approved ${range.lower}`, 0);
       return C('neutral', '—', '—', '', '', 0);
     };
     rows = ps.map((r) => ({ id: r.id, label: r.name, meta: r.role, onOpen: () => nav.person(r.id), openTitle: 'Open their profile', ref: r, cells: cols.map((c) => cellFor(r, c.key)) }));
@@ -1300,13 +1300,13 @@ export function DevHome({ user, teams, profiles, projects, scopeProjectIds, canS
     }
     if (k === 'bugs') {
       if (!x.bugs) return C('good', 'Clear', 0, 'to fix', 'None on your builds', 0);
-      return C(x.blocking ? (x.bugs === mxBugs ? 'risk' : 'warn') : 'neutral', x.blocking ? (x.bugs === mxBugs ? 'Do first' : 'Blocking') : 'Waiting', x.q.bugs.n, 'to fix', withOutside(x.q.bugs, `${x.q.blocking.n} blocking · ${s?.q.blocking.n ?? 0} on the project`), meter(x.bugs, mxBugs));
+      return C(x.blocking ? (x.bugs === mxBugs ? 'risk' : 'warn') : 'neutral', x.blocking ? (x.bugs === mxBugs ? 'Do first' : 'Blocking') : 'Waiting', qTotal(x.q.bugs), 'to fix', withOutside(x.q.bugs, `${qTotal(x.q.blocking)} blocking · ${qTotal(s?.q.blocking) ?? 0} on the project`), meter(x.bugs, mxBugs));
     }
-    if (k === 'qa') return x.inQa ? C('neutral', 'In QA', x.q.inQa.n, x.q.inQa.n === 1 ? 'build' : 'builds', withOutside(x.q.inQa, `${s?.q.inQa.n ?? 0} in QA on the project`), Math.min(100, x.inQa * 34)) : C('neutral', 'Nothing in QA', 0, 'builds', 'None waiting', 0);
+    if (k === 'qa') return x.inQa ? C('neutral', 'In QA', qTotal(x.q.inQa), qTotal(x.q.inQa) === 1 ? 'build' : 'builds', withOutside(x.q.inQa, `${qTotal(s?.q.inQa) ?? 0} in QA on the project`), Math.min(100, x.inQa * 34)) : C('neutral', 'Nothing in QA', 0, 'builds', 'None waiting', 0);
     if (!x.sentBack) return C('good', 'None', 0, 'sent back', 'Nothing returned', 0);
     // nothing left to fix on it → it's waiting for the new build, not for fixes
     const left = ctx.activeBugs.filter((b) => b.releaseId === x.oldestBack.id && ['open', 'in_progress', 'disputed'].includes(b.status)).length;
-    return C(left ? 'risk' : 'warn', left ? 'Fix and resubmit' : 'Submit the fixed build', x.q.sentBack.n, 'sent back', withOutside(x.q.sentBack, `${releaseLabel(ctx, x.oldestBack)} · ${left ? `${plural(left, 'bug')} to fix` : 'all bugs fixed'}`), Math.min(100, x.sentBack * 50));
+    return C(left ? 'risk' : 'warn', left ? 'Fix and resubmit' : 'Submit the fixed build', qTotal(x.q.sentBack), 'sent back', withOutside(x.q.sentBack, `${releaseLabel(ctx, x.oldestBack)} · ${left ? `${plural(left, 'bug')} to fix` : 'all bugs fixed'}`), Math.min(100, x.sentBack * 50));
   };
   const rows = list.map((x) => ({ id: x.id, label: ctx.projectById[x.id].name, meta: `${projStats[x.id] ? qShort(projStats[x.id].q.blocking) : 0} blocking on the project`, onOpen: () => nav.project(x.id), openTitle: 'Open the project', ref: x, cells: cols.map((c) => cellFor(x, c.key)) }));
 
@@ -1416,12 +1416,12 @@ export function DevHome({ user, teams, profiles, projects, scopeProjectIds, canS
           me.w?.modules.nodate.length ? { label: `${plural(me.w.modules.nodate.length, 'module')} of mine with no delivery date`, detail: 'ask your Team Lead to date them' } : null,
         ].filter(Boolean), empty: 'Nothing committed right now.' },
         { k: me.bugsToFix || me.sentBack ? 'risk' : 'good', title: 'Waiting on me', items: [
-          me.sentBack ? { label: `${plural(me.q.sentBack.n, 'build')} sent back`, detail: withOutside(me.q.sentBack, back && !backLeft ? 'all bugs fixed: submit the fixed build' : 'fix and submit again'), onClick: () => (back && !backLeft ? nav.go(`/releases/new?from=${back.oldestBack.id}`) : nav.go('/releases?status=sent_back&whose=mine')) } : null,
-          me.bugsToFix ? { label: `${plural(me.q.bugs.n, 'bug')} to fix`, detail: withOutside(me.q.bugs, `${me.q.blocking.n} blocking`), onClick: () => nav.go(`/bugs?developer=${user.id}`) } : null,
+          me.sentBack ? { label: `${plural(qTotal(me.q.sentBack), 'build')} sent back`, detail: withOutside(me.q.sentBack, back && !backLeft ? 'all bugs fixed: submit the fixed build' : 'fix and submit again'), onClick: () => (back && !backLeft ? nav.go(`/releases/new?from=${back.oldestBack.id}`) : nav.go('/releases?status=sent_back&whose=mine')) } : null,
+          me.bugsToFix ? { label: `${plural(qTotal(me.q.bugs), 'bug')} to fix`, detail: withOutside(me.q.bugs, `${qTotal(me.q.blocking)} blocking`), onClick: () => nav.go(`/bugs?developer=${user.id}`) } : null,
           list.some((x) => x.overdue) ? { label: `${plural(list.reduce((n, x) => n + x.overdue, 0), 'task')} past the date`, detail: 'in the plan', onClick: () => nav.page('wbs') } : null,
         ].filter(Boolean), empty: 'Nothing is waiting on you.' },
         { k: 'neutral', title: 'Waiting on others', items: [
-          me.inQa ? { label: `${plural(me.q.inQa.n, 'build')} in QA`, detail: withOutside(me.q.inQa, 'QA is testing or will start soon'), onClick: () => nav.go('/releases?status=qa_pending') } : null,
+          me.inQa ? { label: `${plural(qTotal(me.q.inQa), 'build')} in QA`, detail: withOutside(me.q.inQa, 'QA is testing or will start soon'), onClick: () => nav.go('/releases?status=qa_pending') } : null,
           decisionsMine ? { label: `${plural(decisionsMine, 'proposed close')}`, detail: 'waiting for the Team Lead', onClick: () => nav.go(`/bugs?developer=${user.id}&status=pending_tl`) } : null,
         ].filter(Boolean), empty: 'Nothing of yours is waiting on others.' },
         { k: 'good', title: range.label, items: [
@@ -1477,10 +1477,10 @@ export function QaHome({ user, teams, profiles, projects, scopeProjectIds, nav }
   const mx = { toTest: maxOf(list, 'toTest'), retests: maxOf(list, 'retests') };
   const cellFor = (x, k) => {
     const b = (n) => (n === 1 ? 'build' : 'builds');
-    if (k === 'test') return x.toTest ? C(x.toTest === mx.toTest && x.toTest >= 3 ? 'warn' : 'neutral', x.toTest === mx.toTest && x.toTest >= 3 ? 'Test first' : 'In queue', x.q.toTest.n, b(x.q.toTest.n), withOutside(x.q.toTest, x.oldest ? `oldest ${Math.floor(age(x.oldest) / DAY)} days` : ''), meter(x.toTest, mx.toTest)) : C('good', 'Clear', 0, 'builds', 'Nothing to test', 0);
-    if (k === 'retest') return x.retests ? C(x.retests >= 20 ? 'risk' : 'warn', x.retests >= 20 ? 'Large backlog' : 'Waiting', x.q.retests.n, 're-tests', withOutside(x.q.retests, 'Fixed by developers'), meter(x.retests, mx.retests)) : C('good', 'Clear', 0, 're-tests', 'None waiting', 0);
-    if (k === 'limit') return x.past ? C('risk', 'Over the limit', x.q.past.n, b(x.q.past.n), withOutside(x.q.past, 'Start or finish these first'), 100) : C('good', 'Within limit', 0, 'builds', 'Nothing over the limit', 0);
-    return x.waiting ? C('warn', 'No tester yet', x.q.waiting.n, b(x.q.waiting.n), withOutside(x.q.waiting, 'Ask your Team Lead or pick it up'), Math.min(100, x.waiting * 34)) : C('neutral', 'None', 0, 'builds', 'All builds have a tester', 0);
+    if (k === 'test') return x.toTest ? C(x.toTest === mx.toTest && x.toTest >= 3 ? 'warn' : 'neutral', x.toTest === mx.toTest && x.toTest >= 3 ? 'Test first' : 'In queue', qTotal(x.q.toTest), b(qTotal(x.q.toTest)), withOutside(x.q.toTest, x.oldest ? `oldest ${Math.floor(age(x.oldest) / DAY)} days` : ''), meter(x.toTest, mx.toTest)) : C('good', 'Clear', 0, 'builds', 'Nothing to test', 0);
+    if (k === 'retest') return x.retests ? C(x.retests >= 20 ? 'risk' : 'warn', x.retests >= 20 ? 'Large backlog' : 'Waiting', qTotal(x.q.retests), 're-tests', withOutside(x.q.retests, 'Fixed by developers'), meter(x.retests, mx.retests)) : C('good', 'Clear', 0, 're-tests', 'None waiting', 0);
+    if (k === 'limit') return x.past ? C('risk', 'Over the limit', qTotal(x.q.past), b(qTotal(x.q.past)), withOutside(x.q.past, 'Start or finish these first'), 100) : C('good', 'Within limit', 0, 'builds', 'Nothing over the limit', 0);
+    return x.waiting ? C('warn', 'No tester yet', qTotal(x.q.waiting), b(qTotal(x.q.waiting)), withOutside(x.q.waiting, 'Ask your Team Lead or pick it up'), Math.min(100, x.waiting * 34)) : C('neutral', 'None', 0, 'builds', 'All builds have a tester', 0);
   };
   const rows = list.map((x) => ({ id: x.id, label: ctx.projectById[x.id].name, meta: `${projStats[x.id] ? qShort(projStats[x.id].q.blocking) : 0} blocking on the project`, onOpen: () => nav.project(x.id), openTitle: 'Open the project', ref: x, cells: cols.map((c) => cellFor(x, c.key)) }));
 
@@ -1549,8 +1549,8 @@ export function QaHome({ user, teams, profiles, projects, scopeProjectIds, nav }
       />
       <Strip loading={loading} groups={[
         { k: me.toTest || me.retests ? 'warn' : 'good', title: 'My queue', items: [
-          me.toTest ? { label: `${plural(me.q.toTest.n, 'build')} to test`, detail: withOutside(me.q.toTest, past ? `${past} past the limit` : 'all within the limit'), onClick: () => nav.go('/releases?status=qa_pending') } : null,
-          me.retests ? { label: `${plural(me.q.retests.n, 'bug')} to re-test`, detail: withOutside(me.q.retests, 'verify or reopen'), onClick: () => nav.go(`/bugs?qa=${user.id}&status=fixed`) } : null,
+          me.toTest ? { label: `${plural(qTotal(me.q.toTest), 'build')} to test`, detail: withOutside(me.q.toTest, past ? `${past} past the limit` : 'all within the limit'), onClick: () => nav.go('/releases?status=qa_pending') } : null,
+          me.retests ? { label: `${plural(qTotal(me.q.retests), 'bug')} to re-test`, detail: withOutside(me.q.retests, 'verify or reopen'), onClick: () => nav.go(`/bugs?qa=${user.id}&status=fixed`) } : null,
         ].filter(Boolean), empty: 'Your queue is clear.' },
         { k: 'neutral', title: 'Who could help', items: helpers, empty: 'No other tester on your team has room.' },
         { k: 'good', title: range.label, items: [

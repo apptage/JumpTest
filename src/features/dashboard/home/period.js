@@ -114,8 +114,14 @@ export function qTail(q) {
 }
 export const qTotal = (q) => (q ? (q.total ?? (q.n || 0) + (q.older || 0) + (q.newer || 0)) : 0);
 export const qShort = (q) => `${qTotal(q).toLocaleString('en-US')}${qTail(q)}`;
-/* a cell's second line: the older work first (so it is never cut off), then the rest */
-export const withOutside = (q, ...rest) => [outsideLine(q), ...rest].filter(Boolean).join(' · ');
+/* a cell's second line: how many of the total fall in the period first (so it is never
+   cut off), then the rest. The cell's big number is the real total, so it agrees with
+   its status word ("High · 83 blocking · none in this period"). */
+export function periodLine(q) {
+  if (!q || !(q.older || q.newer)) return '';
+  return q.n ? `${q.n.toLocaleString('en-US')} in this period` : 'none in this period';
+}
+export const withOutside = (q, ...rest) => [periodLine(q), ...rest].filter(Boolean).join(' · ');
 
 /* Mon–Fri days inside the period, up to today */
 export function workdaysIn(range, now = Date.now()) {
