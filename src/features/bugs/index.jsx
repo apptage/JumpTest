@@ -4,7 +4,7 @@
 import { useState, useMemo, useEffect } from 'react';
 import { useQuery, keepPreviousData } from '@tanstack/react-query';
 import * as api from '@/api.js';
-import { ghostButton, BugStatusBadge, SeverityBadge, ModalShell, SideBox } from '@/ui.jsx';
+import { ghostButton, BugStatusBadge, DotPill, SeverityBadge, ModalShell, SideBox } from '@/ui.jsx';
 import { PageHeader, TagChip, Pager, useDebounced, filterSelect } from '@shared/ui-kit.jsx';
 import { PageHead, StatusTabs, ListPanel, FilterRow, SidePanel } from '@shared/layout-kit.jsx';
 import { SkeletonList, DataTable } from '@shared/dashboard-kit.jsx';
@@ -30,6 +30,7 @@ import {
   isActiveBug,
 } from '@/constants.js';
 import { managesProject, canDecideBugClose } from '@shared/permissions.js';
+import { ParkBox } from '@shared/ParkBox.jsx';
 import { StartWorkButton, canTimeBug } from '@features/timer';
 
 const BUGS_PAGE_SIZE = 20;
@@ -137,8 +138,9 @@ export function BugsPage({
   // The status chips narrow the list ON TOP of the dropdown filters; chip counts
   // stay on `filtered` so they don't change while you click between them.
   const QUICK = {
-    needsDev: (b) => ['open', 'in_progress', 'disputed'].includes(b.status),
-    awaitingQa: (b) => ['fixed', 'pending_tl'].includes(b.status),
+    needsDev: (b) => ['open', 'in_progress', 'disputed'].includes(b.status) && !b.parkedAt,
+    awaitingQa: (b) => ['fixed', 'pending_tl'].includes(b.status) && !b.parkedAt,
+    parked: (b) => !!b.parkedAt,
     verified: (b) => b.status === 'verified',
     carried: (b) => !!b.carriedForward,
     aging: (b) => agingIds.has(b.id),
@@ -199,6 +201,10 @@ export function BugsPage({
     { key: 'verified', label: 'Verified', count: val(wf.verified) },
     { key: 'aging', label: 'Overdue', count: val(agingCount), sep: true },
     { key: 'carried', label: 'Left over from a previous build', count: val(carried) },
+    // parked with a reason: kept, out of the counts (audit stage 11); shown only when there are some
+    ...((server ? server.counts.parked : filtered.filter((b) => b.parkedAt).length) || quick === 'parked'
+      ? [{ key: 'parked', label: 'Parked', count: val(server ? server.counts.parked ?? 0 : filtered.filter((b) => b.parkedAt).length) }]
+      : []),
   ];
   const owner = (b) => (b.assignedTo ? profilesById[b.assignedTo]?.name || '' : relById[b.releaseId]?.submittedBy || '');
 
@@ -221,7 +227,7 @@ export function BugsPage({
       label: 'Status',
       render: (b) => (
         <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-          <BugStatusBadge status={b.status} />
+          <BugStatusBadge status={b.status} />{b.parkedAt && <DotPill color="var(--color-text-tertiary)" label="Parked" />}
           {b.carriedForward && <span title="Left over from a previous build" className="ps-muted" style={{ fontSize: 12 }}>↻</span>}
         </span>
       ),
@@ -503,6 +509,12 @@ function BugDetails({ bug, rel, proj, reporter, proposerName, releasesById, user
           </>
         )}
       </dl>
+      {/* park old work with a reason (audit stage 11) */}
+      {rel && (bug.parkedAt || bug.status !== 'verified') && (
+        <div style={{ marginTop: 10 }}>
+          <ParkBox kind="bug" item={bug} canPark={managesProject(user, proj)} finished={bug.status === 'verified'} profilesById={profilesById} />
+        </div>
+      )}
     </SideBox>
   );
   return (
@@ -513,7 +525,7 @@ function BugDetails({ bug, rel, proj, reporter, proposerName, releasesById, user
         right={variant === 'page' && onOpenRelease && bug.releaseId ? <button style={ghostButton} onClick={() => onOpenRelease(bug.releaseId)}>Open build →</button> : null}
         maxWidth={560}
         onClose={onClose}
-        title={<><span>{bug.title}</span><BugStatusBadge status={bug.status} /></>}
+        title={<><span>{bug.title}</span><BugStatusBadge status={bug.status} />{bug.parkedAt && <DotPill color="var(--color-text-tertiary)" label="Parked" />}</>}
         subtitle={<span>{proj?.name || 'Unknown project'}{ver ? ` · ${ver}` : ''} · reported {humanizeSince(bug.createdAt)} ago{reporter ? ` by ${reporter}` : ''}</span>}
         side={variant === 'page' ? facts : null}
       >

@@ -3,6 +3,8 @@
    Moved verbatim out of ReleaseTracker.jsx (Phase 0 mechanical split). */
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { groupBugs, bugStageLine, BUG_STAGES } from '@shared/bugStages.js';
+import { ParkBox } from '@shared/ParkBox.jsx';
+import { managesProject } from '@shared/permissions.js';
 import * as api from '@/api.js';
 import {
   card,
@@ -14,6 +16,7 @@ import {
   SideBox,
   StatusBadge,
   BugStatusBadge,
+  DotPill,
   SeverityBadge,
   Avatar,
   CountBadge,
@@ -955,7 +958,7 @@ export function DetailModal({
         <>
           {project && <span>{project.name}</span>}
           <span style={{ fontFamily: 'var(--font-mono)', fontSize: 17, fontWeight: 600 }}>{formatVersion(release.version)}</span>
-          <StatusBadge status={release.status} />
+          <StatusBadge status={release.status} />{release.parkedAt && <DotPill color="var(--color-text-tertiary)" label="Parked" />}
         </>
       }
       subtitle={
@@ -990,6 +993,9 @@ export function DetailModal({
           canResubmit={!!onResubmit && release.status === 'sent_back' && !supersededByRelease && (release.submittedById === user.id || isManager)}
           onResubmit={() => onResubmit(release)}
           bugLine={bugStageLine(bugs)}
+          park={(release.parkedAt || !['approved', 'closed'].includes(release.status)) && managesProject(user, project) || release.parkedAt
+            ? <ParkBox kind="build" item={release} canPark={managesProject(user, project)} finished={['approved', 'closed'].includes(release.status)} profilesById={profilesById} showToast={showToast} />
+            : null}
         />
       )}
     >
@@ -1088,7 +1094,7 @@ export function DetailModal({
 
 /* the facts column of a build's page: what it is, who has it, how long it has
    waited, the WBS work it delivers, and Edit / Delete */
-function BuildFacts({ release, supersedesRelease, supersededByRelease, isAdmin, qaList, profilesById, isSubmitting, canEdit, canDelete, ownerLocked, onAssignQa, onEdit, onDelete, onOpenRelease, canResubmit = false, onResubmit, bugLine = '' }) {
+function BuildFacts({ release, supersedesRelease, supersededByRelease, isAdmin, qaList, profilesById, isSubmitting, canEdit, canDelete, ownerLocked, onAssignQa, onEdit, onDelete, onOpenRelease, canResubmit = false, onResubmit, bugLine = '', park = null }) {
   const assigned = release.assignedQa ? profilesById[release.assignedQa] : null;
   const [linkedTasks, setLinkedTasks] = useState([]);
   useEffect(() => {
@@ -1151,6 +1157,8 @@ function BuildFacts({ release, supersedesRelease, supersededByRelease, isAdmin, 
           </ul>
         </SideBox>
       )}
+
+      {park && <SideBox>{park}</SideBox>}
 
       {canResubmit && (
         <SideBox title="Sent back by QA">
@@ -1838,7 +1846,7 @@ function BugRow({
           title="This bug is aging — resolve or escalate"
         />
         <SeverityBadge severity={bug.severity} />
-        <BugStatusBadge status={bug.status} />
+        <BugStatusBadge status={bug.status} />{bug.parkedAt && <DotPill color="var(--color-text-tertiary)" label="Parked" />}
       </div>
 
       {(bug.feature || bug.tags.length > 0 || (bug.resolution && bug.resolution !== 'Fixed')) && (

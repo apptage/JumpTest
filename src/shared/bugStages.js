@@ -7,9 +7,10 @@ export const BUG_STAGES = [
   { key: 'decision', label: 'Waiting for the lead’s decision', short: 'waiting for a decision', statuses: ['pending_tl'] },
   { key: 'qa', label: 'Fixed, waiting for QA', short: 'fixed, waiting for QA', statuses: ['fixed'] },
   { key: 'done', label: 'Verified', short: 'verified', statuses: ['verified'] },
+  { key: 'parked', label: 'Parked', short: 'parked', statuses: [] }, // kept, out of the counts (audit stage 11)
 ];
 const STAGE_OF = Object.fromEntries(BUG_STAGES.flatMap((s) => s.statuses.map((st) => [st, s.key])));
-export const bugStage = (bug) => STAGE_OF[bug.status] || 'dev';
+export const bugStage = (bug) => (bug.parkedAt && bug.status !== 'verified' ? 'parked' : STAGE_OF[bug.status] || 'dev');
 
 const SEV = { critical: 0, major: 1, minor: 2 };
 const t = (v) => (v ? new Date(v).getTime() : 0);

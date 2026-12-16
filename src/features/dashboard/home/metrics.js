@@ -3,7 +3,7 @@
    comes from one place. Bugs here are the LIVE set (bugs on active releases),
    the same set the Bugs page shows: "open bugs" and "blocking bugs" always
    agree with each other and with the Bugs page. */
-import { isActiveBug, slaLevel, bugSlaLevel, isBlockingSeverity, STATUSES } from '@/constants.js';
+import { isActiveBug, isClosedBug, slaLevel, bugSlaLevel, isBlockingSeverity, STATUSES } from '@/constants.js';
 import { statusSince } from '@shared/ui-kit.jsx';
 import { filterBugs } from '@shared/filters.js';
 import { computeProjectSummaries, computeReleaseMetrics } from '@shared/releaseMetrics.js';
@@ -23,7 +23,7 @@ export function buildContext({ releases, bugs, projects, profiles, tasks = [], n
   const profileById = Object.fromEntries(profiles.map((p) => [p.id, p]));
   const live = filterBugs(bugs, {}, { releaseById, projectById });
   const activeBugs = live.filter(isActiveBug);
-  const activeReleases = releases.filter((r) => r.status !== 'closed');
+  const activeReleases = releases.filter((r) => r.status !== 'closed' && !r.parkedAt); // parked builds leave the counts (audit stage 11)
   return { releases, bugs, projects, profiles, tasks, now, releaseById, projectById, profileById, live, activeBugs, activeReleases };
 }
 
@@ -137,7 +137,7 @@ export function weeklyTrend(ctx, mode = 'bugs', weeks = 8) {
   let a; let b; let names; let sentence;
   if (mode === 'bugs') {
     a = bucket(starts, ctx.bugs.map((x) => x.createdAt));
-    b = bucket(starts, ctx.bugs.filter((x) => !isActiveBug(x)).map((x) => x.verifiedAt));
+    b = bucket(starts, ctx.bugs.filter((x) => isClosedBug(x)).map((x) => x.verifiedAt));
     names = ['Bugs found', 'Bugs closed'];
     const found = a.slice(-4).reduce((s, n) => s + n, 0);
     const closed = b.slice(-4).reduce((s, n) => s + n, 0);

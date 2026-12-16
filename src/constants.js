@@ -279,7 +279,8 @@ export const BUG_STATUS_ORDER = ['open', 'in_progress', 'fixed', 'disputed', 'pe
 export const ACTIVE_BUG_STATUSES = ['open', 'in_progress', 'disputed', 'fixed', 'pending_tl'];
 export const CLOSED_BUG_STATUSES = ['verified'];
 export function isActiveBug(bug) {
-  return CLOSED_BUG_STATUSES.indexOf(bug.status) === -1;
+  // a parked bug (audit stage 11) is still unresolved, but out of the open counts
+  return CLOSED_BUG_STATUSES.indexOf(bug.status) === -1 && !bug.parkedAt;
 }
 export function isClosedBug(bug) {
   return CLOSED_BUG_STATUSES.indexOf(bug.status) !== -1;

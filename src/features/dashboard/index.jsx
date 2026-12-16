@@ -6,7 +6,7 @@ import * as api from '@/api.js';
 export { DashboardHome } from './home/index.jsx';
 export { TeamPage, Breadcrumb } from './home/drilldown.jsx';
 export { TaskPage } from './home/TaskPage.jsx';
-import { ghostButton, primaryButton, StatusBadge } from '@/ui.jsx';
+import { ghostButton, primaryButton, StatusBadge, DotPill } from '@/ui.jsx';
 import { SkeletonList, DataTable } from '@shared/dashboard-kit.jsx';
 import { PageHead, StatusTabs, ListPanel, FilterRow } from '@shared/layout-kit.jsx';
 import { Pager, useDebounced, filterSelect, statusSince } from '@shared/ui-kit.jsx';
@@ -124,8 +124,8 @@ export function ReleasesPage({
         );
       },
     },
-    { label: 'Status', render: (r) => <StatusBadge status={r.status} /> },
-    { label: 'QA time limit', render: (r) => <QaClock release={r} /> },
+    { label: 'Status', render: (r) => <span style={{ display: 'inline-flex', gap: 6, flexWrap: 'wrap' }}><StatusBadge status={r.status} />{r.parkedAt && <DotPill color="var(--color-text-tertiary)" label="Parked" />}</span> },
+    { label: 'QA time limit', render: (r) => (r.parkedAt ? <span style={{ fontSize: 12, color: 'var(--color-text-tertiary)' }}>Parked</span> : <QaClock release={r} />) },
     {
       label: 'Tester',
       hide: 'laptop',

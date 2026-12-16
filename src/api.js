@@ -117,6 +117,9 @@ export function mapRelease(r) {
     closedAt: r.closed_at || null,
     wbsPlatformType: r.wbs_platform_type || '',
     createdAt: r.created_at,
+    parkedAt: r.parked_at || null, // parked with a reason: out of the counts (audit stage 11)
+    parkedReason: r.parked_reason || '',
+    parkedBy: r.parked_by || null,
   };
 }
 
@@ -147,7 +150,20 @@ export function mapBug(b) {
     createdById: b.created_by_id,
     createdAt: b.created_at,
     assignedTo: b.assigned_to || null, // who fixes it; null = whoever submitted the build (audit stage 6)
+    parkedAt: b.parked_at || null, // parked with a reason: out of the counts (audit stage 11)
+    parkedReason: b.parked_reason || '',
+    parkedBy: b.parked_by || null,
   };
+}
+
+/* park / unpark a build or bug (audit stage 11); a build takes its open bugs with it */
+export async function parkItem(kind, id, reason) {
+  const { error } = await supabase.rpc('park_item', { p_kind: kind, p_id: id, p_reason: reason });
+  if (error) throw error;
+}
+export async function unparkItem(kind, id) {
+  const { error } = await supabase.rpc('unpark_item', { p_kind: kind, p_id: id });
+  if (error) throw error;
 }
 
 /* the project's Team Lead / PM / Admin changes who fixes a bug (audit stage 6);

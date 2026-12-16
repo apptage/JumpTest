@@ -31,8 +31,9 @@ export function liveBugs(bugs, releaseById) {
 export function computeWorkCompletion(items, bugs = []) {
   const work = workItems(items);
   const done = work.filter((i) => i.status === 'completed').length;
-  const resolved = (bugs || []).filter((b) => !isActiveBug(b)).length;
-  const bugTotal = (bugs || []).length;
+  const counted = (bugs || []).filter((b) => !b.parkedAt || b.status === 'verified'); // parked bugs are left out (audit stage 11)
+  const resolved = counted.filter((b) => !isActiveBug(b)).length;
+  const bugTotal = counted.length;
   const total = work.length + bugTotal;
   const finished = done + resolved;
   const byTrack = WBS_TRACK_ORDER.map((track) => {
