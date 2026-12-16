@@ -1230,6 +1230,7 @@ export function LeadHome({ user, teams, profiles, projects, scopeProjectIds, can
     .sort((a, b) => b.rate - a.rate || b.done - a.done);
   const topRate = rates.find((x) => x.done > 0) || null;
   const weekAgo = d.ctx.now - 7 * 86_400_000;
+  const owners = ps.filter((r) => d.ctx.tasks.some((t) => t.kind === 'wbs' && ownsTask(t, r.id))).length;
   const stale = ps.filter((r) => {
     const mine = d.ctx.tasks.filter((t) => t.kind === 'wbs' && ownsTask(t, r.id));
     return mine.length && !mine.some((t) => t.updatedAt && new Date(t.updatedAt).getTime() >= weekAgo);
@@ -1286,7 +1287,7 @@ export function LeadHome({ user, teams, profiles, projects, scopeProjectIds, can
         { k: stale.length || teamEv.reopened ? 'warn' : 'neutral', title: `Team, ${range.lower}`, items: [
           { label: `${plural(teamEv.reopened, 'bug')} reopened`, detail: teamEv.reopened ? 'QA found the fix didn\'t hold' : 'every fix held', onClick: teamEv.reopened ? () => nav.go('/bugs?status=open') : undefined },
           topRate ? { label: `Best completion: ${topRate.name}`, detail: `${topRate.done} done of ${topRate.done + topRate.open} (${topRate.rate}%)`, onClick: () => nav.person(topRate.id) } : null,
-          stale.length ? { label: `${plural(stale.length, 'person', 'people')} with no task update in 7 days`, detail: stale.slice(0, 3).map((r) => r.name).join(', '), onClick: () => nav.person(stale[0].id) } : { label: 'Everyone updated a task in the last 7 days' },
+          stale.length ? { label: `${plural(stale.length, 'person', 'people')} with no task update in 7 days`, detail: stale.slice(0, 3).map((r) => r.name).join(', '), onClick: () => nav.person(stale[0].id) } : { label: owners ? `${plural(owners, 'person', 'people')} with open tasks, all updated in the last 7 days` : 'Nobody on the team owns an open plan task' },
         ].filter(Boolean) },
       ]} />
       <CellPanel panel={cell?.panel} onClose={() => setCell(null)} />
