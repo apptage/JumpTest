@@ -142,3 +142,48 @@ The PM and the Developer are served worst. Homes answer "how many" and rarely "w
   (timestamps), Done vs ongoing (project status), QA report access, blocked reason (use the existing note).
 - **New data (7):** assigned-on date; hour estimates (and so remaining time, logged vs estimated, utilisation);
   expected hours per person; "waiting for client" status; dependencies between modules.
+
+---
+
+# After stage 5 (16 Dec 2026, re-rated)
+
+Same 95 questions, same verdicts, judged against the rebuilt Homes and panels (branch feat/audit-stage1,
+checked on screen on staging as Admin, Team Lead, PM, Developer and QA; **Manager judged from code only**,
+there is no Manager account on staging).
+
+## Summary: 49 of 95 answered on the first screen (was 17)
+
+| Role | Direct | Findable | Buried | Contradictory | Not shown | No data |
+|---|---|---|---|---|---|---|
+| Developer (15) | **8** (was 3) | 4 | 0 | 0 | 0 | 3 |
+| Team Lead (20) | **10** (was 3) | 5 | 1 | 1 | 3 | 0 |
+| QA (20) | **11** (was 6) | 5 | 1 | 0 | 3 | 0 |
+| Project Manager (20) | **11** (was 1) | 6 | 1 | 0 | 0 | 2 |
+| Manager (20, code only) | **9** (was 4) | 5 | 2 | 0 | 2 | 2 |
+| **Total (95)** | **49** (was 17) | **25** (was 28) | **5** (was 23) | **1** (was 9) | **8** (was 11) | **7** (was 7) |
+
+## What moved, by role
+- **Developer** — Direct now: tasks assigned (My work list), next deadline (My workload · next delivery and
+  tasks by due date), done this week (strip), overdue tasks (Past the date first), hours this week (period
+  switch). Still Findable: pending total, project status (one click, no longer contradictory), blocked
+  *reason* (tag shown, reason only in the task note), priority (shown, but the list sorts by date).
+- **Team Lead** — Direct now: workload (one measure), tasks per person and who is blocked (Tasks column),
+  overdue, team hours (Hours logged + period), escalations (first chip). **Still contradictory: Q8** — the
+  My team page "Health" column uses a different rule from Home's Delivery. Still not shown: completion
+  rate, reopened tasks, not updated recently. Weekly report still in Settings.
+- **QA** — Direct now: resolved this week, passed / failed QA, rejected this month (period + custom),
+  ready for final approval (sign-off line). Still not shown: reopened bugs, average fix time, QA's own report.
+- **Project Manager** — biggest change (1 → 11): active / escalated / delayed / due this week / delivered
+  this month in the summary; Late or at risk, Upcoming deliveries (30 days) and People (overloaded /
+  available) lists. Caveat: "active" counts every project with no status (none has one yet).
+- **Manager** — Direct now: company plan %, done vs ongoing, escalated projects counted apart, one Delivery
+  column. Still not shown: average delivery time, team with most reopened.
+
+## Still open (next stages)
+- **Show what the data already holds (8):** reopened counts (Lead 17, QA 7, Manager 18), completion rate per
+  person (Lead 13), not updated recently (Lead 18), average bug fix time (QA 14), average delivery time
+  (Manager 16), QA's own report (QA 20).
+- **One contradiction left:** My team page Health vs Home Delivery (Lead 8).
+- **Buried (5):** reports in Settings (Lead 20, PM 20, Manager 20), developers with most bugs (QA 11), hours
+  this month (Manager 12) → stage 9 moves reports into Insights with week/month presets.
+- **No data (7):** assigned-on date, hour estimates (2), "waiting for client", dependencies, capacity (2).
