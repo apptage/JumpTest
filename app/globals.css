@@ -915,3 +915,50 @@ a:hover { text-decoration: underline; }
   .hm-strip > div { border-left: 0; border-top: 1px solid var(--color-border-tertiary); }
   .hm-strip > div:first-child { border-top: 0; }
 }
+
+/* Audit stage 12, phones: each matrix row becomes a card (name across the top,
+   its cells two to a row, each labelled), instead of a table cut off at the side */
+@media (max-width: 640px) {
+  .hm-scroll { overflow-x: visible; }
+  .hm-mx, .hm-mx.compact { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .hm-mx > .hm-hd { display: none; }
+  .hm-mx .hm-rh { grid-column: 1 / -1; border-bottom: 0; padding-bottom: 4px; padding-top: 14px; border-top: 1px solid var(--color-border-tertiary); }
+  .hm-mx .hm-rh.ind { padding-left: 16px; }
+  .hm-mx .hm-rh-nm, .hm-mx .hm-rh-ld, .hm-mx .hm-rh-mt { white-space: normal; }
+  .hm-mx .hm-cell { grid-template-rows: auto 18px 26px 16px 6px; border-left: 0; margin: 0 4px 6px; border-radius: 8px; border-bottom: 0; }
+  .hm-mx .hm-cell::before { content: attr(data-col); font-size: 11px; font-weight: 600; color: var(--color-text-tertiary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .hm-mx.compact .hm-cell { grid-template-rows: auto 16px 20px 4px; }
+  .hm-mx.compact .hm-cell::before { grid-column: 1 / -1; grid-row: 1; }
+  .hm-mx.compact .hm-cell .hm-st { grid-row: 2; }
+  .hm-mx.compact .hm-fig { grid-row: 3; }
+  .hm-mx.compact .hm-sb { grid-row: 3; }
+  .hm-mx.compact .hm-mb { grid-row: 4; }
+  .hm-mx .hm-sub { grid-column: 1 / -1; }
+}
+
+/* Audit stage 12, phones: record headers stack (name and badges, then the actions
+   underneath) and tab bars stay one row that scrolls sideways */
+@media (max-width: 640px) {
+  .ps-head.rec-head { flex-wrap: wrap; }
+  .ps-head.rec-head .ps-head-main { flex: 1 1 100%; }
+  .ps-head.rec-head .ps-head-actions { flex-wrap: wrap; }
+  .kit-tabs { flex-wrap: nowrap !important; overflow-x: auto; scrollbar-width: none; }
+  .kit-tabs::-webkit-scrollbar { display: none; }
+  .kit-tabs > * { flex: none; white-space: nowrap; }
+}
+
+/* Audit stage 12, phones: table rows become small cards: the first column as the
+   title, every other value labelled under it, instead of columns cut off at the side */
+@media (max-width: 640px) {
+  table.dt { display: block; min-width: 0 !important; width: 100%; }
+  table.dt thead { display: none; }
+  table.dt tbody { display: block; }
+  table.dt tr { display: block; padding: 10px 14px; border-bottom: 1px solid var(--color-border-tertiary); }
+  table.dt td { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 3px 0 !important; border: 0 !important; min-width: 0; max-width: none !important; width: auto !important; text-align: right; }
+  table.dt td::before { content: attr(data-label); font-size: 12px; color: var(--color-text-tertiary); text-align: left; flex: none; }
+  table.dt td:first-child { display: block; text-align: left; padding-bottom: 6px !important; }
+  table.dt td:first-child::before, table.dt td[data-label=""]::before { content: none; }
+  table.dt td[colspan] { display: block; text-align: center; }
+  table.dt td[colspan]::before { content: none; }
+  table.dt td .ps-cell-2 { max-width: none !important; }
+}

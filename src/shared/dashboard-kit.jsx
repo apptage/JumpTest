@@ -169,7 +169,7 @@ export function PassRing({ pct, label = 'Pass rate', sub }) {
 /* ---- page sub-tabs ---- */
 export function SubTabs({ tabs, active, onChange }) {
   return (
-    <div role="tablist" onKeyDown={onTabListKeyDown} style={{ display: 'flex', gap: 4, borderBottom: '1px solid var(--color-border-primary)', marginBottom: 16, flexWrap: 'wrap' }}>
+    <div role="tablist" className="kit-tabs" onKeyDown={onTabListKeyDown} style={{ display: 'flex', gap: 4, borderBottom: '1px solid var(--color-border-primary)', marginBottom: 16, flexWrap: 'wrap' }}>
       {tabs.map(([k, label]) => (
         <button
           key={k}
@@ -309,7 +309,7 @@ export function DataTable({ columns, rows, rowKey, searchText, searchPlaceholder
                 tabIndex={onRowClick ? 0 : undefined}
               >
                 {columns.map((c) => (
-                  <td key={c.label} className={cls(c)} style={c.tdStyle}>{c.render(r)}</td>
+                  <td key={c.label} className={cls(c)} style={c.tdStyle} data-label={c.label}>{c.render(r)}</td>
                 ))}
               </tr>
             ))}

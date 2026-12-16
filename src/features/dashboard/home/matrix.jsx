@@ -122,10 +122,10 @@ export function AboveLine({ label, chips, text, action }) {
   );
 }
 
-function Cell({ d, on, onClick, label }) {
-  if (!d) return <div className="hm-cell hm-cell-skel"><span /><span /><span /></div>;
+function Cell({ d, on, onClick, label, col }) {
+  if (!d) return <div className="hm-cell hm-cell-skel" data-col={col}><span /><span /><span /></div>;
   return (
-    <button type="button" className={`hm-cell t-${d.k}${on ? ' on' : ''}`} onClick={onClick} aria-label={label}>
+    <button type="button" className={`hm-cell t-${d.k}${on ? ' on' : ''}`} onClick={onClick} aria-label={label} data-col={col}>
       <St k={d.k}>{d.word}</St>
       <span className="hm-fig">{d.fig}{d.unit && <small>{d.unit}</small>}</span>
       <span className="hm-sb" title={typeof d.sub === 'string' ? d.sub : undefined}>{d.sub}</span>
@@ -168,6 +168,7 @@ export function Matrix({ head, cols, rows, groups, compact, onCell, active, foot
         <Cell
           key={c.key}
           d={loading ? null : row.cells[i]}
+          col={c.label} /* shown above the cell on a phone, where the column headers are hidden (audit stage 12) */
           on={active && active[0] === row.id && active[1] === c.key}
           label={`${row.label}, ${c.label}: ${row.cells[i]?.word || ''} ${row.cells[i]?.fig ?? ''} ${row.cells[i]?.unit || ''}. Opens the detail.`}
           onClick={() => onCell?.(row, c)}
