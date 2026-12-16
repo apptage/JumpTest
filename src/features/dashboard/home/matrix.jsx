@@ -301,9 +301,10 @@ export function QueueItems({ title, list, dateOf, toRow, range, empty = 'None', 
   if (!q.older.length && !q.newer.length) return <Items title={title} rows={q.inP.map(toRow)} empty={empty} limit={limit} />;
   return (
     <>
-      <Items title={`${title} · ${range.lower}`} rows={q.inP.map(toRow)} empty={`None arrived ${range.inThe}`} limit={limit} />
+      {/* nothing arrived in the period: say so in the older list's title instead of an empty section */}
+      {q.inP.length > 0 && <Items title={`${title} · ${range.lower}`} rows={q.inP.map(toRow)} limit={limit} />}
       {q.newer.length > 0 && <Items title={`${title} · newer than this period`} rows={q.newer.map(toRow)} limit={olderLimit} />}
-      {q.older.length > 0 && <Items title={`${title} · older than this period`} rows={q.older.map(toRow)} limit={olderLimit} />}
+      {q.older.length > 0 && <Items title={q.inP.length ? `${title} · older than this period` : `${title} · none ${range.inThe}, all from before`} rows={q.older.map(toRow)} limit={q.inP.length ? olderLimit : limit} />}
     </>
   );
 }
