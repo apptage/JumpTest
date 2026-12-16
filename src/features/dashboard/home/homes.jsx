@@ -1496,8 +1496,9 @@ export function QaHome({ user, teams, profiles, projects, scopeProjectIds, nav }
 
   // my decisions in the period (QA questions 9, 10, 18) and builds waiting for sign-off (15)
   const myDecided = ctx.releases.filter((r) => r.assignedQa === user.id && r.qaCompletedAt && inPeriod(range, r.qaCompletedAt));
-  const qaPassed = myDecided.filter((r) => ['approved', 'qa_done', 'closed'].includes(r.status) && r.status !== 'sent_back').length;
-  const qaFailed = myDecided.filter((r) => r.status === 'sent_back').length;
+  // approved = passed; sent back, or closed because a newer build replaced it, = sent back
+  const qaPassed = myDecided.filter((r) => r.status === 'approved' || r.status === 'qa_done').length;
+  const qaFailed = myDecided.filter((r) => r.status === 'sent_back' || r.status === 'closed').length;
   const signOff = ctx.activeReleases.filter((r) => r.assignedQa === user.id && r.status === 'qa_done').length;
   // the project panel from QA's side: my builds to test, my re-tests, builds with no tester (audit stage 5)
   const qaProjectPanel = (x, focus) => {
