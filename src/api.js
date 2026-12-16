@@ -2228,6 +2228,36 @@ export async function fetchDailyWork(userIds, fromDay) {
   };
 }
 
+/* Home period (read-only): plan tasks finished since fromDay, with their owners,
+   so "done in the period" can be counted per project and per person.
+   Tasks completed together with a reason are left out, as everywhere else. */
+export async function fetchTasksCompleted(projectIds, fromDay) {
+  if (!projectIds?.length) return [];
+  const done = await selectAllByProjects('wbs_items', projectIds, (q) => q.eq('status', 'completed').gte('actual_completion_date', `${fromDay}T00:00:00`), 'id, project_id, assigned_to, backend_assigned_to, actual_completion_date');
+  const bulk = new Set((await fetchBulkCompletions(projectIds, fromDay).catch(() => [])).flatMap((r) => r.taskIds));
+  return done.filter((t) => !bulk.has(t.id)).map((t) => ({ id: t.id, projectId: t.project_id, assignedTo: t.assigned_to, backendAssignedTo: t.backend_assigned_to, doneAt: t.actual_completion_date }));
+}
+
+/* Home period (read-only): finished time logs of these people between two days
+   (both included): [{ userId, day, hours }]. A running timer isn't counted yet. */
+export async function fetchHoursLogged(userIds, fromDay, toDay) {
+  const ids = [...new Set(userIds || [])];
+  if (!ids.length) return [];
+  const out = [];
+  for (let from = 0; ; from += 1000) {
+    const { data, error } = await supabase.from('time_logs').select('id, user_id, log_date, hours, worked_ms, status')
+      .in('user_id', ids).gte('log_date', fromDay).lte('log_date', toDay).order('id').range(from, from + 999);
+    if (error) {
+      if (error.code === '42P01' || error.code === 'PGRST205') return []; // table not there
+      throw error;
+    }
+    out.push(...data);
+    if (data.length < 1000) break;
+  }
+  return out.filter((l) => l.status !== 'running' && l.status !== 'paused')
+    .map((l) => ({ userId: l.user_id, day: String(l.log_date).slice(0, 10), hours: l.hours != null ? Number(l.hours) : (l.worked_ms || 0) / 3_600_000 }));
+}
+
 /* Completion risk (stage 5): plan tasks finished and hours logged per project
    since fromDay ('YYYY-MM-DD'). Finished logs only; a running timer isn't progress yet. */
 export async function fetchProjectProgress(projectIds, fromDay) {

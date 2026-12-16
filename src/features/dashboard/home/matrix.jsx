@@ -5,11 +5,12 @@
                   each cell is a status word with an icon, one figure, one line and a meter
      strip        three short lists under the matrix
    A cell opens the side panel with the detail and that role's action. */
-import { useState, Fragment } from 'react';
+import { useState, useEffect, Fragment } from 'react';
 import { SidePanel } from '@shared/layout-kit.jsx';
 import { ghostButton, primaryButton } from '@/ui.jsx';
 import { greeting } from '@shared/ui-kit.jsx';
 import { Breadcrumb } from '@shared/layout-kit.jsx';
+import { dayStr, dayBefore, customError, splitQueue } from './period.js';
 
 const GLYPH = { risk: '▲', warn: '!', good: '✓', neutral: '○' };
 export const PERIODS = [7, 30, 90];
@@ -62,13 +63,45 @@ export function TeamSelect({ teams, value, onChange }) {
 export function ScopeFixed({ children }) {
   return <span className="hm-ctl hm-ctl-fixed" title="Your scope is set by your role"><small>Scope</small>{children}</span>;
 }
-export function PeriodSeg({ value, onChange, options = PERIODS, title = 'The period counts builds approved, tested and bugs verified. Open work is always now.' }) {
+/* The period switch. With onCustom it gets a fourth choice, "Custom", which shows
+   From / To beside it (same row). value: a number of days, or 'custom';
+   custom: { from, to } ('YYYY-MM-DD') when chosen; seed: the dates Custom starts from.
+   Dates are only passed up once they are valid (From ≤ To ≤ today). */
+export function PeriodSeg({ value, onChange, options = PERIODS, custom = null, onCustom, seed, title = 'The period applies to every column. Activity counts what happened in it; queues show what arrived in it, with older work marked.' }) {
+  const today = dayStr();
+  const isCustom = value === 'custom';
+  const [draft, setDraft] = useState(custom);
+  useEffect(() => { setDraft(custom); }, [custom?.from, custom?.to]); // eslint-disable-line react-hooks/exhaustive-deps
+  const d = draft || custom || { from: '', to: '' };
+  const error = isCustom ? customError(d.from, d.to, today) : null;
+  const startCustom = () => {
+    if (isCustom) return;
+    const days = typeof value === 'number' ? value : 30;
+    const next = seed && !customError(seed.from, seed.to, today) ? seed : { from: dayBefore(today, days), to: today };
+    setDraft(next);
+    onCustom(next);
+  };
+  const edit = (k, v) => {
+    const next = { ...d, [k]: v };
+    setDraft(next);
+    if (!customError(next.from, next.to, today)) onCustom(next);
+  };
   return (
-    <span className="hm-seg" role="group" aria-label="Period" title={title}>
-      {options.map((d) => (
-        <button key={d} type="button" aria-pressed={value === d} onClick={() => onChange(d)}>{d} days</button>
-      ))}
-    </span>
+    <>
+      <span className="hm-seg" role="group" aria-label="Period" title={title}>
+        {options.map((n) => (
+          <button key={n} type="button" aria-pressed={value === n} onClick={() => onChange(n)}>{n} days</button>
+        ))}
+        {onCustom && <button type="button" aria-pressed={isCustom} onClick={startCustom}>Custom</button>}
+      </span>
+      {onCustom && isCustom && (
+        <span className={`hm-ctl hm-ctl-dates${error ? ' bad' : ''}`} role="group" aria-label="Custom dates">
+          <label><small>From</small><input type="date" aria-label="From" value={d.from} max={d.to && d.to <= today ? d.to : today} aria-invalid={!!error} onChange={(e) => edit('from', e.target.value)} /></label>
+          <label><small>To</small><input type="date" aria-label="To" value={d.to} min={d.from || undefined} max={today} aria-invalid={!!error} onChange={(e) => edit('to', e.target.value)} /></label>
+          {error && <small className="hm-ctl-err" role="alert">{error}</small>}
+        </span>
+      )}
+    </>
   );
 }
 
@@ -258,6 +291,20 @@ export function Items({ title, rows, empty = 'None', limit = 6, count = true }) 
         </button>
       )}
     </div>
+  );
+}
+/* A queue in a side panel, following the period: what arrived in it first, and the
+   older work under its own heading right below (never hidden, never mixed in).
+   list: the items · dateOf(item): when it arrived · toRow(item): an Items row */
+export function QueueItems({ title, list, dateOf, toRow, range, empty = 'None', limit = 6, olderLimit = 3 }) {
+  const q = splitQueue(list || [], dateOf, range);
+  if (!q.older.length && !q.newer.length) return <Items title={title} rows={q.inP.map(toRow)} empty={empty} limit={limit} />;
+  return (
+    <>
+      <Items title={`${title} · ${range.lower}`} rows={q.inP.map(toRow)} empty={`None arrived ${range.inThe}`} limit={limit} />
+      {q.newer.length > 0 && <Items title={`${title} · newer than this period`} rows={q.newer.map(toRow)} limit={olderLimit} />}
+      {q.older.length > 0 && <Items title={`${title} · older than this period`} rows={q.older.map(toRow)} limit={olderLimit} />}
+    </>
   );
 }
 export function Note({ children }) {

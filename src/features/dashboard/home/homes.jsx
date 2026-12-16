@@ -6,24 +6,52 @@
      Developer        rows: my projects · my tasks, bugs to fix, my builds in QA, sent back
      QA               rows: projects with my testing · to test, re-tests, past limit, waiting for a tester
    Altitude: the Manager and Admin see each team's signal; the build-by-build and
-   bug-by-bug work stays with the Team Lead, the Developer and QA. */
-import { useMemo, useState, Fragment } from 'react';
-import { useQuery } from '@tanstack/react-query';
+   bug-by-bug work stays with the Team Lead, the Developer and QA.
+
+   THE PERIOD (7 / 30 / 90 days or custom dates; period.js, kept in the address).
+   One `range` is made by usePeriod() in each Home and handed to the data, the
+   cells, the summary line, the chips, the strip and the side panels. Per column:
+     Activity   builds approved / sent back / tested, bugs reported / verified,
+                tasks done, hours logged, first-time pass, days to a QA decision:
+                only what happened inside the period.
+     Queues     bugs to fix, blocking bugs, builds in QA, to test, re-tests,
+                decisions, sent back, past the QA limit, no tester: the figure is
+                what ARRIVED in the period (build submitted, bug reported, close
+                proposed, build sent back). Older work is never dropped: the cell
+                says "+ N older, from before this period" and the panel lists it
+                under "older than this period". Status word, colour and meter
+                still judge everything that is waiting, so old stuck work keeps
+                its warning.
+     Workload   the status is a judgement of today (overdue work must not vanish
+                with a short period), so the word stays; the cell adds how many
+                committed items arrived in the period ("5 committed · 2 new").
+     Dates      delivery, completion risk, next delivery and "due in 7 days" look
+                ahead and are not cut by the period (the column hint says so);
+                dates already passed are split into passed in the period / before.
+     Progress   plan % is where the plan stands now; the line adds tasks done and
+                builds approved in the period.
+     Setup      (Admin) who leads and tests a team has no date: not affected.
+     Open tasks have no "assigned on" day, so My tasks stays what is open now and
+     adds the tasks done in the period. */
+import { useMemo, useState, useEffect, Fragment } from 'react';
+import { useQuery, keepPreviousData } from '@tanstack/react-query';
 import * as api from '@/api.js';
 import { primaryButton, ghostButton } from '@/ui.jsx';
-import { useMetricsData, daysAgo } from '@shared/useMetricsData.js';
+import { useMetricsData } from '@shared/useMetricsData.js';
 import { useProjectHealth } from '@shared/useProjectHealth.js';
 import { computeReleaseMetrics } from '@shared/releaseMetrics.js';
 import { statusSince } from '@shared/ui-kit.jsx';
 import { hasCms, slaLevel, isBlockingSeverity, SLA_HOURS, projectInTeam, STATUSES, BUG_STATUSES } from '@/constants.js';
 import { IconUpload } from '@/icons.jsx';
 import { buildContext, normaliseTasks, bugOwnerId, releaseLabel, ageDays, ageText } from './metrics.js';
-import { projectStats, personStats, teamStats, peopleWithoutTeam, IN_QA, DAY, plural, N, fmtDay } from './model.js';
+import { projectStats, personStats, teamStats, peopleWithoutTeam, IN_QA, DAY, plural, N, fmtDay, ARRIVED } from './model.js';
+import { qTotal, usePeriod, inPeriod, splitQueue, countQueue, emptyQ, bumpQ, sumQ, outsideLine, withOutside, qShort, qTail } from './period.js';
 import { ownsTask } from '@shared/wbsMetrics.js';
 import {
-  St, C, Items, NeedsAction, KeyNumbers, MoreDetails, HomeHead, TeamSelect, ScopeFixed, PeriodSeg, AboveLine, Matrix, Strip, Facts, Bars, Note, CellPanel, worse, meter,
+  St, C, Items, NeedsAction, KeyNumbers, MoreDetails, HomeHead, TeamSelect, ScopeFixed, PeriodSeg, AboveLine, Matrix, Strip, Facts, Bars, Note, CellPanel, QueueItems, worse, meter,
 } from './matrix.jsx';
 import { useDailyWork, dailyFor, daysLine, DaysSections } from './daily.jsx';
+import { fmtH } from '@shared/dailyWork.js';
 import { isEscalated, escalationLine } from '@shared/projectStatus.js';
 import { groupBugs, BUG_STAGES, bugStage, byUrgency } from '@shared/bugStages.js';
 import { buildModules, workloadFor, projectDeliveries, whenLine, WORKLOAD_ORDER } from '@shared/workload.js';
@@ -34,8 +62,9 @@ const STAFF = ['Developer', 'QA', 'Team Lead', 'Project Manager'];
 const NO_TEAM = 'none';
 
 /* ======================= data ======================= */
-function useHomeData({ scopeProjectIds = null, projects, profiles, period, wantTasks = true }) {
-  const data = useMetricsData({ scopeProjectIds, since: daysAgo(Math.max(period, 30)) });
+function useHomeData({ scopeProjectIds = null, projects, profiles, range, wantTasks = true }) {
+  // range.since covers the whole period (custom ranges too), and never less than 30 days
+  const data = useMetricsData({ scopeProjectIds, since: range.since });
   const ids = useMemo(() => projects.map((p) => p.id).sort(), [projects]);
   const key = ids.join(',');
   const health = useProjectHealth(ids);
@@ -46,6 +75,9 @@ function useHomeData({ scopeProjectIds = null, projects, profiles, period, wantT
   const openWbsQ = useQuery({ queryKey: ['dashboardWbs', 'open', 'home', key], queryFn: () => api.fetchOpenWbsItemsForProjects(planIds), enabled: wantTasks && planIds.length > 0, staleTime: 60_000 });
   const openCmsQ = useQuery({ queryKey: ['dashboardCms', 'open', 'home', key], queryFn: () => api.fetchOpenCmsTasksForProjects(cmsIds), enabled: wantTasks && cmsIds.length > 0, staleTime: 60_000 });
   const tasks = useMemo(() => normaliseTasks(openWbsQ.data || [], openCmsQ.data || []), [openWbsQ.data, openCmsQ.data]);
+  // plan tasks finished in the period, per project and per person (null until loaded)
+  const doneQ = useQuery({ queryKey: ['metrics', 'home', 'tasksDone', key, range.fromDay], queryFn: () => api.fetchTasksCompleted(planIds, range.fromDay), enabled: wantTasks && planIds.length > 0, staleTime: 120_000, placeholderData: keepPreviousData });
+  const done = doneQ.data || null;
   const ctx = useMemo(
     () => buildContext({ releases: data.releases, bugs: data.bugs, projects, profiles, tasks }),
     [data.releases, data.bugs, projects, profiles, tasks],
@@ -57,15 +89,14 @@ function useHomeData({ scopeProjectIds = null, projects, profiles, period, wantT
   // open modules on active projects (workload stage 4), and each project's deliveries
   const modules = useMemo(() => buildModules(ctx.tasks, ctx.projectById, ctx.now), [ctx]);
   const projStats = useMemo(() => {
-    const all = projectStats(ctx, { facts: health.facts, healthById: health.byId, wbsRows: wbsQ.data || [], cms: cmsQ.data || {}, periodDays: period });
+    const all = projectStats(ctx, { facts: health.facts, healthById: health.byId, wbsRows: wbsQ.data || [], cms: cmsQ.data || {}, range, doneRows: done });
     if (!wantTasks) return all;
     return Object.fromEntries(Object.entries(all).map(([id, st]) => [id, st?.project ? { ...st, deliv: projectDeliveries(modules, st.project, ctx.now) } : st]));
-  }, [ctx, health.facts, health.byId, wbsQ.data, cmsQ.data, period, modules, wantTasks]);
+  }, [ctx, health.facts, health.byId, wbsQ.data, cmsQ.data, range, done, modules, wantTasks]);
   const loading = data.loading || health.loading || (ids.length > 0 && wbsQ.isPending)
     || (wantTasks && planIds.length > 0 && openWbsQ.isPending);
-  const since = ctx.now - period * DAY;
-  const pass = computeReleaseMetrics(ctx.releases.filter((r) => new Date(r.createdAt).getTime() >= since), ctx.bugs);
-  return { ctx, projStats, modules, progress, health, loading, error: data.error || health.error, pass, planMissing: wbsQ.data === null };
+  const pass = computeReleaseMetrics(ctx.releases.filter((r) => inPeriod(range, r.createdAt)), ctx.bugs);
+  return { ctx, projStats, modules, progress, done, health, loading, error: data.error || health.error, pass, planMissing: wbsQ.data === null };
 }
 
 /* completion risk (stage 5): needs the owners' workload, so it runs after it.
@@ -80,6 +111,20 @@ function useRisk(d, people) {
   }, [d.projStats, d.modules, d.progress, d.ctx.now, people]);
 }
 
+/* hours logged in the period, per person (finished time logs): { data, error } */
+function usePeriodHours(userIds, range) {
+  const key = [...new Set(userIds)].sort().join(',');
+  const q = useQuery({ queryKey: ['home-hours', key, range.fromDay, range.toDay], queryFn: () => api.fetchHoursLogged(key ? key.split(',') : [], range.fromDay, range.toDay), enabled: !!key, staleTime: 300_000, placeholderData: keepPreviousData });
+  return { data: q.data || null, error: q.error };
+}
+/* committed items (workload) that arrived in the period: bugs, sent-back builds, builds to test, re-tests.
+   Modules are dated by their delivery, not by when they arrived, so they aren't counted here. */
+const committedNew = (w, range) => (w ? countQueue(w.bugs, ARRIVED.bug, range).n + countQueue(w.sentBack, ARRIVED.sentBack, range).n
+  + countQueue(w.toTest, ARRIVED.toTest, range).n + countQueue(w.retests, ARRIVED.bug, range).n : 0);
+/* under a matrix: what the figures mean in this period */
+const periodFoot = (range) => ` Period: ${range.label}. A queue figure is what arrived in it; “+ N older” is earlier work still waiting.`;
+const hoursLine = (hp) => `${fmtH(hp.total)} · logged on ${hp.logged} of ${plural(hp.workdays, 'working day')}`;
+
 const passText = (pass) => (pass.decided ? `${pass.passRate}% of ${pass.decided} decided` : 'none decided');
 const passTone = (pass) => (!pass.decided ? 'neutral' : pass.passRate >= 75 ? 'good' : pass.passRate >= 55 ? 'warn' : 'risk');
 
@@ -93,34 +138,38 @@ function teamWorkload(t, now = Date.now()) {
   const escWeek = escalated.filter((s) => { const n = s.project.escalation.due ? daysUntil(s.project.escalation.due, now) : null; return n != null && n >= 0 && n <= 7; });
   const weekModules = t.ps.flatMap((s) => s.deliv?.week || []);
   const atRisk = t.ps.filter((s) => s.risk && (s.risk.key === 'late' || s.risk.key === 'risk')).sort((a, b) => a.risk.rank - b.risk.rank);
-  return { rated, by, escalated, escWeek, weekModules, atRisk, thisWeek: weekModules.length + escWeek.length };
+  const newP = rated.reduce((n, r) => n + (r.wNew || 0), 0); // committed items that arrived in the period
+  return { rated, by, escalated, escWeek, weekModules, atRisk, newP, thisWeek: weekModules.length + escWeek.length };
 }
-function teamCell(t, key, mx, period) {
+function teamCell(t, key, mx, range) {
   if (key === 'progress') {
     if (t.pct == null) {
       return t.approvedPeriod
-        ? C('good', 'Shipping', t.approvedPeriod, 'builds approved', `No plan tasks · last ${period} days`, 50)
+        ? C('good', 'Shipping', t.approvedPeriod, 'builds approved', `No plan tasks · ${range.lower}`, 50)
         : C('neutral', 'No plan', '—', '', 'No plan or CMS tasks yet', 0);
     }
     const what = t.planKind === 'cms' ? `${N(t.cmsDone)} of ${N(t.cmsTotal)} CMS tasks` : `${N(t.done)} of ${N(t.tasks)} tasks`;
-    const sb = `${what} · ${plural(t.approvedPeriod, 'build')} approved`;
+    const doneP = t.doneP != null ? `${plural(t.doneP, 'task')} done, ` : '';
+    const sb = `${doneP}${plural(t.approvedPeriod, 'build')} approved ${range.lower} · ${what}`;
     if (t.planKind === 'cms' && !t.approvedPeriod) return C(t.pct ? 'good' : 'neutral', 'CMS work', `${t.pct}%`, 'of CMS tasks', what, t.pct);
     return t.approvedPeriod
       ? C('good', 'Shipping', `${t.pct}%`, 'of plan', sb, t.pct)
-      : C('warn', 'No approvals', `${t.pct}%`, 'of plan', `${what} · none approved in ${period} days`, t.pct);
+      : C('warn', 'No approvals', `${t.pct}%`, 'of plan', `${doneP}no builds approved ${range.inThe} · ${what}`, t.pct);
   }
   if (key === 'quality') {
     const k = worse(t.blocking, mx.blocking);
     const word = { good: 'Clear', risk: 'Highest', warn: 'High', neutral: 'Low' }[k];
-    const top = t.ps.filter((s) => s.blocking).sort((a, b) => b.blocking - a.blocking).slice(0, 2).map((s) => `${s.project.name} ${s.blocking}`).join(' · ');
-    return C(k, word, N(t.blocking), 'blocking', top || 'No open critical or major bugs', meter(t.blocking, mx.blocking));
+    const q = t.q.blocking;
+    const top = t.ps.filter((s) => s.q.blocking.n).sort((a, b) => b.q.blocking.n - a.q.blocking.n).slice(0, 2).map((s) => `${s.project.name} ${s.q.blocking.n}`).join(' · ');
+    return C(k, word, N(q.n), 'blocking', withOutside(q, top) || (t.blocking ? `None reported ${range.inThe}` : 'No open critical or major bugs'), meter(t.blocking, mx.blocking));
   }
   if (key === 'flow') {
     if (!t.inQa && !t.retests && !t.decisions) return C('neutral', 'Nothing in QA', 0, 'in QA', 'No builds waiting', 0);
     const noLead = t.decisions && !t.lead;
     const k = noLead ? 'risk' : t.overLimit ? 'warn' : 'neutral';
     const word = noLead ? 'Decisions have no lead' : t.overLimit ? `${t.overLimit} past the QA limit` : 'Moving';
-    return C(k, word, N(t.inQa), 'builds in QA', `${N(t.retests)} re-tests · ${N(t.decisions)} decisions`, meter(t.inQa, mx.inQa));
+    // "+ N older" is about the builds; re-tests and decisions carry their own older count
+    return C(k, word, N(t.q.inQa.n), 'builds in QA', withOutside(t.q.inQa, `${qShort(t.q.retests)} re-tests · ${qShort(t.q.decisions)} decisions`), meter(t.inQa, mx.inQa));
   }
   if (key === 'workload') {
     const wl = teamWorkload(t);
@@ -128,14 +177,15 @@ function teamCell(t, key, mx, period) {
     const n = wl.by;
     const k = n.overloaded ? 'risk' : n.busy * 2 > wl.rated.length ? 'warn' : 'good';
     const word = n.overloaded ? `${n.overloaded} overloaded` : n.busy ? `${n.busy} busy` : 'Room for work';
-    const sub = [`${n.busy} busy`, `${n.light} light`, wl.escalated.length ? `${wl.escalated.length} escalated` : null, wl.thisWeek ? `${wl.thisWeek} due this week` : null, wl.atRisk.length ? `${wl.atRisk.length} late or at risk` : null].filter(Boolean).join(' · ');
+    const sub = [`${plural(wl.newP, 'new item')} ${range.lower}`, `${n.busy} busy`, `${n.light} light`, wl.escalated.length ? `${wl.escalated.length} escalated` : null, wl.thisWeek ? `${wl.thisWeek} due this week` : null, wl.atRisk.length ? `${wl.atRisk.length} late or at risk` : null].filter(Boolean).join(' · ');
     return C(k, word, n.available, 'available', sub, Math.round(((n.overloaded + n.busy) / wl.rated.length) * 100));
   }
   if (key === 'dates') {
     if (t.overdue.length) {
       const o = t.overdue[0];
+      const inP = t.overdue.filter((d) => d.inPeriod).length;
       return C('risk', t.overdue.length === 1 ? '1 date passed' : `${t.overdue.length} dates passed`, o.days ?? '—', 'days, oldest',
-        [...new Set(t.overdue.map((d) => d.project.name))].join(' · '), meter(o.days, mx.overdue));
+        withOutside({ older: t.overdue.length - inP }, `${inP} passed ${range.lower}`, [...new Set(t.overdue.map((d) => d.project.name))].join(' · ')), meter(o.days, mx.overdue));
     }
     if (t.dueSoon.length) {
       const d = t.dueSoon[0];
@@ -152,7 +202,7 @@ function teamCell(t, key, mx, period) {
   return C('good', 'Complete', 0, 'gaps', sb, 0);
 }
 
-function projectCell(s, key, mx) {
+function projectCell(s, key, mx, range) {
   if (key === 'delivery') {
     const dl = s.deliv;
     if (!dl) return C('neutral', 'Not loaded', '—', '', '', 0);
@@ -179,11 +229,11 @@ function projectCell(s, key, mx) {
     if (s.pct == null) return C('neutral', 'No plan', '—', '', 'No plan tasks', 0);
     const done = s.planKind === 'cms' ? `${N(s.cmsDone)} of ${N(s.cmsTotal)} CMS tasks` : `${N(s.done)} of ${N(s.tasks)} tasks`;
     const k = s.pct >= 80 ? 'good' : s.pct > 0 ? 'neutral' : 'warn';
-    return C(k, { good: 'Nearly done', neutral: 'In progress', warn: 'Not started' }[k], `${s.pct}%`, '', done, s.pct);
+    return C(k, { good: 'Nearly done', neutral: 'In progress', warn: 'Not started' }[k], `${s.pct}%`, '', s.doneP != null && s.planKind !== 'cms' ? `${N(s.doneP)} done ${range.lower} · ${done}` : done, s.pct);
   }
   if (key === 'date') {
     const o = s.overdue.slice().sort((a, b) => (b.days || 0) - (a.days || 0))[0];
-    if (o) return C('risk', 'Date passed', o.days ?? '—', 'days late', `${o.label} · ${fmtDay(o.date)} · ${o.pct}% done`, meter(o.days, mx.overdue));
+    if (o) return C('risk', 'Date passed', o.days ?? '—', 'days late', `${o.label} · ${fmtDay(o.date)}${o.inPeriod ? '' : ', before this period'} · ${o.pct}% done`, meter(o.days, mx.overdue));
     if (s.cmsOverdue) return C('risk', 'CMS tasks late', s.cmsOverdue, 'past due', 'CMS tasks past their due date', 60);
     const d = s.dueSoon[0];
     if (d) return C('warn', 'Due soon', d.days, d.days === 1 ? 'day left' : 'days left', `${d.label} · ${d.pct}% done`, 60);
@@ -192,22 +242,26 @@ function projectCell(s, key, mx) {
   if (key === 'quality' || key === 'blocking') {
     const k = s.blocking ? (s.critical >= 3 ? 'risk' : s.blocking >= 4 ? 'warn' : 'neutral') : 'good';
     const word = { good: 'Clear', risk: 'High', warn: 'Needs attention', neutral: 'Low' }[k];
-    return C(k, word, N(s.blocking), 'blocking', s.blocking ? `${s.critical} critical · ${s.blocking - s.critical} major` : 'None open', meter(s.blocking, mx.blocking));
+    const q = s.q.blocking;
+    return C(k, word, N(q.n), 'blocking', s.blocking ? withOutside(q, q.n ? `${s.q.critical.n} critical · ${q.n - s.q.critical.n} major` : null) : 'None open', meter(s.blocking, mx.blocking));
   }
   if (key === 'flow' || key === 'inqa') {
-    if (!s.inQa) return C('neutral', 'Nothing in QA', 0, 'in QA', s.retests ? `${s.retests} re-tests waiting` : 'No builds waiting', 0);
+    if (!s.inQa) return C('neutral', 'Nothing in QA', 0, 'in QA', s.retests ? withOutside(s.q.retests, `${s.q.retests.n} re-tests waiting`) : 'No builds waiting', 0);
     const k = s.overLimit ? 'warn' : 'neutral';
-    return C(k, s.overLimit ? `${s.overLimit} past the QA limit` : 'In QA', s.inQa, s.inQa === 1 ? 'build in QA' : 'builds in QA',
-      [s.noTester && `${s.noTester} with no tester`, `${s.retests} re-tests`].filter(Boolean).join(' · '), meter(s.inQa, mx.inQa));
+    const q = s.q.inQa;
+    return C(k, s.overLimit ? `${s.overLimit} past the QA limit` : 'In QA', q.n, q.n === 1 ? 'build in QA' : 'builds in QA',
+      withOutside(q, s.noTester && `${s.noTester} with no tester`, `${qShort(s.q.retests)} re-tests`), meter(s.inQa, mx.inQa));
   }
   if (key === 'decisions') {
+    const q = s.q.decisions;
     return s.decisions
-      ? C('warn', 'Waiting for you', s.decisions, s.decisions === 1 ? 'decision' : 'decisions', 'Bug closes to approve or reject', meter(s.decisions, mx.decisions))
+      ? C('warn', 'Waiting for you', q.n, q.n === 1 ? 'decision' : 'decisions', withOutside(q, 'Bug closes to approve or reject'), meter(s.decisions, mx.decisions))
       : C('good', 'None', 0, 'decisions', 'Nothing to decide', 0);
   }
-  // last build
+  // last build: recent = one was submitted inside the period
   if (s.lastDays == null) return C('neutral', 'No builds yet', '—', '', 'None submitted', 0);
-  return C(s.lastDays <= 30 ? 'good' : 'warn', s.lastDays <= 30 ? 'Recent' : 'Quiet', s.lastDays, s.lastDays === 1 ? 'day ago' : 'days ago', `on ${fmtDay(s.lastBuild)}`, Math.min(100, (s.lastDays / 90) * 100));
+  const lk = s.lastInPeriod ? 'good' : s.lastDays <= 30 ? 'neutral' : 'warn';
+  return C(lk, s.lastInPeriod ? 'Recent' : s.lastDays <= 30 ? 'None in the period' : 'Quiet', s.lastDays, s.lastDays === 1 ? 'day ago' : 'days ago', `${plural(s.submittedP, 'build')} ${range.lower} · last on ${fmtDay(s.lastBuild)}`, Math.min(100, (s.lastDays / 90) * 100));
 }
 
 const maxOf = (list, k) => Math.max(0, ...list.map((x) => (typeof k === 'function' ? k(x) : x[k]) || 0));
@@ -256,10 +310,11 @@ function deliveryItem(d, nav) {
   if (d.kind === 'module') return moduleItem(d.module, nav);
   return { key: `esc-${d.projectId}`, label: `${d.project.name} escalation`, note: d.reason || 'Escalated delivery', tag: 'Escalated', tagK: 'risk', onClick: () => nav.project(d.projectId) };
 }
-function statusCell(w, mx) {
+/* the status is today's judgement; `fresh` = committed items that arrived in the period */
+function statusCell(w, mx, fresh = null) {
   if (!w) return C('neutral', 'Counting', '…', '', '', 0);
   if (!w.status) return C('neutral', 'Not rated', '—', '', `${w.role === 'Team Lead' ? 'Team Leads' : 'Project Managers'} get no workload status`, 0);
-  return C(w.status.k, w.status.label, w.count, w.count === 1 ? 'committed item' : 'committed items', w.status.reason, meter(w.count, mx));
+  return C(w.status.k, w.status.label, w.count, fresh == null ? (w.count === 1 ? 'committed item' : 'committed items') : `committed · ${fresh} new`, w.status.reason, meter(w.count, mx));
 }
 function nextCell(w) {
   if (!w) return C('neutral', 'Counting', '…', '', '', 0);
@@ -315,8 +370,23 @@ function bugGroupsRows(list, nav) {
   const g = groupBugs(list);
   return BUG_STAGES.filter((st) => st.key !== 'done' && g[st.key].length).map((st) => ({ st, rows: g[st.key].map((b) => bugItem(b, nav)) }));
 }
+/* the period in a panel's answer: what arrived in it first, then the older work
+   under its own heading (shown through answer.groups, like the bug stages) */
+function outsideGroups(sp, toRow) {
+  return [
+    sp.newer.length ? { st: { key: 'newer', label: 'Newer than this period' }, rows: sp.newer.map(toRow) } : null,
+    sp.older.length ? { st: { key: 'older', label: 'Older than this period' }, rows: sp.older.map(toRow) } : null,
+  ].filter(Boolean);
+}
+function queueAnswer(list, dateOf, range, toRow) {
+  const sp = splitQueue(list, dateOf, range);
+  if (!sp.older.length && !sp.newer.length) return { rows: sp.inP.map(toRow) };
+  return { groups: [{ st: { key: 'in', label: `Arrived ${range.inThe}` }, rows: sp.inP.map(toRow) }, ...outsideGroups(sp, toRow)] };
+}
+const periodLine = (q, verb, range) => (q.total ? [`${q.n} ${verb} ${range.lower}`, outsideLine(q)].filter(Boolean).join(' · ') : null);
 function projectPanel(s, nav, extra = {}) {
   const p = s.project;
+  const range = extra.range;
   const focus = extra.focus || null;
   const head = projectHeadline(s);
   const L = s.lists || { blocking: [], inQa: [], retests: [], decisions: [], sentBack: [] };
@@ -339,20 +409,21 @@ function projectPanel(s, nav, extra = {}) {
   let answer = null;
   if (extra.answer) answer = extra.answer;
   else if (focus === 'quality' || focus === 'blocking') {
-    const groups = bugGroupsRows(L.blocking, nav);
-    answer = { title: `Critical and major bugs · ${s.blocking}`, line: s.blocking ? bugSplit(L.blocking) : 'None open', groups };
+    const sp = splitQueue(L.blocking, ARRIVED.bug, range);
+    const groups = [...bugGroupsRows(sp.inP, nav), ...outsideGroups(sp, (b) => bugItem(b, nav))];
+    answer = { title: `Critical and major bugs · ${s.blocking}`, line: s.blocking ? [periodLine(s.q.blocking, 'reported', range), bugSplit(L.blocking)].filter(Boolean).join(' · ') : 'None open', groups };
   } else if (focus === 'flow' || focus === 'inqa') {
-    answer = { title: `Builds in QA · ${s.inQa}`, line: [s.overLimit ? `${s.overLimit} past the QA limit` : null, s.noTester ? `${s.noTester} with no tester` : null, s.retests ? `${plural(s.retests, 'fixed bug')} waiting for a re-test` : null].filter(Boolean).join(' · ') || 'Moving within the limits',
-      rows: oldestFirst(L.inQa).map((x) => buildItem(x, nav, { extra: tester(x) })) };
+    answer = { title: `Builds in QA · ${s.inQa}`, line: [periodLine(s.q.inQa, 'submitted', range), s.overLimit ? `${s.overLimit} past the QA limit` : null, s.noTester ? `${s.noTester} with no tester` : null, s.retests ? `${plural(s.retests, 'fixed bug')} waiting for a re-test` : null].filter(Boolean).join(' · ') || 'Moving within the limits',
+      ...queueAnswer(oldestFirst(L.inQa), ARRIVED.build, range, (x) => buildItem(x, nav, { extra: tester(x) })) };
   } else if (focus === 'decisions') {
-    answer = { title: `Decisions waiting · ${s.decisions}`, line: s.decisions ? 'A developer proposed closing these; you approve or send them back.' : 'None waiting', rows: L.decisions.map((b) => bugItem(b, nav)) };
+    answer = { title: `Decisions waiting · ${s.decisions}`, line: s.decisions ? [periodLine(s.q.decisions, 'proposed', range), 'A developer proposed closing these; you approve or send them back.'].filter(Boolean).join(' · ') : 'None waiting', ...queueAnswer(L.decisions, ARRIVED.decision, range, (b) => bugItem(b, nav)) };
   } else if (focus === 'progress') {
     const planLine = s.pct == null ? 'No plan tasks yet' : s.planKind === 'cms' ? `${N(s.cmsDone)} of ${N(s.cmsTotal)} CMS tasks done (${s.pct}%)` : `${N(s.done)} of ${N(s.tasks)} tasks done (${s.pct}%)`;
     const mods = dl ? [...dl.overdue, ...dl.week, ...dl.upcoming] : [];
-    answer = { title: 'Progress', line: [planLine, dl?.modules.length ? `${dl.modules.length} open modules: ${[dl.overdue.length && `${dl.overdue.length} overdue`, dl.week.length && `${dl.week.length} this week`, dl.upcoming.length && `${dl.upcoming.length} later`, dl.nodate.length && `${dl.nodate.length} no date`].filter(Boolean).join(', ')}` : null].filter(Boolean).join(' · '),
+    answer = { title: 'Progress', line: [planLine, s.doneP != null && s.planKind !== 'cms' ? `${plural(s.doneP, 'task')} done ${range.lower}` : null, `${plural(s.approvedPeriod, 'build')} approved ${range.lower}`, dl?.modules.length ? `${dl.modules.length} open modules: ${[dl.overdue.length && `${dl.overdue.length} overdue`, dl.week.length && `${dl.week.length} this week`, dl.upcoming.length && `${dl.upcoming.length} later`, dl.nodate.length && `${dl.nodate.length} no date`].filter(Boolean).join(', ')}` : null].filter(Boolean).join(' · '),
       rows: mods.map((m) => moduleItem(m, nav)) };
   } else if (focus === 'last') {
-    answer = { title: 'Last build', line: s.lastBuild ? `${fmtDay(s.lastBuild)} · ${plural(s.lastDays, 'day')} ago` : 'No build yet',
+    answer = { title: 'Last build', line: s.lastBuild ? `${fmtDay(s.lastBuild)} · ${plural(s.lastDays, 'day')} ago · ${plural(s.submittedP, 'build')} submitted ${range.lower}` : 'No build yet',
       rows: [...oldestFirst(L.inQa), ...L.sentBack].map((x) => buildItem(x, nav, { extra: x.status === 'sent_back' ? (x.submittedBy ? `sent back to ${x.submittedBy}` : 'sent back') : tester(x) })) };
   } else {
     // delivery / dates / milestones (and the default): one date answer
@@ -391,13 +462,14 @@ function projectPanel(s, nav, extra = {}) {
         <KeyNumbers items={keys} />
         <MoreDetails>
           <Facts items={[
+            [range.label, [`${plural(s.submittedP, 'build')} submitted`, `${s.approvedPeriod} approved`, `${s.sentBackP} sent back`, `${plural(s.foundP, 'bug')} reported`, `${s.verifiedP} verified`, s.doneP != null ? `${plural(s.doneP, 'task')} done` : null].filter(Boolean).join(' · ')],
             isEscalated(p) ? ['Escalation', <>{escalationLine(p.escalation)}{p.escalation.reason ? <div className="hm-muted">{p.escalation.reason}</div> : null}</>] : null,
             ['Plan', s.pct == null ? 'No plan tasks' : s.planKind === 'cms' ? `${N(s.cmsDone)} of ${N(s.cmsTotal)} CMS tasks done` : `${N(s.done)} of ${N(s.tasks)} tasks done`],
-            ['Critical and major bugs', s.blocking ? bugSplit(L.blocking) : 'None'],
-            ['Builds in QA', s.inQa ? `${s.inQa}${s.overLimit ? ` · ${s.overLimit} past the QA limit` : ''}${s.noTester ? ` · ${s.noTester} with no tester` : ''}` : 'None'],
-            ['Re-tests waiting', s.retests || 'None'],
-            ['Decisions waiting', s.decisions || 'None'],
-            ['Sent back', s.sentBack || 'None'],
+            ['Critical and major bugs', s.blocking ? `${bugSplit(L.blocking)}${qTail(s.q.blocking) && ` · ${s.q.blocking.n} reported ${range.lower}${qTail(s.q.blocking)}`}` : 'None'],
+            ['Builds in QA', s.inQa ? `${qShort(s.q.inQa)}${s.overLimit ? ` · ${s.overLimit} past the QA limit` : ''}${s.noTester ? ` · ${s.noTester} with no tester` : ''}` : 'None'],
+            ['Re-tests waiting', s.retests ? qShort(s.q.retests) : 'None'],
+            ['Decisions waiting', s.decisions ? qShort(s.q.decisions) : 'None'],
+            ['Sent back', s.sentBack ? qShort(s.q.sentBack) : 'None'],
             ['Last build', s.lastBuild ? `${fmtDay(s.lastBuild)} · ${plural(s.lastDays, 'day')} ago` : 'None yet'],
             s.risk ? ['Completion risk', `${s.risk.label} · ${s.risk.reason}`] : null,
             dl ? ['Open modules', dl.modules.length ? `${dl.overdue.length} overdue · ${dl.week.length} this week · ${dl.upcoming.length} later · ${dl.nodate.length} no date` : 'None'] : null,
@@ -416,7 +488,7 @@ function projectPanel(s, nav, extra = {}) {
 
 /* the person panel lists the actual tasks, bugs and builds behind each number;
    the column that was clicked comes first */
-function personPanel(r, nav, period, ctx, focus) {
+function personPanel(r, nav, range, ctx, focus) {
   const isQa = r.role === 'QA';
   const L = r.lists || {};
   const proj = (id) => ctx?.projectById[id]?.name || 'Project';
@@ -433,15 +505,15 @@ function personPanel(r, nav, period, ctx, focus) {
   const tester = (x) => (x.assignedQa ? `tester ${ctx?.profileById[x.assignedQa]?.name || '—'}` : 'no tester');
   const sections = {
     work: <Items key="work" title="Tasks in progress" rows={taskRows} empty={r.tasks ? `${r.tasks} open tasks, none in progress` : 'No open tasks'} />,
-    bugs: <Items key="bugs" title="Bugs to fix" rows={bugs.map(bugRow)} empty="No bugs waiting on them" />,
+    bugs: <QueueItems key="bugs" title="Bugs to fix" list={bugs} dateOf={ARRIVED.bug} toRow={bugRow} range={range} empty="No bugs waiting on them" />,
     qa: isQa ? (
       <Fragment key="qa">
-        <Items title="Builds to test" rows={(L.toTest || []).map((x) => buildRow(x, `by ${x.submittedBy || '—'}`))} empty="No builds to test" />
-        <Items title="Bugs to re-test" rows={(L.retests || []).map(bugRow)} empty="No re-tests waiting" />
+        <QueueItems title="Builds to test" list={L.toTest || []} dateOf={ARRIVED.toTest} toRow={(x) => buildRow(x, `by ${x.submittedBy || '—'}`)} range={range} empty="No builds to test" />
+        <QueueItems title="Bugs to re-test" list={L.retests || []} dateOf={ARRIVED.bug} toRow={bugRow} range={range} empty="No re-tests waiting" />
       </Fragment>
     ) : null,
-    back: <Items key="back" title="Sent back to them" rows={(L.sentBack || []).map((x) => buildRow(x))} empty="Nothing sent back" />,
-    inqa: <Items key="inqa" title="Their builds in QA" rows={(L.inQa || []).map((x) => buildRow(x, tester(x)))} empty="No builds in QA" />,
+    back: <QueueItems key="back" title="Sent back to them" list={L.sentBack || []} dateOf={ARRIVED.sentBack} toRow={(x) => buildRow(x)} range={range} empty="Nothing sent back" />,
+    inqa: <QueueItems key="inqa" title="Their builds in QA" list={L.inQa || []} dateOf={ARRIVED.build} toRow={(x) => buildRow(x, tester(x))} range={range} empty="No builds in QA" />,
     days: r.daily ? <DaysSections key="days" list={r.daily.list} ctx={ctx} nav={nav} /> : null,
     status: r.w ? <WorkloadSection key="status" w={r.w} nav={nav} /> : null,
   };
@@ -455,14 +527,20 @@ function personPanel(r, nav, period, ctx, focus) {
       <>
         {keys.map((k) => sections[k]).filter(Boolean)}
         <div>
-          <p className="hm-sec-t">Last {period} days</p>
-          <Facts items={isQa ? [
+          <p className="hm-sec-t">{range.label}</p>
+          <Facts items={[...(isQa ? [
             ['Builds tested', r.testedP],
             ['Bugs verified', r.verifiedP],
+            ['Bugs reported', r.foundP],
           ] : [
+            ['Builds submitted', r.submittedP],
             ['Builds approved', r.approvedP],
             ['Builds sent back', r.sentBackP],
             ['First-time pass', r.firstTimeP == null ? '—' : `${r.firstTimeP}%`],
+            r.cycleDaysP != null ? ['Days to a QA decision', r.cycleDaysP] : null,
+          ]),
+          r.doneP != null && !isQa ? ['Plan tasks done', r.doneP] : null,
+          r.hoursP ? ['Hours logged', `${hoursLine(r.hoursP)}${r.hoursP.overCap ? ' · a day over 12 h counts as 12 h' : ''}`] : null,
           ]} />
         </div>
       </>
@@ -474,7 +552,7 @@ function personPanel(r, nav, period, ctx, focus) {
   };
 }
 
-function teamPanel(t, key, nav, { role, period }) {
+function teamPanel(t, key, nav, { role, range }) {
   const teamActs = [{ label: 'Open Team page', onClick: () => nav.team(t.id) }];
   const projBars = (k, show) => t.ps.filter((s) => s[k]).sort((a, b) => b[k] - a[k]).map((s) => ({
     key: s.id, label: s.project.name, value: s[k], show: show ? show(s) : s[k], onClick: () => nav.project(s.id),
@@ -489,7 +567,9 @@ function teamPanel(t, key, nav, { role, period }) {
         <Facts items={[
           ['Plan', t.tasks ? `${N(t.done)} of ${N(t.tasks)} tasks done` : 'No plan tasks'],
           t.cmsTotal ? ['CMS tasks', `${N(t.cmsDone)} of ${N(t.cmsTotal)} done`] : null,
-          [`Builds approved, ${period} days`, t.approvedPeriod],
+          [`Builds approved, ${range.lower}`, t.approvedPeriod],
+          t.doneP != null ? [`Plan tasks done, ${range.lower}`, N(t.doneP)] : null,
+          [`Builds submitted, ${range.lower}`, t.submittedP],
         ]} />
         <Bars title="Plan progress by project" rows={rows} empty="No project in this team has a plan yet." />
       </>
@@ -502,7 +582,8 @@ function teamPanel(t, key, nav, { role, period }) {
     return { ...base, body: (
       <>
         <Bars title={`Projects with blocking bugs · ${t.blocking} in total`} rows={projBars('blocking')} empty="No open critical or major bugs." />
-        {t.blocking > 0 && <Items title="The blocking bugs" rows={bySeverity(all('blocking')).map((b) => bugItem(b, nav, { build: withProject }))} />}
+        {t.blocking > 0 && <QueueItems title="The blocking bugs" list={bySeverity(all('blocking'))} dateOf={ARRIVED.bug} toRow={(b) => bugItem(b, nav, { build: withProject })} range={range} />}
+        <Facts items={[[`Bugs reported, ${range.lower}`, t.foundP], [`Bugs verified, ${range.lower}`, t.verifiedP]]} />
       </>
     ),
       actions: [...teamActs, { label: 'Open the team\'s bugs', onClick: () => nav.go(`/bugs?team=${t.id}`) }] };
@@ -511,17 +592,19 @@ function teamPanel(t, key, nav, { role, period }) {
     return { ...base, body: (
       <>
         <Facts items={[
-          ['Builds in QA', t.inQa],
-          ['Past the QA limit', t.overLimit],
-          ['Waiting for a tester', t.noTester],
-          ['Bugs QA must re-test', t.retests],
-          ['Decisions waiting', t.decisions],
-          ['Sent back, not resubmitted', t.sentBack],
+          ['Builds in QA', qShort(t.q.inQa)],
+          ['Past the QA limit', qShort(t.q.overLimit)],
+          ['Waiting for a tester', qShort(t.q.noTester)],
+          ['Bugs QA must re-test', qShort(t.q.retests)],
+          ['Decisions waiting', qShort(t.q.decisions)],
+          ['Sent back, not resubmitted', qShort(t.q.sentBack)],
+          [`Builds approved, ${range.lower}`, t.approvedPeriod],
         ]} />
+        <Note>Each figure is what arrived {range.inThe}; “older” is earlier work still waiting.</Note>
         <Bars title="Builds in QA, by project" rows={projBars('inQa')} empty="No builds in QA." />
-        {t.inQa > 0 && <Items title="The builds in QA, oldest first" rows={oldestFirst(all('inQa')).map((x) => buildItem(x, nav, { name: withProject, extra: tester(x) }))} />}
-        {t.sentBack > 0 && <Items title="Sent back, not resubmitted" rows={oldestFirst(all('sentBack')).map((x) => buildItem(x, nav, { name: withProject, extra: x.submittedBy ? `by ${x.submittedBy}` : null }))} />}
-        {t.decisions > 0 && <Items title="Decisions waiting" rows={all('decisions').map((b) => bugItem(b, nav, { build: withProject }))} />}
+        {t.inQa > 0 && <QueueItems title="The builds in QA, oldest first" list={oldestFirst(all('inQa'))} dateOf={ARRIVED.build} toRow={(x) => buildItem(x, nav, { name: withProject, extra: tester(x) })} range={range} />}
+        {t.sentBack > 0 && <QueueItems title="Sent back, not resubmitted" list={oldestFirst(all('sentBack'))} dateOf={ARRIVED.sentBack} toRow={(x) => buildItem(x, nav, { name: withProject, extra: x.submittedBy ? `by ${x.submittedBy}` : null })} range={range} />}
+        {t.decisions > 0 && <QueueItems title="Decisions waiting" list={all('decisions')} dateOf={ARRIVED.decision} toRow={(b) => bugItem(b, nav, { build: withProject })} range={range} />}
         <Note>
           The Team Lead works these build by build. Here they show how work moves through the team
           {t.lead ? '.' : ', and they are yours until the team has a Team Lead.'}
@@ -543,11 +626,12 @@ function teamPanel(t, key, nav, { role, period }) {
           ['Escalated projects', wl.escalated.length ? wl.escalated.map((s) => s.project.name).join(', ') : 'None'],
           ['Late or at risk', wl.atRisk.length ? wl.atRisk.map((x) => x.project.name).join(', ') : 'None'],
           ['Due this week', wl.thisWeek ? `${plural(wl.weekModules.length, 'module')}${wl.escWeek.length ? ` · ${plural(wl.escWeek.length, 'escalation')}` : ''}` : 'Nothing'],
+          [`Committed items new, ${range.lower}`, wl.newP],
         ]} />
         <Items
           title="People, by workload"
           rows={wl.rated.slice().sort((a, b) => rank(a) - rank(b) || b.w.count - a.w.count).map((r) => ({
-            key: r.id, label: r.name, note: `${r.role} · ${r.w.status.reason}`, tag: r.w.status.label, tagK: r.w.status.k, onClick: () => nav.person(r.id),
+            key: r.id, label: r.name, note: `${r.role} · ${r.w.status.reason} · ${r.wNew || 0} new ${range.lower}`, tag: r.w.status.label, tagK: r.w.status.k, onClick: () => nav.person(r.id),
           }))}
           limit={8}
           empty="No developers or QA on this team."
@@ -558,6 +642,15 @@ function teamPanel(t, key, nav, { role, period }) {
         {wl.weekModules.length > 0 && <Items title="Modules due this week" rows={wl.weekModules.map((m) => moduleItem(m, nav))} />}
         {wl.atRisk.length > 0 && (
           <Items title="Deliveries late or at risk" rows={wl.atRisk.map((x) => ({ key: `r-${x.id}`, label: x.project.name, note: x.risk.reason, tag: x.risk.label, tagK: x.risk.k, onClick: () => nav.project(x.id) }))} />
+        )}
+        {t.people.some((r) => r.hoursP) && (
+          <Bars
+            title={`Hours logged a working day · ${range.lower}`}
+            rows={t.people.filter((r) => r.hoursP).sort((a, b) => b.hoursP.avg - a.hoursP.avg).map((r) => ({
+              key: `hp-${r.id}`, label: r.name, note: hoursLine(r.hoursP), value: Math.min(r.hoursP.avg, 12),
+              show: `${Math.round(r.hoursP.avg * 10) / 10}h${r.hoursP.overCap ? ' !' : ''}`, onClick: () => nav.person(r.id),
+            }))}
+          />
         )}
         {t.people.some((r) => r.daily) && (
           <Bars
@@ -573,11 +666,11 @@ function teamPanel(t, key, nav, { role, period }) {
     ), actions: [...teamActs, { label: 'Move people between teams', onClick: () => nav.go(`/users?team=${t.id}`) }] };
   }
   if (key === 'dates') {
-    const rows = t.overdue.map((d, i) => ({ key: `${d.project.id}-${i}`, label: d.project.name, note: `${d.label} · ${fmtDay(d.date)} · ${d.pct}% done`, value: d.days, show: `${d.days}d`, onClick: () => nav.project(d.project.id) }));
+    const rows = t.overdue.map((d, i) => ({ key: `${d.project.id}-${i}`, label: d.project.name, note: `${d.label} · ${fmtDay(d.date)}${d.inPeriod ? '' : ', before this period'} · ${d.pct}% done`, value: d.days, show: `${d.days}d`, onClick: () => nav.project(d.project.id) }));
     const soon = t.dueSoon.map((d, i) => ({ key: `s-${d.project.id}-${i}`, label: d.project.name, note: `${d.label} · ${d.pct}% done`, value: 7 - d.days, show: `${d.days}d left`, onClick: () => nav.project(d.project.id) }));
     return { ...base, body: (
       <>
-        <Bars title="Dates passed with the work unfinished" rows={rows} empty="No dates passed." />
+        <Bars title={`Dates passed with the work unfinished · ${t.overdue.filter((d) => d.inPeriod).length} ${range.lower}`} rows={rows} empty="No dates passed." />
         <Bars title="Due in the next 7 days" rows={soon} empty="Nothing due in the next 7 days." />
       </>
     ), actions: teamActs };
@@ -615,9 +708,9 @@ function TeamExpand({ t, nav }) {
               <tr key={s.id}>
                 <td><button type="button" className="hm-lk" onClick={() => nav.project(s.id)}>{s.project.name}</button></td>
                 <td>{s.pct == null ? 'No plan' : `${s.pct}% of plan`}</td>
-                <td>{s.blocking} blocking</td>
-                <td>{s.inQa ? `${s.inQa} in QA` : 'Nothing in QA'}</td>
-                <td>{s.decisions ? plural(s.decisions, 'decision') : 'No decisions'}</td>
+                <td>{qShort(s.q.blocking)} blocking</td>
+                <td>{s.inQa ? `${qShort(s.q.inQa)} in QA` : 'Nothing in QA'}</td>
+                <td>{s.decisions ? `${qShort(s.q.decisions)} ${s.q.decisions.n === 1 ? 'decision' : 'decisions'}` : 'No decisions'}</td>
                 <td>{s.overdue.length ? <St k="risk">Date passed</St> : s.lastBuild ? `Last build ${fmtDay(s.lastBuild)}` : 'No builds yet'}</td>
               </tr>
             )) : <tr><td colSpan={6}>No open work on this team's projects.</td></tr>
@@ -626,9 +719,9 @@ function TeamExpand({ t, nav }) {
               <tr key={r.id}>
                 <td><button type="button" className="hm-lk" onClick={() => nav.person(r.id)}>{r.name}</button> <span className="hm-muted">{r.role}</span></td>
                 <td>{r.load} waiting</td>
-                <td>{r.bugsToFix} bugs to fix</td>
-                <td>{r.role === 'QA' ? `${r.toTest} to test · ${r.retests} re-tests` : `${r.tasksActive} tasks active`}</td>
-                <td>{r.sentBack ? `${r.sentBack} sent back` : ''}</td>
+                <td>{qShort(r.q.bugs)} bugs to fix</td>
+                <td>{r.role === 'QA' ? `${qShort(r.q.toTest)} to test · ${qShort(r.q.retests)} re-tests` : `${r.tasksActive} tasks active`}</td>
+                <td>{r.sentBack ? `${qShort(r.q.sentBack)} sent back` : ''}</td>
                 <td>{r.w?.status ? <St k={r.w.status.k}>{r.w.status.label}</St> : ''}</td>
               </tr>
             )) : <tr><td colSpan={6}>Nobody is on this team yet.</td></tr>
@@ -642,20 +735,22 @@ function TeamExpand({ t, nav }) {
 /* ======================= Manager · Admin · Project Manager ======================= */
 export function ExecHome({ user, teams, profiles, projects, canSubmit, onSubmit, nav }) {
   const role = user.role;
-  const [period, setPeriod] = useState(30);
+  const { range, control: periodCtl } = usePeriod();
   const [teamSel, setTeamSel] = useState('all');
   const [cell, setCell] = useState(null); // { row, col, panel }
+  useEffect(() => { setCell(null); }, [range.key]); // an open panel was counted for the old period
   const isPm = role === 'Project Manager';
-  const d = useHomeData({ scopeProjectIds: null, projects, profiles, period });
+  const d = useHomeData({ scopeProjectIds: null, projects, profiles, range });
   const { ctx, loading, pass } = d;
   const staff = useMemo(() => profiles.filter((p) => STAFF.includes(p.role)), [profiles]);
   const daily = useDailyWork(isPm ? [] : staff.map((p) => p.id));
-  const peopleStats0 = useMemo(() => personStats(ctx, staff, { periodDays: period }), [ctx, staff, period]);
+  const hours = usePeriodHours(isPm ? [] : staff.map((p) => p.id), range);
+  const peopleStats0 = useMemo(() => personStats(ctx, staff, { range, doneRows: d.done, hours: hours.data }), [ctx, staff, range, d.done, hours.data]);
   const peopleStats = useMemo(() => {
     const rows = peopleStats0.map((r) => ({ ...r, daily: dailyFor(r.id, daily, ctx) }));
     const wl = workloadFor(rows, { ctx, modules: d.modules, now: ctx.now });
-    return rows.map((r) => ({ ...r, w: wl.get(r.id) }));
-  }, [peopleStats0, daily.data, daily.days, ctx, d.modules]); // eslint-disable-line react-hooks/exhaustive-deps
+    return rows.map((r) => ({ ...r, w: wl.get(r.id), wNew: committedNew(wl.get(r.id), range) }));
+  }, [peopleStats0, daily.data, daily.days, ctx, d.modules, range]); // eslint-disable-line react-hooks/exhaustive-deps
   const projStats = useRisk(d, peopleStats); // with completion risk
   const allTeams = useMemo(() => teamStats(ctx, { teams, profiles, projStats, peopleStats }), [ctx, teams, profiles, projStats, peopleStats]);
   const shown = teamSel === 'all' ? allTeams : allTeams.filter((t) => t.id === teamSel);
@@ -667,7 +762,7 @@ export function ExecHome({ user, teams, profiles, projects, canSubmit, onSubmit,
   const active = all.length - tally.idle;
   const open = (row, col, panel) => setCell({ row: row.id, col: col.key, panel });
 
-  const controls = <>{teams.length > 1 && <TeamSelect teams={teams} value={teamSel} onChange={setTeamSel} />}<PeriodSeg value={period} onChange={setPeriod} /></>;
+  const controls = <>{teams.length > 1 && <TeamSelect teams={teams} value={teamSel} onChange={setTeamSel} />}<PeriodSeg {...periodCtl} /></>;
   const actions = canSubmit && role !== 'Manager' ? (
     <button type="button" style={{ ...ghostButton, display: 'inline-flex', alignItems: 'center', gap: 8, minHeight: 32 }} onClick={onSubmit}><IconUpload size={15} /> Submit a build</button>
   ) : null;
@@ -675,13 +770,13 @@ export function ExecHome({ user, teams, profiles, projects, canSubmit, onSubmit,
   let summary; let matrix; let strip;
   if (!isPm) {
     const cols = [
-      { key: 'progress', label: 'Progress', hint: 'Plan done · builds approved' },
-      { key: 'quality', label: 'Quality', hint: 'Open critical and major bugs' },
-      { key: 'flow', label: 'Flow', hint: 'Work waiting in QA' },
-      { key: 'workload', label: 'Workload', hint: 'Overloaded · busy · available people' },
+      { key: 'progress', label: 'Progress', hint: 'Plan done · tasks done and builds approved in the period' },
+      { key: 'quality', label: 'Quality', hint: 'Critical and major bugs reported in the period' },
+      { key: 'flow', label: 'Flow', hint: 'Builds that reached QA in the period' },
+      { key: 'workload', label: 'Workload', hint: 'People now · committed items new in the period' },
       role === 'Admin'
-        ? { key: 'setup', label: 'Setup', hint: 'Team Lead · QA testers' }
-        : { key: 'dates', label: 'Dates', hint: 'Passed or due in 7 days' },
+        ? { key: 'setup', label: 'Setup', hint: 'Team Lead · QA testers (no period)' }
+        : { key: 'dates', label: 'Dates', hint: 'Passed in the period, or due in 7 days' },
     ];
     const mx = { blocking: maxOf(allTeams, 'blocking'), inQa: maxOf(allTeams, 'inQa'), busiest: maxOf(allTeams, (t) => t.busiest?.load), overdue: maxOf(allTeams, (t) => t.overdue[0]?.days) };
     const rows = shown.map((t) => ({
@@ -691,7 +786,7 @@ export function ExecHome({ user, teams, profiles, projects, canSubmit, onSubmit,
       openTitle: 'Open the Team page',
       lead: t.lead ? `Lead ${t.lead.name}` : <St k="risk">No Team Lead</St>,
       meta: `${plural(t.people.length, 'person', 'people')} · ${plural(t.projects.length, 'project')}`,
-      cells: cols.map((c) => teamCell(t, c.key, mx, period)),
+      cells: cols.map((c) => teamCell(t, c.key, mx, range)),
       expand: () => <TeamExpand t={t} nav={nav} />,
       ref: t,
     }));
@@ -702,8 +797,8 @@ export function ExecHome({ user, teams, profiles, projects, canSubmit, onSubmit,
         rows={rows}
         loading={loading}
         active={cell && [cell.row, cell.col]}
-        onCell={(row, col) => open(row, col, teamPanel(row.ref, col.key, nav, { role, period }))}
-        foot="Status words compare the teams with each other. Meters share one scale per column. Open a cell for the detail, or ▸ for the team's projects and people."
+        onCell={(row, col) => open(row, col, teamPanel(row.ref, col.key, nav, { role, range }))}
+        foot={`Status words compare the teams with each other. Meters share one scale per column. Open a cell for the detail, or ▸ for the team's projects and people.${periodFoot(range)}`}
         empty={{ title: 'No teams yet.', text: 'Teams appear here once they have people and projects.' }}
       />
     );
@@ -741,12 +836,12 @@ export function ExecHome({ user, teams, profiles, projects, canSubmit, onSubmit,
         undated.length ? { label: `${plural(undated.length, 'active project')} with no module dates`, detail: `${undated.slice(0, 2).map((x) => x.project.name).join(', ')} · their leads set them with Edit module`, onClick: () => nav.project(undated[0].id) } : null,
         unreadable.length ? { label: `${plural(unreadable.length, 'module date')} that can’t be read`, detail: unreadable.slice(0, 2).map((m) => `${m.project.name}: “${m.state.date.unreadable}”`).join(', '), onClick: () => nav.go(`/projecthub/${unreadable[0].projectId}/plan`) } : null,
       ].filter(Boolean);
-      const overAll = allTeams.reduce((n, t) => n + t.overLimit, 0);
-      const noTester = allTeams.reduce((n, t) => n + t.noTester, 0);
-      const verifiedP = ctx.bugs.filter((b) => b.verifiedAt && new Date(b.verifiedAt).getTime() >= ctx.now - period * DAY).length;
+      const overAll = sumQ(allTeams.map((t) => t.q.overLimit));
+      const noTester = sumQ(allTeams.map((t) => t.q.noTester));
+      const verifiedP = ctx.bugs.filter((b) => b.verifiedAt && inPeriod(range, b.verifiedAt)).length;
       summary = (
         <>
-          <b>{N(staff.length)}</b> people in {plural(teams.length, 'team')} · {gaps.length ? <St k="risk">{plural(gaps.length, 'setup gap')}</St> : <St k="good">Setup complete</St>}
+          {range.label} · <b>{N(staff.length)}</b> people in {plural(teams.length, 'team')} · {gaps.length ? <St k="risk">{plural(gaps.length, 'setup gap')}</St> : <St k="good">Setup complete</St>}
           {' · '}<b>{active}</b> active projects, {tally.on_track} on track · first-time pass <b>{passText(pass)}</b>, target 75%
         </>
       );
@@ -754,11 +849,11 @@ export function ExecHome({ user, teams, profiles, projects, canSubmit, onSubmit,
         <Strip loading={loading} groups={[
           { k: gaps.length ? 'risk' : 'good', title: 'Setup gaps', items: gaps, empty: 'Every team has a lead and a tester.' },
           { k: 'warn', title: 'Company signals', items: [
-            overAll ? { label: `${plural(overAll, 'build')} past the QA limit`, detail: 'across all teams', onClick: () => nav.go('/releases?status=qa_pending') } : null,
-            noTester ? { label: `${plural(noTester, 'build')} waiting with no tester`, detail: 'the Team Leads assign them', onClick: () => nav.go('/releases?status=qa_pending') } : null,
+            overAll.total ? { label: `${plural(overAll.n, 'build')} past the QA limit`, detail: withOutside(overAll, 'across all teams'), onClick: () => nav.go('/releases?status=qa_pending') } : null,
+            noTester.total ? { label: `${plural(noTester.n, 'build')} waiting with no tester`, detail: withOutside(noTester, 'the Team Leads assign them'), onClick: () => nav.go('/releases?status=qa_pending') } : null,
             tally.at_risk ? { label: `${plural(tally.at_risk, 'project')} at risk`, detail: 'open Projects for the reasons', onClick: () => nav.page('projecthub') } : null,
           ].filter(Boolean), empty: 'Nothing unusual across the teams.' },
-          { k: 'good', title: `Company, last ${period} days`, items: [
+          { k: 'good', title: `Company, ${range.lower}`, items: [
             { label: `${plural(pass.approved, 'build')} approved`, detail: pass.decided ? `${pass.passRate}% first time of ${pass.decided} decided` : 'none decided yet' },
             { label: `${plural(verifiedP, 'bug')} verified`, detail: 'fixes QA confirmed' },
             { label: `${tally.on_track} of ${active}`, detail: 'active projects on track', onClick: () => nav.page('projecthub') },
@@ -774,7 +869,7 @@ export function ExecHome({ user, teams, profiles, projects, canSubmit, onSubmit,
       ];
       summary = (
         <>
-          <b>{active}</b> active projects · {tally.on_track} on track · {tally.at_risk ? <St k="risk">{tally.at_risk} at risk</St> : '0 at risk'}
+          {range.label} · <b>{active}</b> active projects · {tally.on_track} on track · {tally.at_risk ? <St k="risk">{tally.at_risk} at risk</St> : '0 at risk'}
           {' · '}{esc.length ? <St k="risk">{plural(esc.length, 'escalation')}</St> : 'no escalations'}
           {' · '}first-time pass <St k={passTone(pass)}>{passText(pass)}</St>, target 75%
         </>
@@ -783,19 +878,19 @@ export function ExecHome({ user, teams, profiles, projects, canSubmit, onSubmit,
         <Strip loading={loading} groups={[
           { k: esc.length ? 'risk' : 'good', title: 'Escalations', items: esc, empty: 'Nothing is waiting on you.' },
           { k: support.length ? 'risk' : 'good', title: 'Overloaded', count: support.length, items: support, empty: 'Nobody is overloaded.' },
-          { k: 'good', title: `Doing well, last ${period} days`, items: well, empty: `No builds approved or tested in the last ${period} days.` },
+          { k: 'good', title: `Doing well, ${range.lower}`, items: well, empty: `No builds approved or tested ${range.inThe}.` },
         ]} />
       );
     }
   } else {
     /* Project Manager: active projects, grouped by team */
     const cols = [
-      { key: 'progress', label: 'Progress', hint: 'Plan tasks done' },
-      { key: 'delivery', label: 'Delivery', hint: 'Completion risk · escalation, target or module date' },
-      { key: 'date', label: 'Milestones', hint: 'Passed or due in 7 days' },
-      { key: 'quality', label: 'Quality', hint: 'Open critical and major bugs' },
-      { key: 'flow', label: 'Flow', hint: 'Builds in QA' },
-      { key: 'last', label: 'Last build', hint: 'Days since the last build' },
+      { key: 'progress', label: 'Progress', hint: 'Plan tasks done · done in the period' },
+      { key: 'delivery', label: 'Delivery', hint: 'Looks ahead: completion risk · escalation, target or module date' },
+      { key: 'date', label: 'Milestones', hint: 'Passed, or due in 7 days' },
+      { key: 'quality', label: 'Quality', hint: 'Critical and major bugs reported in the period' },
+      { key: 'flow', label: 'Flow', hint: 'Builds that reached QA in the period' },
+      { key: 'last', label: 'Last build', hint: 'Builds in the period · days since the last' },
     ];
     const withWork = all.filter((s) => s.open > 0 || s.overdue.length || s.dueSoon.length || s.cmsOverdue || isEscalated(s.project));
     const mx = { blocking: maxOf(withWork, 'blocking'), inQa: maxOf(withWork, 'inQa'), overdue: maxOf(withWork, (s) => s.overdue[0]?.days) };
@@ -805,7 +900,6 @@ export function ExecHome({ user, teams, profiles, projects, canSubmit, onSubmit,
       { t: { id: NO_TEAM, name: 'No team', pct: null }, list: withWork.filter((s) => !s.project.teamId && !s.project.cmsTeamId) },
     ].filter((g) => g.list.length && (teamSel === 'all' || g.t.id === teamSel));
     const groups = groupsAll.map(({ t, list }) => {
-      const sum = (k) => list.reduce((n, s) => n + s[k], 0);
       const late = list.filter((s) => s.overdue.length).length;
       return {
         id: t.id,
@@ -813,14 +907,14 @@ export function ExecHome({ user, teams, profiles, projects, canSubmit, onSubmit,
         head: (
           <>
             <b>{t.name}</b><span>{plural(list.length, 'project')} with open work</span>
-            {t.pct != null && <span>{t.pct}% of plan</span>}<span>{sum('blocking')} blocking</span><span>{sum('inQa')} in QA</span>
+            {t.pct != null && <span>{t.pct}% of plan</span>}<span>{qShort(sumQ(list.map((s) => s.q.blocking)))} blocking</span><span>{qShort(sumQ(list.map((s) => s.q.inQa)))} in QA</span>
             {late > 0 && <St k="risk">{late} date{late === 1 ? '' : 's'} passed</St>}
           </>
         ),
         rows: list.sort((a, b) => isEscalated(b.project) - isEscalated(a.project) || (a.risk?.rank ?? 9) - (b.risk?.rank ?? 9) || rank(b) - rank(a)).map((s) => ({
           id: s.id, label: s.project.name, onOpen: () => nav.project(s.id), openTitle: 'Open the project',
           meta: isEscalated(s.project) ? `▲ ${escalationLine(s.project.escalation)}` : s.health ? s.health.reason : s.tasks ? `${N(s.tasks)} plan tasks` : 'No plan', ref: s,
-          cells: cols.map((c) => projectCell(s, c.key, mx)),
+          cells: cols.map((c) => projectCell(s, c.key, mx, range)),
         })),
       };
     });
@@ -832,25 +926,26 @@ export function ExecHome({ user, teams, profiles, projects, canSubmit, onSubmit,
         compact
         loading={loading}
         active={cell && [cell.row, cell.col]}
-        onCell={(row, col) => open(row, col, projectPanel(row.ref, nav, { focus: col.key, canAct: role !== 'Manager', nameOf: (id) => ctx.profileById[id]?.name, note: teamOf(row.id)?.lead ? null : 'This project\'s team has no Team Lead.' }))}
-        foot="Shows projects with plan tasks left, open blocking bugs, builds in QA, decisions waiting or a date passed or due. Quiet, finished projects are on the Projects page."
+        onCell={(row, col) => open(row, col, projectPanel(row.ref, nav, { range, focus: col.key, canAct: role !== 'Manager', nameOf: (id) => ctx.profileById[id]?.name, note: teamOf(row.id)?.lead ? null : 'This project\'s team has no Team Lead.' }))}
+        foot={`Shows projects with plan tasks left, open blocking bugs, builds in QA, decisions waiting or a date passed or due. Quiet, finished projects are on the Projects page.${periodFoot(range)}`}
         empty={{ title: 'No projects with open work.', text: 'Projects appear here once they have a plan, a build or open bugs.' }}
       />
     );
     const passed = withWork.flatMap((s) => s.overdue.map((o) => ({ s, o }))).sort((a, b) => (b.o.days || 0) - (a.o.days || 0));
     const soon = withWork.flatMap((s) => s.dueSoon.map((o) => ({ s, o }))).sort((a, b) => a.o.days - b.o.days);
-    const blocking = withWork.reduce((n, s) => n + s.blocking, 0);
-    const inQa = withWork.reduce((n, s) => n + s.inQa, 0);
+    const blocking = sumQ(withWork.map((s) => s.q.blocking));
+    const inQa = sumQ(withWork.map((s) => s.q.inQa));
+    const passedQ = { n: passed.filter(({ o }) => o.inPeriod).length, older: passed.filter(({ o }) => !o.inPeriod).length };
     const noPlan = withWork.filter((s) => s.pct == null && s.project.type !== 'cms');
     summary = (
       <>
-        {passed.length ? <St k="risk">{plural(passed.length, 'date')} passed</St> : 'No dates passed'} · {plural(soon.length, 'date')} due in 7 days
-        {' · '}<b>{withWork.length}</b> projects with open work · {N(blocking)} blocking bugs · {N(inQa)} builds in QA
+        {range.label} · {passed.length ? <St k="risk">{plural(qTotal(passedQ), 'date')} passed{qTail(passedQ)}</St> : 'No dates passed'} · {plural(soon.length, 'date')} due in 7 days
+        {' · '}<b>{withWork.length}</b> projects with open work · {qShort(blocking)} blocking bugs · {qShort(inQa)} builds in QA
       </>
     );
     strip = (
       <Strip loading={loading} groups={[
-        { k: passed.length ? 'risk' : 'good', title: 'Dates passed', items: passed.map(({ s, o }) => ({ label: s.project.name, detail: `${o.label} · ${o.days} days late · ${o.pct}% done`, onClick: () => nav.project(s.id) })), empty: 'No platform or project date has passed.' },
+        { k: passed.length ? 'risk' : 'good', title: 'Dates passed', items: passed.map(({ s, o }) => ({ label: s.project.name, detail: `${o.label} · ${o.days} days late${o.inPeriod ? '' : ', before this period'} · ${o.pct}% done`, onClick: () => nav.project(s.id) })), empty: 'No platform or project date has passed.' },
         { k: soon.length ? 'warn' : 'neutral', title: 'Due in 7 days', items: soon.map(({ s, o }) => ({ label: s.project.name, detail: `${o.label} · ${plural(o.days, 'day')} left · ${o.pct}% done`, onClick: () => nav.project(s.id) })), empty: noPlan.length ? `Nothing due. ${plural(noPlan.length, 'project')} with open work have no plan.` : 'Nothing due in the next 7 days.' },
         { k: 'good', title: 'On track', count: tally.on_track, items: [
           { label: `${tally.on_track} of ${active}`, detail: 'active projects on track', onClick: () => nav.page('projecthub') },
@@ -873,66 +968,86 @@ export function ExecHome({ user, teams, profiles, projects, canSubmit, onSubmit,
 
 /* ======================= Team Lead ======================= */
 export function LeadHome({ user, teams, profiles, projects, scopeProjectIds, canSubmit, onSubmit, nav }) {
-  const [period, setPeriod] = useState(30);
+  const { range, control: periodCtl } = usePeriod();
   const [mode, setMode] = useState('people');
   const [cell, setCell] = useState(null);
+  useEffect(() => { setCell(null); }, [range.key]); // an open panel was counted for the old period
   const team = teams.find((t) => t.id === user.teamId) || null;
   // the lead's own team only (an org-wide list is never a Team Lead's home)
   const mine = useMemo(() => (user.teamId ? projects.filter((p) => projectInTeam(p, user.teamId)) : projects), [projects, user.teamId]);
-  const d = useHomeData({ scopeProjectIds, projects: mine, profiles, period });
+  const d = useHomeData({ scopeProjectIds, projects: mine, profiles, range });
   const { ctx, loading } = d;
   const people = useMemo(() => profiles.filter((p) => p.teamId && p.teamId === user.teamId && STAFF.includes(p.role)), [profiles, user.teamId]);
   const daily = useDailyWork(people.map((p) => p.id));
-  const ps0 = useMemo(() => personStats(ctx, people, { periodDays: period }), [ctx, people, period]);
+  const hours = usePeriodHours(people.map((p) => p.id), range);
+  const ps0 = useMemo(() => personStats(ctx, people, { range, doneRows: d.done, hours: hours.data }), [ctx, people, range, d.done, hours.data]);
   const ps = useMemo(() => {
     const rows = ps0.map((r) => ({ ...r, daily: dailyFor(r.id, daily, ctx) }));
     const wl = workloadFor(rows, { ctx, modules: d.modules, now: ctx.now });
     const rank = (r) => (r.w.status ? WORKLOAD_ORDER.indexOf(r.w.status.key) : 9);
-    return rows.map((r) => ({ ...r, w: wl.get(r.id) })).sort((a, b) => rank(a) - rank(b) || b.w.count - a.w.count || a.name.localeCompare(b.name));
-  }, [ps0, daily.data, daily.days, ctx, d.modules]); // eslint-disable-line react-hooks/exhaustive-deps
+    return rows.map((r) => ({ ...r, w: wl.get(r.id), wNew: committedNew(wl.get(r.id), range) })).sort((a, b) => rank(a) - rank(b) || b.w.count - a.w.count || a.name.localeCompare(b.name));
+  }, [ps0, daily.data, daily.days, ctx, d.modules, range]); // eslint-disable-line react-hooks/exhaustive-deps
   const projStats = useRisk(d, ps); // with completion risk
   const projs = Object.values(projStats).filter((s) => s.project);
-  const sum = (k) => projs.reduce((n, s) => n + s[k], 0);
   const qa = ps.filter((r) => r.role === 'QA');
   const passed = projs.flatMap((s) => s.overdue.map((o) => ({ s, o }))).sort((a, b) => (b.o.days || 0) - (a.o.days || 0));
   const open = (row, col, panel) => setCell({ row: row.id, col: col.key, panel });
 
+  // the period: each chip counts what arrived in it and says how much is older (never hidden)
+  const qs = (k) => sumQ(projs.map((s) => s.q[k]));
+  const chip = (k, label, tone, href, keep = false) => {
+    const q = qs(k);
+    return { n: qTotal(q), show: keep || q.total > 0, label: `${label}${qTail(q)}`, k: q.total ? tone : 'neutral', onClick: () => nav.go(href) };
+  };
+  const passedQ = { n: passed.filter(({ o }) => o.inPeriod).length, older: passed.filter(({ o }) => !o.inPeriod).length };
   const chips = [
-    { n: sum('decisions'), label: 'bug decisions', k: sum('decisions') ? 'warn' : 'neutral', onClick: () => nav.go('/bugs?status=pending_tl') },
-    { n: sum('overLimit'), label: 'builds past the QA limit', k: sum('overLimit') ? 'risk' : 'neutral', onClick: () => nav.go('/releases?status=qa_pending') },
-    { n: sum('noTester'), label: 'builds with no tester', k: sum('noTester') ? 'warn' : 'neutral', onClick: () => nav.go('/releases?status=qa_pending') },
-    { n: sum('retests'), label: 'bugs to re-test', onClick: () => nav.go('/bugs?status=fixed') },
-    { n: sum('sentBack'), label: 'sent back', onClick: () => nav.go('/releases?status=sent_back') },
-    passed.length ? { n: passed.length, label: `date${passed.length === 1 ? '' : 's'} passed · ${passed[0].s.project.name}`, k: 'risk', onClick: () => nav.project(passed[0].s.id) } : null,
-  ].filter((c) => c && (c.n || c.label === 'bug decisions'));
+    chip('decisions', 'bug decisions', 'warn', '/bugs?status=pending_tl', true),
+    chip('overLimit', 'builds past the QA limit', 'risk', '/releases?status=qa_pending'),
+    chip('noTester', 'builds with no tester', 'warn', '/releases?status=qa_pending'),
+    chip('retests', 'bugs to re-test', undefined, '/bugs?status=fixed'),
+    chip('sentBack', 'sent back', undefined, '/releases?status=sent_back'),
+    passed.length ? { n: qTotal(passedQ), show: true, label: `date${qTotal(passedQ) === 1 ? '' : 's'} passed${qTail(passedQ)} · ${passed[0].s.project.name}`, k: 'risk', onClick: () => nav.project(passed[0].s.id) } : null,
+  ].filter((c) => c && c.show);
 
   let cols; let rows;
   if (mode === 'people') {
     cols = [
-      { key: 'status', label: 'Workload', hint: 'Overloaded · Busy · Light · Available, and why' },
-      { key: 'next', label: 'Next delivery', hint: 'Nearest module date or escalation' },
-      { key: 'bugs', label: 'Bugs to fix', hint: 'On builds they submitted' },
-      { key: 'qa', label: 'QA queue', hint: 'Builds to test + re-tests' },
-      { key: 'back', label: 'Sent back', hint: 'Builds returned, not resubmitted' },
-      { key: 'days', label: 'Last 3 days', hint: 'Hours logged per working day' },
+      { key: 'status', label: 'Workload', hint: 'Status now, and why · new = arrived in the period' },
+      { key: 'next', label: 'Next delivery', hint: 'Looks ahead: nearest module date or escalation' },
+      { key: 'bugs', label: 'Bugs to fix', hint: 'Reported in the period, on their builds' },
+      { key: 'qa', label: 'QA queue', hint: 'Builds to test + re-tests from the period' },
+      { key: 'back', label: 'Sent back', hint: 'Returned in the period, not resubmitted' },
+      { key: 'days', label: 'Hours logged', hint: `A working day, on average · ${range.lower}` },
     ];
     const mxBugs = maxOf(ps, 'bugsToFix');
     const mxQ = maxOf(ps, (r) => r.toTest + r.retests);
     const mxCount = maxOf(ps, (r) => r.w?.count);
     const cellFor = (r, k) => {
-      if (k === 'status') return statusCell(r.w, mxCount);
+      if (k === 'status') return statusCell(r.w, mxCount, r.wNew);
       if (k === 'next') return nextCell(r.w);
       if (k === 'work') return r.tasksActive ? C('good', 'In progress', r.tasksActive, r.tasksActive === 1 ? 'task' : 'tasks', `${r.tasks} open in all`, Math.min(100, r.tasksActive * 25)) : C('neutral', 'Nothing active', 0, 'tasks', r.tasks ? `${r.tasks} open, none started` : 'No open tasks', 0);
       if (k === 'bugs') {
         if (!r.bugsToFix) return C('good', 'Clear', 0, 'to fix', 'None waiting', 0);
         const kk = r.bugsToFix === mxBugs && r.bugsToFix >= 8 ? 'warn' : 'neutral';
-        return C(kk, kk === 'warn' ? 'Most on the team' : 'Normal', r.bugsToFix, 'to fix', `${r.blocking} blocking`, meter(r.bugsToFix, mxBugs));
+        return C(kk, kk === 'warn' ? 'Most on the team' : 'Normal', r.q.bugs.n, 'to fix', withOutside(r.q.bugs, `${r.q.blocking.n} blocking`), meter(r.bugsToFix, mxBugs));
       }
       if (k === 'qa') {
         if (r.role !== 'QA') return C('neutral', 'Not a tester', '—', '', r.role, 0);
         const q = r.toTest + r.retests;
         if (!q) return C('good', 'Clear', 0, 'in queue', 'Nothing to test', 0);
-        return C(q === mxQ && qa.length > 1 ? 'warn' : 'neutral', q === mxQ && qa.length > 1 ? 'Largest queue' : 'Normal', q, 'in queue', `${r.toTest} builds · ${r.retests} re-tests`, meter(q, mxQ));
+        const qq = sumQ([r.q.toTest, r.q.retests]);
+        return C(q === mxQ && qa.length > 1 ? 'warn' : 'neutral', q === mxQ && qa.length > 1 ? 'Largest queue' : 'Normal', qq.n, 'in queue', withOutside(qq, `${r.q.toTest.n} builds · ${r.q.retests.n} re-tests`), meter(q, mxQ));
+      }
+      if (k === 'days' && (r.hoursP || !hours.error)) {
+        // hours logged over the period: the average per working day, and how many of them had time logged
+        const hp = r.hoursP;
+        if (!hp) return C('neutral', 'Loading', '…', '', '', 0);
+        const h = Math.round(hp.avg * 10) / 10;
+        const line = hoursLine(hp);
+        if (hp.overCap) return C('warn', 'Check timer', h, 'h a day', line, Math.min(100, (hp.avg / 8) * 100));
+        if (hp.avg >= 6) return C('good', 'Full days', h, 'h a day', line, Math.min(100, (hp.avg / 8) * 100));
+        if (hp.avg >= 4) return C('neutral', 'Part days', h, 'h a day', line, (hp.avg / 8) * 100);
+        return C(r.role === 'Team Lead' ? 'neutral' : 'warn', hp.total ? 'Low hours' : 'No time logged', h, 'h a day', line, (hp.avg / 8) * 100);
       }
       if (k === 'days') {
         if (!r.daily) return C('neutral', daily.error ? 'Not available' : 'Loading', '…', '', daily.error ? 'Could not load time logs' : '', 0);
@@ -944,23 +1059,23 @@ export function LeadHome({ user, teams, profiles, projects, scopeProjectIds, can
         if (avg >= 4) return C('neutral', 'Part days', h, 'h a day', line, (avg / 8) * 100);
         return C(r.role === 'Team Lead' ? 'neutral' : 'warn', avg ? 'Low hours' : finished ? 'No time logged' : 'Nothing logged', h, 'h a day', line, (avg / 8) * 100);
       }
-      if (k === 'back') return r.sentBack ? C('warn', 'Fix and resubmit', r.sentBack, 'sent back', `${r.approvedP} approved in ${period} days`, Math.min(100, r.sentBack * 34)) : C(r.approvedP ? 'good' : 'neutral', r.approvedP ? 'None sent back' : 'None', 0, 'sent back', `${r.approvedP} approved in ${period} days`, 0);
+      if (k === 'back') return r.sentBack ? C('warn', 'Fix and resubmit', r.q.sentBack.n, 'sent back', withOutside(r.q.sentBack, `${r.approvedP} approved ${range.lower}`), Math.min(100, r.sentBack * 34)) : C(r.approvedP ? 'good' : 'neutral', r.approvedP ? 'None sent back' : 'None', 0, 'sent back', `${r.approvedP} approved ${range.lower}`, 0);
       return C('neutral', '—', '—', '', '', 0);
     };
     rows = ps.map((r) => ({ id: r.id, label: r.name, meta: r.role, onOpen: () => nav.person(r.id), openTitle: 'Open their profile', ref: r, cells: cols.map((c) => cellFor(r, c.key)) }));
   } else {
     cols = [
-      { key: 'progress', label: 'Progress', hint: 'Plan tasks done' },
-      { key: 'delivery', label: 'Delivery', hint: 'Completion risk · escalation, target or module date' },
-      { key: 'blocking', label: 'Blocking bugs', hint: 'Critical and major, open' },
-      { key: 'inqa', label: 'In QA', hint: 'Builds waiting or being tested' },
-      { key: 'decisions', label: 'Decisions', hint: 'Bug closes waiting for you' },
-      { key: 'last', label: 'Last build', hint: 'Days since the last build' },
+      { key: 'progress', label: 'Progress', hint: 'Plan tasks done · done in the period' },
+      { key: 'delivery', label: 'Delivery', hint: 'Looks ahead: completion risk · escalation, target or module date' },
+      { key: 'blocking', label: 'Blocking bugs', hint: 'Critical and major, reported in the period' },
+      { key: 'inqa', label: 'In QA', hint: 'Builds that reached QA in the period' },
+      { key: 'decisions', label: 'Decisions', hint: 'Bug closes proposed in the period' },
+      { key: 'last', label: 'Last build', hint: 'Builds in the period · days since the last' },
     ];
     const list = projs.filter((s) => s.open > 0 || s.overdue.length || isEscalated(s.project) || s.deliv?.modules.length)
       .sort((a, b) => isEscalated(b.project) - isEscalated(a.project) || (a.risk?.rank ?? 9) - (b.risk?.rank ?? 9) || (b.deliv?.overdue.length || 0) - (a.deliv?.overdue.length || 0) || b.inQa * 100 + b.blocking - (a.inQa * 100 + a.blocking));
     const mx = { blocking: maxOf(list, 'blocking'), inQa: maxOf(list, 'inQa'), decisions: maxOf(list, 'decisions'), overdue: 0 };
-    rows = list.map((s) => ({ id: s.id, label: s.project.name, meta: [isEscalated(s.project) ? `▲ ${escalationLine(s.project.escalation)}` : null, s.tasks ? `${N(s.tasks)} plan tasks` : 'No plan'].filter(Boolean).join(' · '), onOpen: () => nav.project(s.id), openTitle: 'Open the project', ref: s, cells: cols.map((c) => projectCell(s, c.key, mx)) }));
+    rows = list.map((s) => ({ id: s.id, label: s.project.name, meta: [isEscalated(s.project) ? `▲ ${escalationLine(s.project.escalation)}` : null, s.tasks ? `${N(s.tasks)} plan tasks` : 'No plan'].filter(Boolean).join(' · '), onOpen: () => nav.project(s.id), openTitle: 'Open the project', ref: s, cells: cols.map((c) => projectCell(s, c.key, mx, range)) }));
   }
 
   const support = ps.filter((r) => r.w?.status?.key === 'overloaded').map((r) => ({ label: r.name, detail: r.w.status.reason, onClick: () => nav.person(r.id) }));
@@ -971,8 +1086,8 @@ export function LeadHome({ user, teams, profiles, projects, scopeProjectIds, can
   ];
   const summary = (
     <>
-      <b>{sum('inQa')}</b> builds in QA with {plural(qa.length, 'tester')} · <b>{sum('blocking')}</b> blocking bugs
-      {' · '}{passed.length ? <St k="risk">{plural(passed.length, 'date')} passed</St> : 'no dates passed'} · {plural(ps.length, 'person', 'people')}, {plural(projs.length, 'project')}
+      {range.label} · <b>{qTotal(qs('inQa'))}</b>{qTail(qs('inQa'))} builds in QA with {plural(qa.length, 'tester')} · <b>{qTotal(qs('blocking'))}</b>{qTail(qs('blocking'))} blocking bugs
+      {' · '}{passed.length ? <St k="risk">{plural(qTotal(passedQ), 'date')} passed{qTail(passedQ)}</St> : 'no dates passed'} · {plural(ps.length, 'person', 'people')}, {plural(projs.length, 'project')}
     </>
   );
   return (
@@ -982,7 +1097,7 @@ export function LeadHome({ user, teams, profiles, projects, scopeProjectIds, can
         who={`Team Lead · ${team?.name || 'no team'}`}
         summary={summary}
         loading={loading}
-        controls={<><ScopeFixed>{team?.name || 'My team'}</ScopeFixed><PeriodSeg value={period} onChange={setPeriod} /></>}
+        controls={<><ScopeFixed>{team?.name || 'My team'}</ScopeFixed><PeriodSeg {...periodCtl} /></>}
         actions={canSubmit ? <button type="button" style={{ ...primaryButton(false), display: 'inline-flex', alignItems: 'center', gap: 8, minHeight: 32 }} onClick={onSubmit}><IconUpload size={15} /> Submit a build</button> : null}
       />
       <AboveLine label="Needs you" chips={chips} />
@@ -1002,10 +1117,10 @@ export function LeadHome({ user, teams, profiles, projects, scopeProjectIds, can
         compact={mode === 'projects'}
         loading={loading}
         active={cell && [cell.row, cell.col]}
-        onCell={(row, col) => open(row, col, mode === 'people' ? personPanel(row.ref, nav, period, ctx, col.key) : projectPanel(row.ref, nav, { focus: col.key, canAct: true, nameOf: (id) => ctx.profileById[id]?.name }))}
-        foot={mode === 'people'
+        onCell={(row, col) => open(row, col, mode === 'people' ? personPanel(row.ref, nav, range, ctx, col.key) : projectPanel(row.ref, nav, { range, focus: col.key, canAct: true, nameOf: (id) => ctx.profileById[id]?.name }))}
+        foot={`${mode === 'people'
           ? 'Committed work: modules overdue or due this week, bugs to fix and builds sent back (QA: builds to test and re-tests), on active projects. Overloaded: overdue work, 2+ deliveries this week on different projects, an escalated project plus other work, or over 1.5 × the normal. Busy: work on 2+ projects or 6h+ a day.'
-          : `Delivery: completion risk against the escalation date first, then the project's target date, otherwise each module's date (set in the plan with Edit module). It compares tasks left with the project's pace over the last ${PACE_DAYS} working days, and checks owners, blocked tasks and time logged.`}
+          : `Delivery: completion risk against the escalation date first, then the project's target date, otherwise each module's date (set in the plan with Edit module). It compares tasks left with the project's pace over the last ${PACE_DAYS} working days, and checks owners, blocked tasks and time logged.`}${periodFoot(range)}`}
         empty={mode === 'people'
           ? { title: 'Nobody is on this team yet.', text: 'People appear here once an Admin adds them to your team.' }
           : { title: 'No projects with open work.', text: 'Projects appear here once they have a plan, a build or open bugs.' }}
@@ -1013,7 +1128,7 @@ export function LeadHome({ user, teams, profiles, projects, scopeProjectIds, can
       <Strip loading={loading} groups={[
         { k: support.length ? 'risk' : 'good', title: 'Overloaded', items: support, empty: 'Nobody is overloaded.' },
         { k: 'good', title: 'Available', count: free.length, items: free.map((r) => ({ label: r.name, detail: `${r.role} · ${r.w.status.reason.toLowerCase()}`, onClick: () => nav.person(r.id) })), empty: 'Everyone has committed work.' },
-        { k: 'good', title: `Doing well, last ${period} days`, items: well, empty: `No builds approved or tested in the last ${period} days.` },
+        { k: 'good', title: `Doing well, ${range.lower}`, items: well, empty: `No builds approved or tested ${range.inThe}.` },
       ]} />
       <CellPanel panel={cell?.panel} onClose={() => setCell(null)} />
     </div>
@@ -1022,33 +1137,38 @@ export function LeadHome({ user, teams, profiles, projects, scopeProjectIds, can
 
 /* ======================= Developer ======================= */
 export function DevHome({ user, teams, profiles, projects, scopeProjectIds, canSubmit, onSubmit, nav }) {
-  const [period, setPeriod] = useState(30);
+  const { range, control: periodCtl } = usePeriod();
   const [cell, setCell] = useState(null);
-  const d = useHomeData({ scopeProjectIds, projects, profiles, period });
+  useEffect(() => { setCell(null); }, [range.key]); // an open panel was counted for the old period
+  const d = useHomeData({ scopeProjectIds, projects, profiles, range });
   const { ctx, projStats, loading } = d;
-  const me0 = useMemo(() => personStats(ctx, [user], { periodDays: period })[0], [ctx, user, period]);
+  const hours = usePeriodHours([user.id], range);
+  const me0 = useMemo(() => personStats(ctx, [user], { range, doneRows: d.done, hours: hours.data })[0], [ctx, user, range, d.done, hours.data]);
   // my own workload and next delivery, by the same rules the Team Lead sees (audit stage 4);
   // the "over 1.5 × team normal" rule needs the team, so it isn't applied here
   const daily = useDailyWork([user.id]);
   const me = useMemo(() => {
     const row = { ...me0, daily: dailyFor(user.id, daily, ctx) };
-    return { ...row, w: workloadFor([row], { ctx, modules: d.modules, now: ctx.now }).get(user.id) };
-  }, [me0, daily.data, daily.days, ctx, d.modules, user.id]); // eslint-disable-line react-hooks/exhaustive-deps
+    const w = workloadFor([row], { ctx, modules: d.modules, now: ctx.now }).get(user.id);
+    return { ...row, w, wNew: committedNew(w, range) };
+  }, [me0, daily.data, daily.days, ctx, d.modules, user.id, range]); // eslint-disable-line react-hooks/exhaustive-deps
   const team = teams.find((t) => t.id === user.teamId);
 
   const per = {};
-  const get = (pid) => (per[pid] = per[pid] || { id: pid, bugs: 0, blocking: 0, inQa: 0, sentBack: 0, tasks: 0, active: 0, overdue: 0, oldestBack: null });
+  // q: each queue split by when its items arrived (the period); doneP: my tasks done in it
+  const get = (pid) => (per[pid] = per[pid] || { id: pid, bugs: 0, blocking: 0, inQa: 0, sentBack: 0, tasks: 0, active: 0, overdue: 0, oldestBack: null, doneP: 0, q: { bugs: emptyQ(), blocking: emptyQ(), inQa: emptyQ(), sentBack: emptyQ() } });
   ctx.activeBugs.forEach((b) => {
     if (bugOwnerId(ctx, b) !== user.id || !['open', 'in_progress', 'disputed'].includes(b.status)) return;
     const r = ctx.releaseById[b.releaseId];
     const x = get(r.projectId);
     x.bugs += 1;
-    if (isBlockingSeverity(b.severity)) x.blocking += 1;
+    bumpQ(x.q.bugs, range, ARRIVED.bug(b));
+    if (isBlockingSeverity(b.severity)) { x.blocking += 1; bumpQ(x.q.blocking, range, ARRIVED.bug(b)); }
   });
   ctx.activeReleases.forEach((r) => {
     if (r.submittedById !== user.id) return;
-    if (IN_QA.includes(r.status)) get(r.projectId).inQa += 1;
-    if (r.status === 'sent_back') { const x = get(r.projectId); x.sentBack += 1; x.oldestBack = x.oldestBack || r; }
+    if (IN_QA.includes(r.status)) { const x = get(r.projectId); x.inQa += 1; bumpQ(x.q.inQa, range, ARRIVED.build(r)); }
+    if (r.status === 'sent_back') { const x = get(r.projectId); x.sentBack += 1; x.oldestBack = x.oldestBack || r; bumpQ(x.q.sentBack, range, ARRIVED.sentBack(r)); }
   });
   ctx.tasks.forEach((t) => {
     if (!ownsTask(t, user.id)) return;
@@ -1057,31 +1177,36 @@ export function DevHome({ user, teams, profiles, projects, scopeProjectIds, canS
     if (t.state === 'doing' || t.state === 'blocked') x.active += 1;
     if (t.due && t.due.getTime() < ctx.now && t.state !== 'review') x.overdue += 1;
   });
+  // my tasks done in the period, on the projects already listed (a finished project adds no row)
+  (d.done || []).forEach((t) => { if (per[t.projectId] && (t.assignedTo === user.id || t.backendAssignedTo === user.id) && inPeriod(range, t.doneAt)) per[t.projectId].doneP += 1; });
   const list = Object.values(per).filter((x) => ctx.projectById[x.id]).sort((a, b) => b.sentBack * 1000 + b.blocking * 10 + b.bugs - (a.sentBack * 1000 + a.blocking * 10 + a.bugs));
   const cols = [
-    { key: 'tasks', label: 'My tasks', hint: 'Open plan and CMS tasks' },
-    { key: 'bugs', label: 'Bugs to fix', hint: 'On builds I submitted' },
-    { key: 'qa', label: 'My builds in QA', hint: 'Waiting or being tested' },
-    { key: 'back', label: 'Sent back', hint: 'Fix and submit again' },
+    { key: 'tasks', label: 'My tasks', hint: 'Open now · done in the period' },
+    { key: 'bugs', label: 'Bugs to fix', hint: 'Reported in the period, on my builds' },
+    { key: 'qa', label: 'My builds in QA', hint: 'Submitted in the period, still in QA' },
+    { key: 'back', label: 'Sent back', hint: 'Returned in the period: fix and submit again' },
   ];
   const mxBugs = maxOf(list, 'bugs');
   const cellFor = (x, k) => {
     const s = projStats[x.id];
     if (k === 'tasks') {
-      if (!x.tasks) return C('neutral', 'None', 0, 'tasks', 'Nothing assigned here', 0);
-      return x.overdue ? C('warn', `${x.overdue} past the date`, x.tasks, 'open', `${x.active} in progress`, Math.min(100, x.tasks * 10)) : C(x.active ? 'good' : 'neutral', x.active ? 'In progress' : 'Not started', x.tasks, 'open', `${x.active} in progress`, Math.min(100, x.tasks * 10));
+      // open tasks have no "assigned on" day: the figure is what is open now, the line adds what was done in the period
+      const doneLine = d.done ? `${x.doneP} done ${range.lower}` : null;
+      if (!x.tasks) return C('neutral', 'None', 0, 'tasks', doneLine && x.doneP ? doneLine : 'Nothing assigned here', 0);
+      const sub = [doneLine, `${x.active} in progress`].filter(Boolean).join(' · ');
+      return x.overdue ? C('warn', `${x.overdue} past the date`, x.tasks, 'open', sub, Math.min(100, x.tasks * 10)) : C(x.active ? 'good' : 'neutral', x.active ? 'In progress' : 'Not started', x.tasks, 'open', sub, Math.min(100, x.tasks * 10));
     }
     if (k === 'bugs') {
       if (!x.bugs) return C('good', 'Clear', 0, 'to fix', 'None on your builds', 0);
-      return C(x.blocking ? (x.bugs === mxBugs ? 'risk' : 'warn') : 'neutral', x.blocking ? (x.bugs === mxBugs ? 'Do first' : 'Blocking') : 'Waiting', x.bugs, 'to fix', `${x.blocking} blocking · ${s?.blocking ?? 0} on the project`, meter(x.bugs, mxBugs));
+      return C(x.blocking ? (x.bugs === mxBugs ? 'risk' : 'warn') : 'neutral', x.blocking ? (x.bugs === mxBugs ? 'Do first' : 'Blocking') : 'Waiting', x.q.bugs.n, 'to fix', withOutside(x.q.bugs, `${x.q.blocking.n} blocking · ${s?.q.blocking.n ?? 0} on the project`), meter(x.bugs, mxBugs));
     }
-    if (k === 'qa') return x.inQa ? C('neutral', 'In QA', x.inQa, x.inQa === 1 ? 'build' : 'builds', `${s?.inQa ?? 0} in QA on the project`, Math.min(100, x.inQa * 34)) : C('neutral', 'Nothing in QA', 0, 'builds', 'None waiting', 0);
+    if (k === 'qa') return x.inQa ? C('neutral', 'In QA', x.q.inQa.n, x.q.inQa.n === 1 ? 'build' : 'builds', withOutside(x.q.inQa, `${s?.q.inQa.n ?? 0} in QA on the project`), Math.min(100, x.inQa * 34)) : C('neutral', 'Nothing in QA', 0, 'builds', 'None waiting', 0);
     if (!x.sentBack) return C('good', 'None', 0, 'sent back', 'Nothing returned', 0);
     // nothing left to fix on it → it's waiting for the new build, not for fixes
     const left = ctx.activeBugs.filter((b) => b.releaseId === x.oldestBack.id && ['open', 'in_progress', 'disputed'].includes(b.status)).length;
-    return C(left ? 'risk' : 'warn', left ? 'Fix and resubmit' : 'Submit the fixed build', x.sentBack, 'sent back', `${releaseLabel(ctx, x.oldestBack)} · ${left ? `${plural(left, 'bug')} to fix` : 'all bugs fixed'}`, Math.min(100, x.sentBack * 50));
+    return C(left ? 'risk' : 'warn', left ? 'Fix and resubmit' : 'Submit the fixed build', x.q.sentBack.n, 'sent back', withOutside(x.q.sentBack, `${releaseLabel(ctx, x.oldestBack)} · ${left ? `${plural(left, 'bug')} to fix` : 'all bugs fixed'}`), Math.min(100, x.sentBack * 50));
   };
-  const rows = list.map((x) => ({ id: x.id, label: ctx.projectById[x.id].name, meta: `${projStats[x.id]?.blocking ?? 0} blocking on the project`, onOpen: () => nav.project(x.id), openTitle: 'Open the project', ref: x, cells: cols.map((c) => cellFor(x, c.key)) }));
+  const rows = list.map((x) => ({ id: x.id, label: ctx.projectById[x.id].name, meta: `${projStats[x.id] ? qShort(projStats[x.id].q.blocking) : 0} blocking on the project`, onOpen: () => nav.project(x.id), openTitle: 'Open the project', ref: x, cells: cols.map((c) => cellFor(x, c.key)) }));
 
   // next up: sent back first, then the project with the most blocking bugs on me, then tasks.
   // A sent-back build whose bugs are all fixed waits for a new build, not for more fixing.
@@ -1107,11 +1232,14 @@ export function DevHome({ user, teams, profiles, projects, scopeProjectIds, canS
     const leftOn = (r) => ctx.activeBugs.filter((b) => b.releaseId === r.id && ['open', 'in_progress', 'disputed'].includes(b.status)).length;
     const taskRow = (t) => ({ key: t.id, label: t.title, note: [t.module || null, t.statusLabel, t.due ? `due ${fmtDay(t.due)}` : 'no date'].filter(Boolean).join(' · '), tag: t.due && t.due.getTime() < ctx.now && t.state !== 'review' ? 'Past the date' : t.state === 'blocked' ? 'Blocked' : null, tagK: 'risk', onClick: () => nav.go(`/task/${t.id.slice(2)}`) });
     const g = groupBugs(myBugs);
+    // the same period as the cells: what arrived in it first, older work under its own heading
+    const bugSp = splitQueue(myBugs, ARRIVED.bug, range);
+    const pl = (list, dateOf, verb) => periodLine(countQueue(list, dateOf, range), verb, range);
     const answers = {
-      tasks: { title: `My tasks here · ${myTasks.length}`, line: myTasks.length ? `${myTasks.filter((t) => t.state === 'doing').length} in progress · soonest due first` : 'Nothing assigned to you here', rows: myTasks.map(taskRow) },
-      bugs: { title: `My bugs here · ${myBugs.length}`, line: myBugs.length ? BUG_STAGES.filter((st) => g[st.key].length).map((st) => `${g[st.key].length} ${st.short}`).join(' · ') : 'None on your builds', groups: bugGroupsRows(myBugs, nav) },
-      qa: { title: `My builds in QA · ${inQa.length}`, line: inQa.length ? 'Who is testing each one' : 'None waiting', rows: inQa.map((r) => buildItem(r, nav, { name: (y) => releaseLabel(ctx, y), extra: r.assignedQa ? `tester ${ctx.profileById[r.assignedQa]?.name || '—'}` : 'no tester yet' })) },
-      back: { title: `Sent back to me · ${back.length}`, line: back.length ? back.map((r) => `${releaseLabel(ctx, r)}: ${leftOn(r) ? `${plural(leftOn(r), 'bug')} to fix` : 'all bugs fixed'}`).join(' · ') : 'Nothing sent back', rows: back.map((r) => buildItem(r, nav, { name: (y) => releaseLabel(ctx, y) })) },
+      tasks: { title: `My tasks here · ${myTasks.length}`, line: [myTasks.length ? `${myTasks.filter((t) => t.state === 'doing').length} in progress · soonest due first` : 'Nothing assigned to you here', d.done ? `${x.doneP} done ${range.lower}` : null].filter(Boolean).join(' · '), rows: myTasks.map(taskRow) },
+      bugs: { title: `My bugs here · ${myBugs.length}`, line: myBugs.length ? [pl(myBugs, ARRIVED.bug, 'reported'), BUG_STAGES.filter((st) => g[st.key].length).map((st) => `${g[st.key].length} ${st.short}`).join(' · ')].filter(Boolean).join(' · ') : 'None on your builds', groups: [...bugGroupsRows(bugSp.inP, nav), ...outsideGroups(bugSp, (b) => bugItem(b, nav))] },
+      qa: { title: `My builds in QA · ${inQa.length}`, line: inQa.length ? [pl(inQa, ARRIVED.build, 'submitted'), 'Who is testing each one'].filter(Boolean).join(' · ') : 'None waiting', ...queueAnswer(inQa, ARRIVED.build, range, (r) => buildItem(r, nav, { name: (y) => releaseLabel(ctx, y), extra: r.assignedQa ? `tester ${ctx.profileById[r.assignedQa]?.name || '—'}` : 'no tester yet' })) },
+      back: { title: `Sent back to me · ${back.length}`, line: back.length ? [pl(back, ARRIVED.sentBack, 'sent back'), back.map((r) => `${releaseLabel(ctx, r)}: ${leftOn(r) ? `${plural(leftOn(r), 'bug')} to fix` : 'all bugs fixed'}`).join(' · ')].filter(Boolean).join(' · ') : 'Nothing sent back', ...queueAnswer(back, ARRIVED.sentBack, range, (r) => buildItem(r, nav, { name: (y) => releaseLabel(ctx, y) })) },
     };
     const needs = [
       ...back.map((r) => (leftOn(r)
@@ -1120,13 +1248,13 @@ export function DevHome({ user, teams, profiles, projects, scopeProjectIds, canS
       g.dev.length ? { text: `${plural(g.dev.length, 'bug')} to fix (${g.dev.filter((b) => isBlockingSeverity(b.severity)).length} blocking)`, label: 'Open my bugs', onClick: () => nav.go(`/bugs?project=${pid}&developer=${user.id}`) } : null,
       myTasks.some((t) => t.due && t.due.getTime() < ctx.now && t.state !== 'review') ? { k: 'risk', text: `${plural(myTasks.filter((t) => t.due && t.due.getTime() < ctx.now && t.state !== 'review').length, 'task')} past the date`, label: 'Open plan', onClick: () => openPlan(nav, pid) } : null,
     ];
-    return projectPanel(projStats[pid], nav, { focus, answer: answers[focus], needs });
+    return projectPanel(projStats[pid], nav, { range, focus, answer: answers[focus], needs });
   };
   const decisionsMine = ctx.activeBugs.filter((b) => bugOwnerId(ctx, b) === user.id && b.status === 'pending_tl').length;
   const summary = (
     <>
-      <b>{me.bugsToFix}</b> bugs to fix{me.blocking ? <> ({me.blocking} blocking)</> : ''} · <b>{me.tasksActive}</b> tasks in progress
-      {' · '}{me.sentBack ? <St k="risk">{me.sentBack} sent back</St> : 'nothing sent back'} · {me.inQa} in QA
+      {range.label} · <b>{qTotal(me.q.bugs)}</b>{qTail(me.q.bugs)} bugs to fix{me.blocking ? <> ({qShort(me.q.blocking)} blocking)</> : ''} · <b>{me.tasksActive}</b> tasks in progress{me.doneP != null ? `, ${me.doneP} done` : ''}
+      {' · '}{me.sentBack ? <St k="risk">{qShort(me.q.sentBack)} sent back</St> : 'nothing sent back'} · {qShort(me.q.inQa)} in QA
     </>
   );
   return (
@@ -1136,7 +1264,7 @@ export function DevHome({ user, teams, profiles, projects, scopeProjectIds, canS
         who={`Developer · ${team?.name || 'no team'}`}
         summary={summary}
         loading={loading}
-        controls={<><ScopeFixed>My work</ScopeFixed><PeriodSeg value={period} onChange={setPeriod} /></>}
+        controls={<><ScopeFixed>My work</ScopeFixed><PeriodSeg {...periodCtl} /></>}
         actions={canSubmit ? <button type="button" style={{ ...primaryButton(false), display: 'inline-flex', alignItems: 'center', gap: 8, minHeight: 32 }} onClick={onSubmit}><IconUpload size={15} /> Submit a build</button> : null}
       />
       {!loading && (
@@ -1154,29 +1282,31 @@ export function DevHome({ user, teams, profiles, projects, scopeProjectIds, canS
         loading={loading}
         active={cell && [cell.row, cell.col]}
         onCell={(row, col) => setCell({ row: row.id, col: col.key, panel: devProjectPanel(row.ref, col.key) })}
-        foot="Projects where something is assigned to you, sent back to you or waiting in QA from you."
+        foot={`Projects where something is assigned to you, sent back to you or waiting in QA from you.${periodFoot(range)}`}
         empty={{ title: 'Nothing is waiting on you.', text: 'Bugs, sent-back builds and tasks appear here when they are yours.', action: <button type="button" style={ghostButton} onClick={() => nav.page('wbs')}>Open plan</button> }}
       />
       <Strip loading={loading} groups={[
         { k: me.w?.status?.k || 'neutral', title: me.w?.status ? `My workload: ${me.w.status.label}` : 'My workload', items: [
-          me.w?.status ? { label: me.w.status.reason } : null,
+          me.w?.status ? { label: me.w.status.reason, detail: me.w.count ? `${me.wNew} of ${plural(me.w.count, 'committed item')} new ${range.lower}` : null } : null,
           me.w?.next ? { label: `Next delivery ${whenLine(me.w.next.iso)}`, detail: me.w.next.items.map((x) => (x.kind === 'escalation' ? `escalation, ${x.project.name}` : `${x.label}, ${x.project.name}`)).slice(0, 2).join(' · '), onClick: () => openPlan(nav, me.w.next.items[0].projectId) } : null,
           me.daily ? { label: `Hours: ${daysLine(me.daily.list)}`, detail: 'day by day in My insights', onClick: () => nav.page('analytics') } : null,
           me.w?.modules.nodate.length ? { label: `${plural(me.w.modules.nodate.length, 'module')} of mine with no delivery date`, detail: 'ask your Team Lead to date them' } : null,
         ].filter(Boolean), empty: 'Nothing committed right now.' },
         { k: me.bugsToFix || me.sentBack ? 'risk' : 'good', title: 'Waiting on me', items: [
-          me.sentBack ? { label: `${plural(me.sentBack, 'build')} sent back`, detail: back && !backLeft ? 'all bugs fixed: submit the fixed build' : 'fix and submit again', onClick: () => (back && !backLeft ? nav.go(`/releases/new?from=${back.oldestBack.id}`) : nav.go('/releases?status=sent_back&whose=mine')) } : null,
-          me.bugsToFix ? { label: `${plural(me.bugsToFix, 'bug')} to fix`, detail: `${me.blocking} blocking`, onClick: () => nav.go(`/bugs?developer=${user.id}`) } : null,
+          me.sentBack ? { label: `${plural(me.q.sentBack.n, 'build')} sent back`, detail: withOutside(me.q.sentBack, back && !backLeft ? 'all bugs fixed: submit the fixed build' : 'fix and submit again'), onClick: () => (back && !backLeft ? nav.go(`/releases/new?from=${back.oldestBack.id}`) : nav.go('/releases?status=sent_back&whose=mine')) } : null,
+          me.bugsToFix ? { label: `${plural(me.q.bugs.n, 'bug')} to fix`, detail: withOutside(me.q.bugs, `${me.q.blocking.n} blocking`), onClick: () => nav.go(`/bugs?developer=${user.id}`) } : null,
           list.some((x) => x.overdue) ? { label: `${plural(list.reduce((n, x) => n + x.overdue, 0), 'task')} past the date`, detail: 'in the plan', onClick: () => nav.page('wbs') } : null,
         ].filter(Boolean), empty: 'Nothing is waiting on you.' },
         { k: 'neutral', title: 'Waiting on others', items: [
-          me.inQa ? { label: `${plural(me.inQa, 'build')} in QA`, detail: 'QA is testing or will start soon', onClick: () => nav.go('/releases?status=qa_pending') } : null,
+          me.inQa ? { label: `${plural(me.q.inQa.n, 'build')} in QA`, detail: withOutside(me.q.inQa, 'QA is testing or will start soon'), onClick: () => nav.go('/releases?status=qa_pending') } : null,
           decisionsMine ? { label: `${plural(decisionsMine, 'proposed close')}`, detail: 'waiting for the Team Lead', onClick: () => nav.go(`/bugs?developer=${user.id}&status=pending_tl`) } : null,
         ].filter(Boolean), empty: 'Nothing of yours is waiting on others.' },
-        { k: 'good', title: `Last ${period} days`, items: [
+        { k: 'good', title: range.label, items: [
           { label: `${plural(me.approvedP, 'build')} approved`, detail: me.firstTimeP != null ? `${me.firstTimeP}% first time` : 'none decided yet' },
           { label: `${plural(me.sentBackP, 'build')} sent back`, detail: 'returned by QA' },
-        ] },
+          me.doneP != null ? { label: `${plural(me.doneP, 'task')} done`, detail: 'in the plan' } : null,
+          me.hoursP ? { label: `${fmtH(me.hoursP.total)} logged`, detail: `on ${me.hoursP.logged} of ${plural(me.hoursP.workdays, 'working day')}` } : null,
+        ].filter(Boolean) },
       ]} />
       <CellPanel panel={cell?.panel} onClose={() => setCell(null)} />
     </div>
@@ -1185,47 +1315,51 @@ export function DevHome({ user, teams, profiles, projects, scopeProjectIds, canS
 
 /* ======================= QA ======================= */
 export function QaHome({ user, teams, profiles, projects, scopeProjectIds, nav }) {
-  const [period, setPeriod] = useState(30);
+  const { range, control: periodCtl } = usePeriod();
   const [cell, setCell] = useState(null);
-  const d = useHomeData({ scopeProjectIds, projects, profiles, period, wantTasks: false });
+  useEffect(() => { setCell(null); }, [range.key]); // an open panel was counted for the old period
+  const d = useHomeData({ scopeProjectIds, projects, profiles, range, wantTasks: false });
   const { ctx, projStats, loading } = d;
   const team = teams.find((t) => t.id === user.teamId);
   const mates = useMemo(() => profiles.filter((p) => p.role === 'QA' && p.teamId === user.teamId), [profiles, user.teamId]);
-  const qaStats = useMemo(() => personStats(ctx, mates.length ? mates : [user], { periodDays: period }), [ctx, mates, user, period]);
-  const me = qaStats.find((r) => r.id === user.id) || personStats(ctx, [user], { periodDays: period })[0];
+  const qaStats = useMemo(() => personStats(ctx, mates.length ? mates : [user], { range }), [ctx, mates, user, range]);
+  const me = qaStats.find((r) => r.id === user.id) || personStats(ctx, [user], { range })[0];
 
   const per = {};
-  const get = (pid) => (per[pid] = per[pid] || { id: pid, toTest: 0, retests: 0, past: 0, waiting: 0, oldest: null });
+  // q: each queue split by when its items arrived (the period)
+  const get = (pid) => (per[pid] = per[pid] || { id: pid, toTest: 0, retests: 0, past: 0, waiting: 0, oldest: null, q: { toTest: emptyQ(), retests: emptyQ(), past: emptyQ(), waiting: emptyQ() } });
   const age = (r) => ctx.now - new Date(statusSince(r)).getTime();
   ctx.activeReleases.forEach((r) => {
     if (r.assignedQa === user.id && (r.status === 'qa_pending' || r.status === 'qa_in_progress')) {
       const x = get(r.projectId);
       x.toTest += 1;
-      if (slaLevel(r.status, statusSince(r)) === 'over') x.past += 1;
+      bumpQ(x.q.toTest, range, ARRIVED.toTest(r));
+      if (slaLevel(r.status, statusSince(r)) === 'over') { x.past += 1; bumpQ(x.q.past, range, ARRIVED.toTest(r)); }
       if (!x.oldest || age(r) > age(x.oldest)) x.oldest = r;
     }
-    if (r.status === 'qa_pending' && !r.assignedQa) get(r.projectId).waiting += 1;
+    if (r.status === 'qa_pending' && !r.assignedQa) { const x = get(r.projectId); x.waiting += 1; bumpQ(x.q.waiting, range, ARRIVED.build(r)); }
   });
   ctx.activeBugs.forEach((b) => {
     if (b.status !== 'fixed') return;
     const r = ctx.releaseById[b.releaseId];
-    if (r?.assignedQa === user.id) get(r.projectId).retests += 1;
+    if (r?.assignedQa === user.id) { const x = get(r.projectId); x.retests += 1; bumpQ(x.q.retests, range, ARRIVED.bug(b)); }
   });
   const list = Object.values(per).filter((x) => ctx.projectById[x.id]).sort((a, b) => b.past * 1000 + b.toTest * 10 + b.retests - (a.past * 1000 + a.toTest * 10 + a.retests));
   const cols = [
-    { key: 'test', label: 'To test', hint: 'Builds assigned to me' },
-    { key: 'retest', label: 'Re-tests', hint: 'Fixed bugs waiting for me' },
+    { key: 'test', label: 'To test', hint: 'Builds assigned to me in the period' },
+    { key: 'retest', label: 'Re-tests', hint: 'Fixed bugs for me, reported in the period' },
     { key: 'limit', label: 'Past limit', hint: `Over ${SLA_HOURS.qa_pending}h to start or ${SLA_HOURS.qa_in_progress}h in QA` },
-    { key: 'waiting', label: 'No tester', hint: 'Builds nobody has picked up' },
+    { key: 'waiting', label: 'No tester', hint: 'Submitted in the period, not picked up' },
   ];
   const mx = { toTest: maxOf(list, 'toTest'), retests: maxOf(list, 'retests') };
   const cellFor = (x, k) => {
-    if (k === 'test') return x.toTest ? C(x.toTest === mx.toTest && x.toTest >= 3 ? 'warn' : 'neutral', x.toTest === mx.toTest && x.toTest >= 3 ? 'Test first' : 'In queue', x.toTest, x.toTest === 1 ? 'build' : 'builds', x.oldest ? `oldest ${Math.floor(age(x.oldest) / DAY)} days` : '', meter(x.toTest, mx.toTest)) : C('good', 'Clear', 0, 'builds', 'Nothing to test', 0);
-    if (k === 'retest') return x.retests ? C(x.retests >= 20 ? 'risk' : 'warn', x.retests >= 20 ? 'Large backlog' : 'Waiting', x.retests, 're-tests', 'Fixed by developers', meter(x.retests, mx.retests)) : C('good', 'Clear', 0, 're-tests', 'None waiting', 0);
-    if (k === 'limit') return x.past ? C('risk', 'Over the limit', x.past, x.past === 1 ? 'build' : 'builds', 'Start or finish these first', 100) : C('good', 'Within limit', 0, 'builds', 'Nothing over the limit', 0);
-    return x.waiting ? C('warn', 'No tester yet', x.waiting, x.waiting === 1 ? 'build' : 'builds', 'Ask your Team Lead or pick it up', Math.min(100, x.waiting * 34)) : C('neutral', 'None', 0, 'builds', 'All builds have a tester', 0);
+    const b = (n) => (n === 1 ? 'build' : 'builds');
+    if (k === 'test') return x.toTest ? C(x.toTest === mx.toTest && x.toTest >= 3 ? 'warn' : 'neutral', x.toTest === mx.toTest && x.toTest >= 3 ? 'Test first' : 'In queue', x.q.toTest.n, b(x.q.toTest.n), withOutside(x.q.toTest, x.oldest ? `oldest ${Math.floor(age(x.oldest) / DAY)} days` : ''), meter(x.toTest, mx.toTest)) : C('good', 'Clear', 0, 'builds', 'Nothing to test', 0);
+    if (k === 'retest') return x.retests ? C(x.retests >= 20 ? 'risk' : 'warn', x.retests >= 20 ? 'Large backlog' : 'Waiting', x.q.retests.n, 're-tests', withOutside(x.q.retests, 'Fixed by developers'), meter(x.retests, mx.retests)) : C('good', 'Clear', 0, 're-tests', 'None waiting', 0);
+    if (k === 'limit') return x.past ? C('risk', 'Over the limit', x.q.past.n, b(x.q.past.n), withOutside(x.q.past, 'Start or finish these first'), 100) : C('good', 'Within limit', 0, 'builds', 'Nothing over the limit', 0);
+    return x.waiting ? C('warn', 'No tester yet', x.q.waiting.n, b(x.q.waiting.n), withOutside(x.q.waiting, 'Ask your Team Lead or pick it up'), Math.min(100, x.waiting * 34)) : C('neutral', 'None', 0, 'builds', 'All builds have a tester', 0);
   };
-  const rows = list.map((x) => ({ id: x.id, label: ctx.projectById[x.id].name, meta: `${projStats[x.id]?.blocking ?? 0} blocking on the project`, onOpen: () => nav.project(x.id), openTitle: 'Open the project', ref: x, cells: cols.map((c) => cellFor(x, c.key)) }));
+  const rows = list.map((x) => ({ id: x.id, label: ctx.projectById[x.id].name, meta: `${projStats[x.id] ? qShort(projStats[x.id].q.blocking) : 0} blocking on the project`, onOpen: () => nav.project(x.id), openTitle: 'Open the project', ref: x, cells: cols.map((c) => cellFor(x, c.key)) }));
 
   // the project panel from QA's side: my builds to test, my re-tests, builds with no tester (audit stage 5)
   const qaProjectPanel = (x, focus) => {
@@ -1236,31 +1370,36 @@ export function QaHome({ user, teams, profiles, projects, scopeProjectIds, nav }
     const name = (y) => releaseLabel(ctx, y);
     const byBuild = {};
     retests.forEach((b) => { byBuild[b.releaseId] = (byBuild[b.releaseId] || 0) + 1; });
+    // the same period as the cells: what arrived in it first, older work under its own heading
+    const pl = (list, dateOf, verb) => periodLine(countQueue(list, dateOf, range), verb, range);
+    const over = mine.filter((r) => slaLevel(r.status, statusSince(r)) === 'over');
+    const buildRow = (r) => buildItem(r, nav, { name, extra: `by ${r.submittedBy || '—'}` });
     const answers = {
-      test: { title: `Builds for me to test · ${mine.length}`, line: mine.length ? 'Waited longest first' : 'Nothing to test here', rows: mine.map((r) => buildItem(r, nav, { name, extra: `by ${r.submittedBy || '—'}` })) },
-      limit: { title: `Past the QA limit · ${x.past}`, line: x.past ? `Over ${SLA_HOURS.qa_pending}h to start or ${SLA_HOURS.qa_in_progress}h in QA` : 'Nothing over the limit', rows: mine.filter((r) => slaLevel(r.status, statusSince(r)) === 'over').map((r) => buildItem(r, nav, { name, extra: `by ${r.submittedBy || '—'}` })) },
-      retest: { title: `Fixed bugs for me to re-test · ${retests.length}`, line: retests.length ? Object.entries(byBuild).map(([rid, n]) => `${name(ctx.releaseById[rid])}: ${n}`).join(' · ') : 'None waiting', rows: retests.map((b) => bugItem(b, nav, { build: name, rel: ctx.releaseById[b.releaseId] })) },
-      waiting: { title: `Builds with no tester · ${waiting.length}`, line: waiting.length ? 'Ask your Team Lead to assign them, or pick one up' : 'All builds have a tester', rows: waiting.map((r) => buildItem(r, nav, { name, extra: `by ${r.submittedBy || '—'}` })) },
+      test: { title: `Builds for me to test · ${mine.length}`, line: mine.length ? [pl(mine, ARRIVED.toTest, 'assigned'), 'Waited longest first'].filter(Boolean).join(' · ') : 'Nothing to test here', ...queueAnswer(mine, ARRIVED.toTest, range, buildRow) },
+      limit: { title: `Past the QA limit · ${x.past}`, line: x.past ? [pl(over, ARRIVED.toTest, 'assigned'), `Over ${SLA_HOURS.qa_pending}h to start or ${SLA_HOURS.qa_in_progress}h in QA`].filter(Boolean).join(' · ') : 'Nothing over the limit', ...queueAnswer(over, ARRIVED.toTest, range, buildRow) },
+      retest: { title: `Fixed bugs for me to re-test · ${retests.length}`, line: retests.length ? [pl(retests, ARRIVED.bug, 'reported'), Object.entries(byBuild).map(([rid, n]) => `${name(ctx.releaseById[rid])}: ${n}`).join(' · ')].filter(Boolean).join(' · ') : 'None waiting', ...queueAnswer(retests, ARRIVED.bug, range, (b) => bugItem(b, nav, { build: name, rel: ctx.releaseById[b.releaseId] })) },
+      waiting: { title: `Builds with no tester · ${waiting.length}`, line: waiting.length ? [pl(waiting, ARRIVED.build, 'submitted'), 'Ask your Team Lead to assign them, or pick one up'].filter(Boolean).join(' · ') : 'All builds have a tester', ...queueAnswer(waiting, ARRIVED.build, range, buildRow) },
     };
     const needs = [
       mine[0] ? { k: slaLevel(mine[0].status, statusSince(mine[0])) === 'over' ? 'risk' : 'warn', text: `Test ${name(mine[0])} (waiting ${ageText(ageDays(statusSince(mine[0])))})`, label: 'Open the build', onClick: () => nav.release(mine[0].id) } : null,
       retests.length ? { text: `${plural(retests.length, 'fixed bug')} to re-test`, label: 'Open re-tests', onClick: () => nav.go(`/bugs?project=${pid}&qa=${user.id}&status=fixed`) } : null,
     ];
-    return projectPanel(projStats[pid], nav, { focus, answer: answers[focus], needs });
+    return projectPanel(projStats[pid], nav, { range, focus, answer: answers[focus], needs });
   };
   const oldest = list.map((x) => x.oldest).filter(Boolean).sort((a, b) => age(b) - age(a))[0];
   const past = list.reduce((n, x) => n + x.past, 0);
+  const pastQ = sumQ(list.map((x) => x.q.past));
   const normal = (() => { const s = qaStats.map((r) => r.load).sort((a, b) => a - b); return s.length ? s[Math.floor(s.length / 2)] : 0; })();
   const helpers = qaStats.filter((r) => r.id !== user.id && r.load <= normal).map((r) => ({ label: r.name, detail: `QA · ${r.load} items`, onClick: () => nav.person(r.id) }));
   const summary = (
     <>
-      <b>{me.toTest}</b> builds to test · <b>{me.retests}</b> bugs to re-test · {past ? <St k="risk">{past} past the QA limit</St> : 'none past the QA limit'}
+      {range.label} · <b>{qTotal(me.q.toTest)}</b>{qTail(me.q.toTest)} builds to test · <b>{qTotal(me.q.retests)}</b>{qTail(me.q.retests)} bugs to re-test · {past ? <St k="risk">{qShort(pastQ)} past the QA limit</St> : 'none past the QA limit'}
       {' · '}QA limit: {SLA_HOURS.qa_pending}h to start
     </>
   );
   return (
     <div className="anim-in hm">
-      <HomeHead user={user} who={`QA · ${team?.name || 'no team'}`} summary={summary} loading={loading} controls={<><ScopeFixed>My work</ScopeFixed><PeriodSeg value={period} onChange={setPeriod} /></>} />
+      <HomeHead user={user} who={`QA · ${team?.name || 'no team'}`} summary={summary} loading={loading} controls={<><ScopeFixed>My work</ScopeFixed><PeriodSeg {...periodCtl} /></>} />
       {!loading && (
         <AboveLine
           label="Next up"
@@ -1277,18 +1416,19 @@ export function QaHome({ user, teams, profiles, projects, scopeProjectIds, nav }
         loading={loading}
         active={cell && [cell.row, cell.col]}
         onCell={(row, col) => setCell({ row: row.id, col: col.key, panel: qaProjectPanel(row.ref, col.key) })}
-        foot="Projects with builds assigned to you, fixes for you to re-test or builds nobody has picked up."
+        foot={`Projects with builds assigned to you, fixes for you to re-test or builds nobody has picked up.${periodFoot(range)}`}
         empty={{ title: 'No builds waiting.', text: 'Builds appear here when a developer submits one and it is assigned to you.', action: <button type="button" style={ghostButton} onClick={() => nav.page('releases')}>Open Builds</button> }}
       />
       <Strip loading={loading} groups={[
         { k: me.toTest || me.retests ? 'warn' : 'good', title: 'My queue', items: [
-          me.toTest ? { label: `${plural(me.toTest, 'build')} to test`, detail: past ? `${past} past the limit` : 'all within the limit', onClick: () => nav.go('/releases?status=qa_pending') } : null,
-          me.retests ? { label: `${plural(me.retests, 'bug')} to re-test`, detail: 'verify or reopen', onClick: () => nav.go(`/bugs?qa=${user.id}&status=fixed`) } : null,
+          me.toTest ? { label: `${plural(me.q.toTest.n, 'build')} to test`, detail: withOutside(me.q.toTest, past ? `${past} past the limit` : 'all within the limit'), onClick: () => nav.go('/releases?status=qa_pending') } : null,
+          me.retests ? { label: `${plural(me.q.retests.n, 'bug')} to re-test`, detail: withOutside(me.q.retests, 'verify or reopen'), onClick: () => nav.go(`/bugs?qa=${user.id}&status=fixed`) } : null,
         ].filter(Boolean), empty: 'Your queue is clear.' },
         { k: 'neutral', title: 'Who could help', items: helpers, empty: 'No other tester on your team has room.' },
-        { k: 'good', title: `Last ${period} days`, items: [
+        { k: 'good', title: range.label, items: [
           { label: `${plural(me.testedP, 'build')} tested` },
           { label: `${plural(me.verifiedP, 'bug')} verified` },
+          { label: `${plural(me.foundP, 'bug')} reported` },
         ] },
       ]} />
       <CellPanel panel={cell?.panel} onClose={() => setCell(null)} />
