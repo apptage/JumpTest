@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 /* The page layout every screen uses (design-plans/ui-revamp-plan.md):
      PageToolbar  — the top row: breadcrumb or filters on the left, actions right.
@@ -211,22 +211,71 @@ export function ListPanel({ tabs, filters, children, footer }) {
   );
 }
 
+/* The side panel (house pattern, no modals). It opens on the right and can be
+   widened to the left: drag its left edge, or press Expand in its header.
+   The width is remembered on this computer (audit stage 5). */
+const SIDE_KEY = 'miaro.sidePanelWidth';
+const SIDE_MIN = 380;
+const SIDE_DEFAULT = 480;
+const sideMax = () => (typeof window === 'undefined' ? 1200 : Math.round(window.innerWidth * 0.78));
+const sideWide = () => (typeof window === 'undefined' ? 960 : Math.min(1100, Math.round(window.innerWidth * 0.66)));
+const readSideWidth = () => {
+  if (typeof window === 'undefined') return SIDE_DEFAULT;
+  const n = Number(window.localStorage.getItem(SIDE_KEY));
+  return Number.isFinite(n) && n >= SIDE_MIN ? n : SIDE_DEFAULT;
+};
+
 export function SidePanel({ open, title, subtitle, onClose, footer, children }) {
+  const [width, setWidth] = useState(readSideWidth);
+  const dragging = useRef(false);
   useEffect(() => {
     if (!open) return undefined;
+    setWidth(readSideWidth());
     const onKey = (e) => { if (e.key === 'Escape') onClose?.(); };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [open, onClose]);
+  const save = (w) => {
+    const v = Math.max(SIDE_MIN, Math.min(sideMax(), Math.round(w)));
+    setWidth(v);
+    try { window.localStorage.setItem(SIDE_KEY, String(v)); } catch { /* private mode */ }
+  };
+  const wide = width >= 720;
+  const toggle = () => save(wide ? SIDE_DEFAULT : sideWide());
+  const onDown = (e) => {
+    e.preventDefault();
+    dragging.current = true;
+    const move = (ev) => { if (dragging.current) setWidth(Math.max(SIDE_MIN, Math.min(sideMax(), window.innerWidth - ev.clientX))); };
+    const up = (ev) => {
+      dragging.current = false;
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+      save(window.innerWidth - ev.clientX);
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+  };
   if (!open || typeof document === 'undefined') return null;
   // in a portal: page containers animate with transform, which would trap a fixed panel
   return createPortal(
-    <aside className="ps-side" aria-label={typeof title === 'string' ? title : 'Details'}>
+    <aside className={`ps-side${wide ? ' is-wide' : ''}`} style={{ width }} aria-label={typeof title === 'string' ? title : 'Details'}>
+      <div
+        className="ps-side-grip"
+        role="separator"
+        aria-orientation="vertical"
+        aria-label="Drag to widen the panel"
+        title="Drag to widen"
+        onPointerDown={onDown}
+        onDoubleClick={toggle}
+      />
       <header className="ps-side-head">
         <div style={{ minWidth: 0, flex: 1 }}>
           <h2>{title}</h2>
           {subtitle && <div className="ps-side-sub">{subtitle}</div>}
         </div>
+        <button type="button" className="ps-side-x ps-side-expand" aria-label={wide ? 'Make the panel narrower' : 'Widen the panel'} title={wide ? 'Narrower' : 'Widen'} onClick={toggle}>
+          {wide ? '⇥' : '⇤'}
+        </button>
         <button type="button" className="ps-side-x" aria-label="Close" onClick={onClose}>×</button>
       </header>
       <div className="ps-side-body">{children}</div>

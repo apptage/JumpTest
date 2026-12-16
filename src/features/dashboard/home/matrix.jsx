@@ -264,6 +264,51 @@ export function Note({ children }) {
   return <div className="hm-note">{children}</div>;
 }
 
+/* ---- side panel building blocks (audit stage 5): every panel, every role ----
+   NeedsAction: at most 3 things this person can act on, each with its button
+   KeyNumbers:  at most 4 small figures, zeros left out
+   MoreDetails: everything else, closed until asked for */
+export function NeedsAction({ items }) {
+  const list = (items || []).filter(Boolean).slice(0, 3);
+  if (!list.length) return null;
+  return (
+    <div className="hm-needs">
+      <p className="hm-sec-t">Needs action</p>
+      {list.map((a) => (
+        <div key={a.text} className="hm-needs-row">
+          <span><St k={a.k || 'warn'}>{a.text}</St></span>
+          {a.label && <button type="button" style={{ ...primaryButton(false), minHeight: 28, padding: '0 10px', fontSize: 12 }} onClick={a.onClick}>{a.label}</button>}
+        </div>
+      ))}
+    </div>
+  );
+}
+export function KeyNumbers({ items }) {
+  const list = (items || []).filter((x) => x && x[1] !== 0 && x[1] !== '0' && x[1] != null && x[1] !== '').slice(0, 4);
+  if (!list.length) return null;
+  return (
+    <div className="hm-keys">
+      {list.map(([label, value, hint]) => (
+        <div key={label} className="hm-key" title={hint || undefined}>
+          <span className="hm-key-v tnum">{value}</span>
+          <span className="hm-key-l">{label}</span>
+        </div>
+      ))}
+    </div>
+  );
+}
+export function MoreDetails({ children, label = 'More details' }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="hm-more">
+      <button type="button" className="hm-lk" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
+        {open ? '▾' : '▸'} {label}
+      </button>
+      {open && <div style={{ marginTop: 10, display: 'flex', flexDirection: 'column', gap: 14 }}>{children}</div>}
+    </div>
+  );
+}
+
 /* panel: { title, sub, body, actions: [{ label, onClick, primary }] } */
 export function CellPanel({ panel, onClose }) {
   return (
