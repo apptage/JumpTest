@@ -640,7 +640,7 @@ export const {
   fetchTimeLogsForProject, fetchTimeLogsForUsers, fetchMyTimeLogsForProject, fetchMyOpenTimeLog, fetchMyOpenTimeLogs,
   createTimeLog, deleteTimeLog,
   startTimeLog, pauseTimeLog, resumeTimeLog, stopTimeLog, stopTimeLogAt, fetchServerNow, discardTimeLog,
-  startWork, switchWork, fetchItemHours,
+  startWork, switchWork, fetchItemHours, stillWorking,
 } = timeLogApi;
 export { mapTimeLog, elapsedMs } from './api/timeLogs.js';
 // upsert one platform's milestones (keyed on project_id + platform_type)

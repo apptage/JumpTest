@@ -40,6 +40,8 @@ export function mapTimeLog(t) {
     startedAt: t.started_at || null,
     endedAt: t.ended_at || null,
     resumedAt: t.resumed_at || null,       // start of the current open segment
+    stillWorkingAt: t.still_working_at || null, // last "yes, still working" (audit stage 7)
+    autoStopped: !!t.auto_stopped,         // stopped by the nightly job after 10 h with no answer
     pausedMs: Number(t.paused_ms || 0),
     workedMs: Number(t.worked_ms || 0),    // sum of CLOSED segments
     createdAt: t.created_at,
@@ -244,6 +246,11 @@ export function makeTimeLogApi(supabase) {
       return mapTimeLog(await rpc('time_log_start', {
         p_project: projectId, p_wbs: wbsItemId || null, p_log_date: logDate, p_note: note || null,
       }));
+    },
+    // "Still working?" → yes (audit stage 7); a no-op until the migration is applied
+    async stillWorking(id) {
+      const { error } = await supabase.rpc('time_log_still_working', { p_id: id });
+      if (error && error.code !== 'PGRST202') throw error;
     },
     async pauseTimeLog(id) {
       return mapTimeLog(await rpc('time_log_pause', { p_id: id }));

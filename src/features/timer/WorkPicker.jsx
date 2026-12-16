@@ -244,6 +244,12 @@ export function WorkPicker({ project, user, value, onChange, id = 'work-picker',
       </div>
 
       {work.scope && !work.loading && <div style={{ fontSize: 12, color: 'var(--color-text-tertiary)' }}>{work.scope}</div>}
+      {/* most "Other" hours on production are real project work missing from the plan (audit stage 7) */}
+      {!term && active === 'other' && (
+        <div style={{ fontSize: 12, color: 'var(--color-text-secondary)', padding: '6px 10px', borderRadius: 8, background: 'var(--color-background-secondary)' }}>
+          Building a feature that isn’t in the plan? Ask your Team Lead to add it as a task, so your hours count towards it.
+        </div>
+      )}
       <div style={{ border: '1px solid var(--color-border-tertiary)', borderRadius: 10, overflow: 'hidden', background: 'var(--color-background-primary)' }}>
         <label style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '0 10px', borderBottom: '1px solid var(--color-border-tertiary)' }}>
           <IconSearch size={14} />

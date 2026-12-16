@@ -39,6 +39,14 @@ export const LEAVE_WARNING = 'Your time tracker is still running. Are you sure y
 const POLL_MS = 30000;
 const RETRY_MS = 15000;
 const LONG_RUN_HOURS = 10;
+/* projects this person timed lately, newest first (kept on this computer) */
+const RECENT_KEY = 'miaro.recentTimerProjects';
+function readRecentProjects() {
+  try { return JSON.parse(window.localStorage.getItem(RECENT_KEY) || '[]').slice(0, 5); } catch { return []; }
+}
+function rememberProject(id) {
+  try { window.localStorage.setItem(RECENT_KEY, JSON.stringify([id, ...readRecentProjects().filter((x) => x !== id)].slice(0, 5))); } catch { /* private mode */ }
+}
 
 const TimerContext = createContext(null);
 export const useWorkTimer = () => useContext(TimerContext);
@@ -386,6 +394,17 @@ function WorkForm({ timer, mode = 'start', fromId = null, initialProjectId = '',
   const taken = new Set(logs.filter((l) => l.id !== fromId).map((l) => l.projectId));
   const free = projects.filter((p) => !taken.has(p.id));
   const [projectId, setProjectId] = useState(initialProjectId || (free.length === 1 ? free[0].id : ''));
+  // the projects you timed last come first; a search box when the list is long (audit stage 7)
+  const [projQ, setProjQ] = useState('');
+  const recentIds = readRecentProjects();
+  const ordered = [...projects].sort((a, b) => {
+    const ra = recentIds.indexOf(a.id); const rb = recentIds.indexOf(b.id);
+    return (ra < 0 ? 99 : ra) - (rb < 0 ? 99 : rb) || a.name.localeCompare(b.name);
+  });
+  const pq = projQ.trim().toLowerCase();
+  const shownProjects = pq ? ordered.filter((p) => p.name.toLowerCase().includes(pq) || p.id === projectId) : ordered;
+  const recentList = shownProjects.filter((p) => recentIds.includes(p.id));
+  const restList = shownProjects.filter((p) => !recentIds.includes(p.id));
   const [work, setWork] = useState(initialWork);
   const [note, setNote] = useState('');
   const project = projects.find((p) => p.id === projectId) || null;
@@ -396,7 +415,7 @@ function WorkForm({ timer, mode = 'start', fromId = null, initialProjectId = '',
     const ok = mode === 'switch'
       ? await timer.switchTo({ projectId, work, note }, stopNote, fromId)
       : await timer.start({ projectId, work, note });
-    if (ok) onDone?.();
+    if (ok) { rememberProject(projectId); onDone?.(); }
   };
 
   if (!projects.length) {
@@ -407,9 +426,21 @@ function WorkForm({ timer, mode = 'start', fromId = null, initialProjectId = '',
       {!projectFixed && (
         <div>
           <label style={lbl} htmlFor={`timer-project-${mode}`}>Project</label>
+          {projects.length > 12 && (
+            <input aria-label="Find a project" style={{ ...inputStyle, marginBottom: 6 }} value={projQ} placeholder={`Find a project (${projects.length})…`} onChange={(e) => setProjQ(e.target.value)} />
+          )}
           <select id={`timer-project-${mode}`} style={inputStyle} value={projectId} onChange={(e) => { setProjectId(e.target.value); setWork(null); }}>
-            <option value="">Choose a project…</option>
-            {projects.map((p) => <option key={p.id} value={p.id} disabled={taken.has(p.id)}>{p.name}{taken.has(p.id) ? ' (timer running)' : ''}</option>)}
+            <option value="">{pq && !shownProjects.length ? 'No project matches' : 'Choose a project…'}</option>
+            {recentList.length > 0 && (
+              <optgroup label="Recent">
+                {recentList.map((p) => <option key={p.id} value={p.id} disabled={taken.has(p.id)}>{p.name}{taken.has(p.id) ? ' (timer running)' : ''}</option>)}
+              </optgroup>
+            )}
+            {recentList.length > 0 ? (
+              <optgroup label="All projects">
+                {restList.map((p) => <option key={p.id} value={p.id} disabled={taken.has(p.id)}>{p.name}{taken.has(p.id) ? ' (timer running)' : ''}</option>)}
+              </optgroup>
+            ) : restList.map((p) => <option key={p.id} value={p.id} disabled={taken.has(p.id)}>{p.name}{taken.has(p.id) ? ' (timer running)' : ''}</option>)}
           </select>
         </div>
       )}
@@ -452,7 +483,17 @@ function TimerCard({ timer, log, onDone }) {
   const [note, setNote] = useState(log.note || '');
   const [switching, setSwitching] = useState(false);
   const project = timer.projects.find((p) => p.id === log.projectId);
-  const longRun = elapsed > LONG_RUN_HOURS * 3600000;
+  // one running stretch past 10 h, and no "yes" in the last 2 h → ask (the nightly job stops it otherwise)
+  const nowMs = timer.serverNow();
+  const stretchStart = log.resumedAt || log.startedAt;
+  const stretchMs = running && stretchStart ? nowMs - new Date(stretchStart).getTime() : 0;
+  const saidYes = log.stillWorkingAt && nowMs - new Date(log.stillWorkingAt).getTime() < 2 * 3600000;
+  const longRun = stretchMs > LONG_RUN_HOURS * 3600000 && !saidYes;
+  const [yesBusy, setYesBusy] = useState(false);
+  const sayYes = async () => {
+    setYesBusy(true);
+    try { await api.stillWorking(log.id); await timer.refresh(); } finally { setYesBusy(false); }
+  };
   const started = log.startedAt ? new Date(log.startedAt) : null;
   const color = running ? 'var(--success)' : 'var(--warning)';
   if (switching) {
@@ -478,8 +519,12 @@ function TimerCard({ timer, log, onDone }) {
         {log.pausedMs > 0 || log.status === 'paused' ? ' · pauses not counted' : ''}
       </div>
       {longRun && (
-        <div role="alert" style={{ fontSize: 12, padding: '8px 12px', borderRadius: 8, background: 'var(--warning-soft, rgba(245,158,11,0.12))', color: 'var(--warning)' }}>
-          This timer has been running for over {LONG_RUN_HOURS} hours. If you forgot to stop it, discard it and log the real hours from the project’s Time tab.
+        <div role="alert" style={{ fontSize: 12, padding: '8px 12px', borderRadius: 8, background: 'var(--warning-soft, rgba(245,158,11,0.12))', color: 'var(--tone-warning-fg)', display: 'flex', flexDirection: 'column', gap: 8 }}>
+          <span><b>Still working?</b> This timer has run for over {LONG_RUN_HOURS} hours without a break. If nobody answers, it stops by itself tonight at 23:30, counting {LONG_RUN_HOURS} hours.</span>
+          <span style={{ display: 'flex', gap: 8 }}>
+            <button type="button" style={{ ...ghostButton, minHeight: 28, padding: '0 10px', fontSize: 12 }} disabled={yesBusy || busy} onClick={sayYes}>{yesBusy ? 'Saving…' : 'Yes, keep going'}</button>
+            <button type="button" style={{ ...primaryButton(busy), minHeight: 28, padding: '0 10px', fontSize: 12 }} disabled={busy} onClick={() => timer.stop(log.id, note)}>Stop now</button>
+          </span>
         </div>
       )}
       <input aria-label="Note (optional)" style={inputStyle} value={note} placeholder="Note (optional): what did you get done?" onChange={(e) => setNote(e.target.value)} />
