@@ -341,7 +341,7 @@ export function BugsPage({
           <div style={{ padding: 12 }}><SkeletonList rows={8} height={36} label="Loading bugs" /></div>
         ) : (
           <div style={{ opacity: serverQ.isPlaceholderData ? 0.6 : 1, transition: 'opacity .15s' }}>
-            <DataTable bare columns={columns} rows={pageBugs} rowKey={(b) => b.id} pageSize={BUGS_PAGE_SIZE} onRowClick={(b) => setOpenBugId(b.id)} empty={anyFilter ? 'No bugs match these filters. Try another tab or Reset.' : 'No bugs on live builds.'} />
+            <DataTable bare columns={columns} rows={pageBugs} rowKey={(b) => b.id} pageSize={BUGS_PAGE_SIZE} onRowClick={(b) => setOpenBugId(b.id)} empty={anyFilter ? 'No bugs match these filters. Try another tab or Reset.' : 'No bugs on live builds. Bugs appear here when QA reports one on a build.'} />
           </div>
         )}
       </ListPanel>

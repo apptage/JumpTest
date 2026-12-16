@@ -127,6 +127,8 @@ import { ProjectHub } from '@features/project-hub';
 import { ReportsSection } from '@features/reports';
 import { NavRail, AppHeader, SettingsPage, useNavMode, AppSkeleton } from '@/shell';
 import { useAppData } from '@shared/useAppData.js';
+import { HelpPage } from '@features/help/index.jsx';
+import { FirstRunGuide } from '@features/help/FirstRunGuide.jsx';
 import { filterBugs } from '@shared/filters.js';
 import { usePush } from '@/push/usePush.js';
 import { isPm, managesProject, canCreateProjects, canDeleteProjects, hasOrgScope, isTeamManager, canAssignTester, canDecideBugClose, canSeeInsights } from '@shared/permissions.js';
@@ -1633,6 +1635,7 @@ export default function ReleaseTracker() {
             />
         {page === 'dashboard' && (
           <div className="page-area">
+            <FirstRunGuide user={user} go={go} />
             <DashboardHome
               user={user}
               teams={teams}
@@ -1936,6 +1939,7 @@ export default function ReleaseTracker() {
               </>
             )}
 
+            {page === 'help' && <HelpPage user={user} />}
             {page === 'settings' && (
               <SettingsPage
                 user={user}

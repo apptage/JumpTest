@@ -12,6 +12,7 @@ export const APP_PAGES = [
   'teams',
   'brands',
   'settings',
+  'help', // audit stage 13
 ];
 
 // old links to the retired Manage Projects page open Projects instead

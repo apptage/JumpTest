@@ -27,6 +27,7 @@ import {
 /* ---- tiny inline icons the kit doesn't ship (Lucide-style, 1.75 stroke) ---- */
 const svgProps = (size) => ({ width: size, height: size, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.75, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true });
 const IconPanel = ({ size = 16 }) => (<svg {...svgProps(size)}><rect x="3" y="4" width="18" height="16" rx="3" /><path d="M9 4v16" /></svg>);
+const IconHelp = ({ size = 16 }) => (<svg {...svgProps(size)}><circle cx="12" cy="12" r="9" /><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .8-1 1.5v.4" /><path d="M12 17h.01" /></svg>);
 const IconMenu = ({ size = 16 }) => (<svg {...svgProps(size)}><path d="M4 6h16M4 12h16M4 18h16" /></svg>);
 const IconClose = ({ size = 16 }) => (<svg {...svgProps(size)}><path d="M18 6 6 18M6 6l12 12" /></svg>);
 const IconSun = ({ size = 16 }) => (<svg {...svgProps(size)}><circle cx="12" cy="12" r="4" /><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" /></svg>);
@@ -40,13 +41,13 @@ const IconChevron = ({ size = 14, dir = 'down' }) => {
 export const PAGE_TITLES = {
   dashboard: 'Home', team: 'Team', task: 'Task', projecthub: 'Projects', releases: 'Builds',
   bugs: 'Bugs', wbs: 'WBS', analytics: 'Insights', users: 'People',
-  teams: 'Teams & leads', brands: 'Brands', settings: 'Settings',
+  teams: 'Teams & leads', brands: 'Brands', settings: 'Settings', help: 'Help',
 };
 // a project management tool: the work (projects, the plan) first, then what
 // ships from it (builds, bugs), then insights and setup
 const SECTION_OF = {
   dashboard: 'Main', team: 'Main', task: 'Work', projecthub: 'Work', wbs: 'Work', releases: 'Delivery', bugs: 'Delivery',
-  analytics: 'Insights', users: 'Admin', teams: 'Admin', brands: 'Admin', settings: 'Account',
+  analytics: 'Insights', users: 'Admin', teams: 'Admin', brands: 'Admin', settings: 'Account', help: 'Account',
 };
 // Admins and Project Managers see every project: Home is the drill-down
 // (Company → Team → Project), and the lists span all projects.
@@ -81,6 +82,7 @@ function navSections({ canManage, canInsights = canManage, canPeople = canManage
     ] },
     { label: 'Account', items: [
       { key: 'settings', label: t.settings, Icon: IconCog, show: true },
+      { key: 'help', label: t.help, Icon: IconHelp, show: true },
     ] },
   ]
     .map((s) => ({ ...s, items: s.items.filter((i) => i.show) }))
@@ -323,6 +325,7 @@ export function AppHeader({
                 <div style={{ fontSize: 12, color: 'var(--color-text-secondary)' }}>{user.role}{user.email ? ` · ${user.email}` : ''}</div>
               </div>
               <button style={menuItem} onClick={() => { setAcctOpen(false); onSettings(); }}><IconCog size={15} /> Settings</button>
+              <button style={menuItem} onClick={() => { setAcctOpen(false); onNavigate?.('help'); }}><IconHelp size={15} /> Help</button>
               <button style={{ ...menuItem, color: 'var(--danger)' }} onClick={() => { setAcctOpen(false); onSignOut(); }}><IconPower size={15} /> Sign out</button>
             </div>
           </>

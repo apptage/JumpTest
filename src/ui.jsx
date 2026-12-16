@@ -250,9 +250,9 @@ function PageShell({ children, onClose, title, subtitle, footer, right, backLabe
 }
 
 /* one box in a record page's facts column: the same panel as Section */
-export function SideBox({ title, children, actions }) {
+export function SideBox({ title, children, actions, id }) {
   return (
-    <section className="lk-panel">
+    <section className="lk-panel" id={id}>
       {(title || actions) && (
         <header className="lk-panel-head">
           {title && <h2>{title}</h2>}

@@ -962,3 +962,20 @@ a:hover { text-decoration: underline; }
   table.dt td[colspan]::before { content: none; }
   table.dt td .ps-cell-2 { max-width: none !important; }
 }
+
+/* Help page (audit stage 13): two columns of explanation cards, one on phones */
+.help-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; align-items: start; }
+.help-grid > .lk-panel { scroll-margin-top: 72px; }
+@media (max-width: 900px) { .help-grid { grid-template-columns: minmax(0, 1fr); } }
+
+/* First-run guide on Home (audit stage 13): a plain card, not a pop-up */
+.frg { background: var(--card); border: 1px solid var(--border); border-radius: var(--r-card); box-shadow: var(--shadow-premium); padding: 14px 16px; margin-bottom: 16px; }
+.frg-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
+.frg-head b { display: block; font-size: 15px; color: var(--title-navy); }
+.frg-head span { font-size: 12px; color: var(--color-text-secondary); }
+.frg-steps { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px; }
+.frg-steps li { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border-radius: 8px; background: var(--color-background-secondary); }
+.frg-steps b { font-size: 13px; color: var(--text); }
+.frg-steps p { margin: 2px 0 6px; font-size: 12px; line-height: 1.5; color: var(--color-text-secondary); }
+.frg-steps .hm-lk { font-size: 12px; }
+.frg-n { flex: none; width: 22px; height: 22px; border-radius: 50%; display: inline-grid; place-items: center; font-size: 12px; font-weight: 700; background: var(--accent); color: #fff; }

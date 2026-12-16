@@ -314,7 +314,7 @@ function AccessLog({ projectId, onClose, showToast }) {
           rows={rows}
           rowKey={(l) => l.id}
           pageSize={20}
-          empty="Nothing yet."
+          empty="No one has viewed or changed a credential yet."
           searchText={rows.length > 10 ? (l) => `${l.userName} ${l.label}` : null}
           searchPlaceholder="Search the log…"
           columns={[
