@@ -4,6 +4,9 @@ Written 17 Dec 2026 (audit stage 14). **Nothing here runs without the owner's ex
 Staging `a1eaa64` is the release candidate. Production `main` is `9af8379` (workload stages 3–5).
 `main` is an ancestor of `staging`, so the code goes up as a fast-forward with no merge and no force.
 
+**Owner's decisions (17 Dec):** release both held access files with the rest, in version order; add the
+history records now on both servers for files already present.
+
 ## What production is missing (checked 17 Dec, by looking for each file's objects)
 
 | File | Production | Staging |
@@ -37,7 +40,7 @@ supabase db query --linked --yes -f /tmp/apply.sql
 | 1 | `202612160001_read_scope` | people read only their projects (Admin, PM, Manager: all) | `select count(*) from pg_proc where proname='can_see_project'` = 1 | `stage2-read-scope-rollback.sql` |
 | 2 | `202612170001_department_manager` | the Manager role's powers | `manages_team_project` exists | `stage3-manager-rollback.sql` |
 | 3 | `202612310001_daily_reminders` | reminders at 08:00 PKT, Mon–Fri (cron `daily-reminders`) | `select jobname from cron.job` lists it | `daily-reminders-rollback.sql` |
-| 4 | `202612310002_bulk_completion` | complete a module's tasks with a reason | `wbs_bulk_completions` exists | no rollback file: drop `complete_module_tasks` (keep the table: it holds who completed what) |
+| 4 | `202612310002_bulk_completion` | complete a module's tasks with a reason | `wbs_bulk_completions` exists | `bulk-completion-rollback.sql` |
 | 5 | `202612310003_bug_developer` | who fixes a bug; Overdue = with the developer ≥5 days | `bugs.assigned_to` exists | `bug-developer-rollback.sql` |
 | 6 | `202612310004_timer_still_working` | "Still working?" and the 10h auto-stop (cron `timer-auto-stop`) | `time_logs.still_working_at` exists | `timer-still-working-rollback.sql` |
 | 7 | `202612310005_bug_sort_urgent` | "Most urgent first" bug sort | `list_bugs` mentions `urgent` | `bug-sort-rollback.sql` |
