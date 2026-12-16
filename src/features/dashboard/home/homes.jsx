@@ -304,12 +304,15 @@ function buildItem(x, nav, { name = vName, extra = null } = {}) {
 
 /* ---------- workload (stage 4): modules, deliveries, status ---------- */
 const openPlan = (nav, projectId) => nav.go(`/projecthub/${projectId}/plan`);
-function moduleItem(m, nav) {
+function moduleItem(m, nav, opts = {}) {
   const hot = m.state.key === 'overdue' || m.state.key === 'week';
   const rk = m.risk && m.risk.key !== 'none' && m.risk.key !== 'ok' ? m.risk : null;
+  // inside the project's own panel the project name is not repeated, and the tag
+  // ("Late") says what "Overdue ·" would have said
+  const line = rk || hot ? moduleStateLine(m.state).replace(/^Overdue · /, 'due ') : moduleStateLine(m.state);
   return {
     key: m.key, label: m.name,
-    note: [m.project.name, m.platform || null, moduleStateLine(m.state), rk && rk.key !== 'late' ? rk.reason : null].filter(Boolean).join(' · '),
+    note: [opts.inProject ? null : m.project.name, m.platform || null, line, rk && rk.key !== 'late' ? rk.reason : null].filter(Boolean).join(' · '),
     tag: rk ? rk.label : hot ? m.state.label : null, tagK: rk ? rk.k : m.state.key === 'overdue' ? 'risk' : 'warn',
     onClick: () => openPlan(nav, m.projectId),
   };
@@ -428,7 +431,7 @@ function projectPanel(s, nav, extra = {}) {
     const planLine = s.pct == null ? 'No plan tasks yet' : s.planKind === 'cms' ? `${N(s.cmsDone)} of ${N(s.cmsTotal)} CMS tasks done (${s.pct}%)` : `${N(s.done)} of ${N(s.tasks)} tasks done (${s.pct}%)`;
     const mods = dl ? [...dl.overdue, ...dl.week, ...dl.upcoming] : [];
     answer = { title: 'Progress', line: [planLine, s.doneP != null && s.planKind !== 'cms' ? `${plural(s.doneP, 'task')} done ${range.lower}` : null, `${plural(s.approvedPeriod, 'build')} approved ${range.lower}`, dl?.modules.length ? `${dl.modules.length} open modules: ${[dl.overdue.length && `${dl.overdue.length} overdue`, dl.week.length && `${dl.week.length} this week`, dl.upcoming.length && `${dl.upcoming.length} later`, dl.nodate.length && `${dl.nodate.length} no date`].filter(Boolean).join(', ')}` : null].filter(Boolean).join(' · '),
-      rows: mods.map((m) => moduleItem(m, nav)) };
+      rows: mods.map((m) => moduleItem(m, nav, { inProject: true })) };
   } else if (focus === 'last') {
     answer = { title: 'Last build', line: s.lastBuild ? `${fmtDay(s.lastBuild)} · ${plural(s.lastDays, 'day')} ago · ${plural(s.submittedP, 'build')} submitted ${range.lower}` : 'No build yet',
       rows: [...oldestFirst(L.inQa), ...L.sentBack].map((x) => buildItem(x, nav, { extra: x.status === 'sent_back' ? (x.submittedBy ? `sent back to ${x.submittedBy}` : 'sent back') : tester(x) })) };
@@ -437,9 +440,11 @@ function projectPanel(s, nav, extra = {}) {
     const ms = s.overdue[0];
     const next = dl ? [...dl.overdue, ...dl.week, ...(dl.next && dl.next.days > 7 ? dl.next.modules : [])] : [];
     answer = { title: 'Delivery',
-      line: [s.risk && s.risk.key !== 'none' ? `${s.risk.label}: ${s.risk.reason}` : dl?.next ? `Next delivery ${whenLine(dl.next.iso)}` : dl?.modules.length ? 'No open module has a delivery date' : 'No open modules',
+      line: [s.risk && s.risk.key !== 'none' && head.label !== s.risk.label ? `${s.risk.label}: ${s.risk.reason}` : null,
+        dl?.modules.length ? [dl.overdue.length && `${dl.overdue.length} overdue`, dl.week.length && `${dl.week.length} due this week`, dl.upcoming.length && `${dl.upcoming.length} later`, dl.nodate.length && `${dl.nodate.length} with no date`].filter(Boolean).join(', ') : 'No open modules',
+        dl?.next ? `next delivery ${whenLine(dl.next.iso)}` : null,
         ms ? `milestone ${ms.label} passed ${fmtDay(ms.date)}` : null].filter(Boolean).join(' · '),
-      rows: next.map((m) => moduleItem(m, nav)) };
+      rows: next.map((m) => moduleItem(m, nav, { inProject: true })) };
   }
 
   const keys = [
@@ -838,8 +843,8 @@ export function ExecHome({ user, teams, profiles, projects, canSubmit, onSubmit,
   if (!isPm) {
     const cols = [
       { key: 'progress', label: 'Progress', hint: 'Plan done · tasks done and builds approved in the period' },
-      { key: 'quality', label: 'Quality', hint: 'Critical and major bugs reported in the period' },
-      { key: 'flow', label: 'Flow', hint: 'Builds that reached QA in the period' },
+      { key: 'quality', label: 'Quality', hint: 'Open critical and major bugs · how many came in the period' },
+      { key: 'flow', label: 'Flow', hint: 'Builds in QA now · how many came in the period' },
       { key: 'workload', label: 'Workload', hint: 'People now · committed items new in the period' },
       role === 'Admin'
         ? { key: 'setup', label: 'Setup', hint: 'Team Lead · QA testers (no period)' }
@@ -960,8 +965,8 @@ export function ExecHome({ user, teams, profiles, projects, canSubmit, onSubmit,
     const cols = [
       { key: 'progress', label: 'Progress', hint: 'Plan tasks done · done in the period' },
       { key: 'delivery', label: 'Delivery', hint: 'Looks ahead: completion risk · escalation, target or module date' },
-      { key: 'quality', label: 'Quality', hint: 'Critical and major bugs reported in the period' },
-      { key: 'flow', label: 'Flow', hint: 'Builds that reached QA in the period' },
+      { key: 'quality', label: 'Quality', hint: 'Open critical and major bugs · how many came in the period' },
+      { key: 'flow', label: 'Flow', hint: 'Builds in QA now · how many came in the period' },
       { key: 'last', label: 'Last build', hint: 'Builds in the period · days since the last' },
     ];
     const withWork = all.filter((s) => s.open > 0 || s.overdue.length || s.dueSoon.length || s.cmsOverdue || isEscalated(s.project));
@@ -1011,6 +1016,7 @@ export function ExecHome({ user, teams, profiles, projects, canSubmit, onSubmit,
     const noPlan = withWork.filter((s) => s.pct == null && s.project.type !== 'cms');
     // PM questions 1–4, 9, 13, 19 (audit stage 5): counts by real project status, deliveries ahead
     const live = all.filter((x) => isActiveProject(x.project));
+    const unset = live.filter((x) => !x.project.status).length; // no status yet = counted as active
     const escalatedAll = live.filter((x) => isEscalated(x.project));
     const delayed = live.filter((x) => x.risk && (x.risk.key === 'late' || x.risk.key === 'risk'));
     const ahead = [];
@@ -1027,7 +1033,8 @@ export function ExecHome({ user, teams, profiles, projects, canSubmit, onSubmit,
     const free = rated.filter((r) => r.w.status.key === 'available');
     summary = (
       <>
-        {range.label} · <b>{live.length}</b> active projects · {escalatedAll.length ? <St k="risk">{escalatedAll.length} escalated</St> : '0 escalated'}
+        {range.label} · <b>{live.length}</b> active projects{unset ? <> ({unset === live.length ? 'none has a status yet, so all count as active' : `${unset} without a status`}: <button type="button" className="hm-lk" onClick={() => nav.page('projecthub')}>set them</button>)</> : null}
+        {' · '}{escalatedAll.length ? <St k="risk">{escalatedAll.length} escalated</St> : '0 escalated'}
         {' · '}{delayed.length ? <St k="risk">{plural(delayed.length, 'delayed project')}</St> : 'none delayed'} · {plural(thisWeek.length, 'delivery', 'deliveries')} this week
         {' · '}{plural(approvedP, 'build')} approved, {plural(doneP, 'project')} marked done
       </>
@@ -1108,9 +1115,9 @@ export function LeadHome({ user, teams, profiles, projects, scopeProjectIds, can
       { key: 'status', label: 'Workload', hint: 'Status now, and why · new = arrived in the period' },
       { key: 'next', label: 'Next delivery', hint: 'Looks ahead: nearest module date or escalation' },
       { key: 'work', label: 'Tasks', hint: 'Working on now · open · blocked' },
-      { key: 'bugs', label: 'Bugs to fix', hint: 'Reported in the period, on their builds' },
-      { key: 'qa', label: 'QA queue', hint: 'Builds to test + re-tests from the period' },
-      { key: 'back', label: 'Sent back', hint: 'Returned in the period, not resubmitted' },
+      { key: 'bugs', label: 'Bugs to fix', hint: 'Waiting on them now · how many came in the period' },
+      { key: 'qa', label: 'QA queue', hint: 'Builds to test + re-tests now · how many came in the period' },
+      { key: 'back', label: 'Sent back', hint: 'Sent back, not resubmitted · how many in the period' },
       { key: 'days', label: 'Hours logged', hint: `A working day, on average · ${range.lower}` },
     ];
     const mxBugs = maxOf(ps, 'bugsToFix');
@@ -1169,9 +1176,9 @@ export function LeadHome({ user, teams, profiles, projects, scopeProjectIds, can
     cols = [
       { key: 'progress', label: 'Progress', hint: 'Plan tasks done · done in the period' },
       { key: 'delivery', label: 'Delivery', hint: 'Looks ahead: completion risk · escalation, target or module date' },
-      { key: 'blocking', label: 'Blocking bugs', hint: 'Critical and major, reported in the period' },
-      { key: 'inqa', label: 'In QA', hint: 'Builds that reached QA in the period' },
-      { key: 'decisions', label: 'Decisions', hint: 'Bug closes proposed in the period' },
+      { key: 'blocking', label: 'Blocking bugs', hint: 'Open critical and major · how many came in the period' },
+      { key: 'inqa', label: 'In QA', hint: 'Builds in QA now · how many came in the period' },
+      { key: 'decisions', label: 'Decisions', hint: 'Bug closes waiting for you · how many in the period' },
       { key: 'last', label: 'Last build', hint: 'Builds in the period · days since the last' },
     ];
     const list = projs.filter((s) => s.open > 0 || s.overdue.length || isEscalated(s.project) || s.deliv?.modules.length)
@@ -1284,9 +1291,9 @@ export function DevHome({ user, teams, profiles, projects, scopeProjectIds, canS
   const list = Object.values(per).filter((x) => ctx.projectById[x.id]).sort((a, b) => b.sentBack * 1000 + b.blocking * 10 + b.bugs - (a.sentBack * 1000 + a.blocking * 10 + a.bugs));
   const cols = [
     { key: 'tasks', label: 'My tasks', hint: 'Open now · done in the period' },
-    { key: 'bugs', label: 'Bugs to fix', hint: 'Reported in the period, on my builds' },
-    { key: 'qa', label: 'My builds in QA', hint: 'Submitted in the period, still in QA' },
-    { key: 'back', label: 'Sent back', hint: 'Returned in the period: fix and submit again' },
+    { key: 'bugs', label: 'Bugs to fix', hint: 'On my builds now · how many came in the period' },
+    { key: 'qa', label: 'My builds in QA', hint: 'Waiting or being tested · how many in the period' },
+    { key: 'back', label: 'Sent back', hint: 'Fix and submit again · how many in the period' },
   ];
   const mxBugs = maxOf(list, 'bugs');
   const cellFor = (x, k) => {
@@ -1469,10 +1476,10 @@ export function QaHome({ user, teams, profiles, projects, scopeProjectIds, nav }
   });
   const list = Object.values(per).filter((x) => ctx.projectById[x.id]).sort((a, b) => b.past * 1000 + b.toTest * 10 + b.retests - (a.past * 1000 + a.toTest * 10 + a.retests));
   const cols = [
-    { key: 'test', label: 'To test', hint: 'Builds assigned to me in the period' },
-    { key: 'retest', label: 'Re-tests', hint: 'Fixed bugs for me, reported in the period' },
+    { key: 'test', label: 'To test', hint: 'Builds assigned to me now · how many in the period' },
+    { key: 'retest', label: 'Re-tests', hint: 'Fixed bugs waiting for me · how many in the period' },
     { key: 'limit', label: 'Past limit', hint: `Over ${SLA_HOURS.qa_pending}h to start or ${SLA_HOURS.qa_in_progress}h in QA` },
-    { key: 'waiting', label: 'No tester', hint: 'Submitted in the period, not picked up' },
+    { key: 'waiting', label: 'No tester', hint: 'Builds nobody picked up · how many in the period' },
   ];
   const mx = { toTest: maxOf(list, 'toTest'), retests: maxOf(list, 'retests') };
   const cellFor = (x, k) => {
