@@ -667,6 +667,30 @@ export async function reorderWbsItems(orderedIds) {
   await reorderRows('wbs_items', orderedIds);
 }
 // set a single status on a set of items (release/bug reconciliation)
+/* Complete a module's open tasks together (audit stage 3): needs a reason and
+   is recorded (who, when, which, why). Only the project's managers. */
+export async function completeModuleTasks(projectId, taskIds, reason) {
+  const { data, error } = await supabase.rpc('complete_module_tasks', { p_project: projectId, p_task_ids: taskIds, p_reason: reason });
+  if (error) throw error;
+  return data;
+}
+/* the record of modules completed together; [] when the table isn't there yet */
+export async function fetchBulkCompletions(projectIds, sinceDay = null) {
+  const ids = Array.isArray(projectIds) ? projectIds : [projectIds];
+  if (!ids.length) return [];
+  let q = supabase.from('wbs_bulk_completions').select('*').in('project_id', ids).order('at', { ascending: false });
+  if (sinceDay) q = q.gte('at', `${sinceDay}T00:00:00`);
+  const { data, error } = await q;
+  if (error) {
+    if (error.code === '42P01' || error.code === 'PGRST205') return [];
+    throw error;
+  }
+  return data.map((r) => ({
+    id: r.id, projectId: r.project_id, track: r.track || 'scope', platformType: r.platform_type || '', module: r.module || '',
+    taskIds: r.task_ids || [], count: r.task_count, reason: r.reason, byId: r.by_id, at: r.at,
+  }));
+}
+
 export async function setWbsItemStatus(itemIds, status) {
   if (!itemIds || !itemIds.length) return;
   const row = { status, updated_at: new Date().toISOString() };
@@ -2193,7 +2217,12 @@ export async function fetchDailyWork(userIds, fromDay) {
   return {
     logs: logs.map(mapTimeLogRow),
     moves: moves.map((m) => ({ id: m.id, bugId: m.bug_id, releaseId: m.release_id, action: m.action, by: m.moved_by, at: m.created_at })),
-    tasks: tasks.map((t) => ({ id: t.id, projectId: t.project_id, title: t.title, module: t.module, platformType: t.platform_type, assignedTo: t.assigned_to, backendAssignedTo: t.backend_assigned_to, doneAt: t.actual_completion_date })),
+    // tasks completed together with a reason aren't anyone's daily work (audit stage 3)
+    tasks: await (async () => {
+      const pids = [...new Set(tasks.map((t) => t.project_id))];
+      const bulk = new Set((await fetchBulkCompletions(pids, fromDay).catch(() => [])).flatMap((r) => r.taskIds));
+      return tasks.filter((t) => !bulk.has(t.id)).map((t) => ({ id: t.id, projectId: t.project_id, title: t.title, module: t.module, platformType: t.platform_type, assignedTo: t.assigned_to, backendAssignedTo: t.backend_assigned_to, doneAt: t.actual_completion_date }));
+    })(),
   };
 }
 
@@ -2208,8 +2237,10 @@ export async function fetchProjectProgress(projectIds, fromDay) {
       throw e;
     }),
   ]);
+  // tasks completed together with a reason don't count as pace (audit stage 3)
+  const bulk = new Set((await fetchBulkCompletions(projectIds, fromDay).catch(() => [])).flatMap((r) => r.taskIds));
   return {
-    done: done.map((t) => ({ projectId: t.project_id, doneAt: t.actual_completion_date })),
+    done: done.filter((t) => !bulk.has(t.id)).map((t) => ({ projectId: t.project_id, doneAt: t.actual_completion_date })),
     logs: logs.filter((l) => l.status !== 'running' && l.status !== 'paused')
       .map((l) => ({ projectId: l.project_id, hours: l.hours != null ? Number(l.hours) : (l.worked_ms || 0) / 3_600_000 })),
   };

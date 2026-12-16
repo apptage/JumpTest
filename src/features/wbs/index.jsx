@@ -32,6 +32,7 @@ import {
   BUG_STATUSES, tint, formatDuration, partKey, snapPart } from '@/constants.js';
 import { managesProject } from '@shared/permissions.js';
 import { AssignPanel } from './AssignPanel.jsx';
+import { CompletePanel } from './CompletePanel.jsx';
 
 export function WbsBadge({ status }) {
   const s = WBS_STATUSES[status] || { label: status, color: 'var(--c-slate)' };
@@ -696,6 +697,7 @@ function WbsItemRow({ item, qa, role, canManage, canEdit, profiles, bugs = [], m
   const [editing, setEditing] = useState(false);
   const [f, setF] = useState(item);
   const set = (k, v) => setF((s) => ({ ...s, [k]: v }));
+  const [newModule, setNewModule] = useState(false);
   const [note, setNote] = useState(item.devComments);
   const [noteOpen, setNoteOpen] = useState(false);
 
@@ -715,14 +717,24 @@ function WbsItemRow({ item, qa, role, canManage, canEdit, profiles, bugs = [], m
         <textarea style={{ ...inputStyle, marginTop: 8, resize: 'vertical', fontSize: 12 }} rows={2} value={f.description} placeholder="Description (optional)" onChange={(e) => set('description', e.target.value)} />
         {/* move the story point to another module or another WBS tab */}
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, marginTop: 8 }}>
-          <input style={inputStyle} list={`wbs-modules-${item.id}`} value={f.module || ''} placeholder="Module" aria-label="Module" onChange={(e) => set('module', e.target.value)} />
-          <datalist id={`wbs-modules-${item.id}`}>{modules.map((m) => <option key={m} value={m} />)}</datalist>
+          {/* the module is picked from the plan's modules, so a typo can't make a new one (audit stage 3) */}
+          {newModule ? (
+            <span style={{ display: 'flex', gap: 6 }}>
+              <input style={{ ...inputStyle, flex: 1 }} value={f.module || ''} placeholder="New module name" aria-label="New module name" autoFocus onChange={(e) => set('module', e.target.value)} />
+              <button type="button" style={ghostButton} onClick={() => { setNewModule(false); set('module', item.module || ''); }}>Pick</button>
+            </span>
+          ) : (
+            <select aria-label="Module" style={inputStyle} value={f.module || ''} onChange={(e) => (e.target.value === '__new' ? (setNewModule(true), set('module', '')) : set('module', e.target.value))}>
+              {[...new Set([item.module || '', ...modules])].map((m) => <option key={m} value={m}>{m || 'No module'}</option>)}
+              <option value="__new">+ New module…</option>
+            </select>
+          )}
           <select aria-label="WBS tab" title="Move to another WBS tab" style={inputStyle} value={f.track} onChange={(e) => set('track', e.target.value)}>
             {moveTargets(item.track, ongoingSupport).map((t) => <option key={t} value={t}>{wbsTrackLabel(t)}</option>)}
           </select>
         </div>
         <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 8 }}>
-          <button style={ghostButton} onClick={() => { setF(item); setEditing(false); }}>Cancel</button>
+          <button style={ghostButton} onClick={() => { setF(item); setNewModule(false); setEditing(false); }}>Cancel</button>
           <button
             style={primaryButton(!f.title.trim())}
             disabled={!f.title.trim()}
@@ -907,7 +919,7 @@ function WbsColumns() {
 /* One module = one (platform, module) group. Holds the shared metadata (target
    date, assignee) once in its header; tasks below only carry title/status/priority.
    A fast inline adder appends tasks that inherit the module's metadata. */
-function ModuleCard({ group, state, timerTasks = [], canTime = null, qaByItem, role, canManage, canEdit, canCompleteAll, profiles, bugsByItem, hoursByItem = {}, modules = [], ongoingSupport, collapsed, onToggle, onAddTask, onSaveItem, onDeleteItem, onReorderItem, onSaveMeta, onCompleteAll, onApproveQa }) {
+function ModuleCard({ group, state, bulk = [], timerTasks = [], canTime = null, qaByItem, role, canManage, canEdit, canCompleteAll, profiles, bugsByItem, hoursByItem = {}, modules = [], ongoingSupport, collapsed, onToggle, onAddTask, onSaveItem, onDeleteItem, onReorderItem, onSaveMeta, onCompleteAll, onApproveQa }) {
   const { platform, module, items } = group;
   // SQA's button approves what's only waiting on sign-off, not everything
   const sqaSignsOff = role === 'QA';
@@ -975,6 +987,16 @@ function ModuleCard({ group, state, timerTasks = [], canTime = null, qaByItem, r
         )}
         {canManage && <button onClick={openMeta} style={{ ...linkBtn, color: 'var(--color-text-secondary)' }}>Edit module</button>}
       </div>
+
+      {bulk.length > 0 && (
+        <div style={{ padding: '4px 14px 6px 34px', fontSize: 12, color: 'var(--color-text-tertiary)', borderBottom: '1px solid var(--color-border-tertiary)' }}>
+          {bulk.slice(0, 2).map((r) => (
+            <div key={r.id} title={r.reason}>
+              ✓ {r.count} task{r.count === 1 ? '' : 's'} completed together by {profiles.find((p) => p.id === r.byId)?.name || 'someone'} on {new Date(r.at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}: “{r.reason}”
+            </div>
+          ))}
+        </div>
+      )}
 
       {metaOpen && (
         <div style={{ padding: '10px 14px', display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: 8, alignItems: 'end', borderBottom: '1px solid var(--color-border-tertiary)', background: 'var(--color-background-secondary)' }}>
@@ -1081,6 +1103,8 @@ export function WbsPage({ user, projects, profiles = [], showToast, releases: re
   const relQ = useQuery({ queryKey: ['releases', 'project', projectId], queryFn: () => api.fetchProjectReleases(projectId), enabled: own && !!projectId });
   // hours logged per task (time_log_item_hours) — refreshed when a timer stops
   const hoursQ = useQuery({ queryKey: ['itemHours', projectId], queryFn: () => api.fetchItemHours(projectId), enabled: !!projectId, staleTime: 60000 });
+  // modules completed together, with who and why (audit stage 3)
+  const bulkQ = useQuery({ queryKey: ['wbsBulk', projectId], queryFn: () => api.fetchBulkCompletions(projectId), enabled: !!projectId, staleTime: 60000 });
   const bugQ = useQuery({ queryKey: ['bugs', 'project', projectId], queryFn: () => api.fetchProjectBugs(projectId), enabled: own && !!projectId });
   const releases = (own ? relQ.data : releasesProp) || NO_ROWS;
   const bugs = (own ? bugQ.data : bugsProp) || NO_ROWS;
@@ -1111,6 +1135,7 @@ export function WbsPage({ user, projects, profiles = [], showToast, releases: re
   }, [routed, sub, importData]); // eslint-disable-line react-hooks/exhaustive-deps
   const [shareOpen, setShareOpen] = useState(false);
   const [assignOpen, setAssignOpen] = useState(false);
+  const [completeGroup, setCompleteGroup] = useState(null); // "Complete all" side panel (audit stage 3)
   const [adding, setAdding] = useState(false);
   const [form, setForm] = useState({ title: '', platformType: '', module: '', est: '', priority: '' });
   const [collapsed, setCollapsed] = useState(() => new Set()); // accordion state (keys collapsed)
@@ -1280,7 +1305,8 @@ export function WbsPage({ user, projects, profiles = [], showToast, releases: re
   };
   const fixNote = (fixes) => (fixes.size ? ` · part names fixed: ${[...fixes].join(', ')}` : '');
   const addItem = () => {
-    if (!form.title.trim()) return;
+    // a new module needs its name and delivery date (audit stage 3)
+    if (!form.title.trim() || !form.module.trim() || !form.est) return;
     const fixes = new Set();
     const platformType = fixPart(form.platformType, fixes);
     run(
@@ -1350,6 +1376,8 @@ export function WbsPage({ user, projects, profiles = [], showToast, releases: re
   // mark every task in a module completed — optimistic + background bulk update
   const completeModule = async (group) => {
     const isQa = user.role === 'QA';
+    // managers: a side panel with the open tasks and a required reason (recorded)
+    if (!isQa) { setCompleteGroup(group); return; }
     const all = wholeModule(group);
     const eligible = isQa ? all.filter((i) => qaByItem[i.id]?.canBulkApprove) : all;
     const open = eligible.filter((i) => i.status !== 'completed').map((i) => i.id);
@@ -1369,6 +1397,13 @@ export function WbsPage({ user, projects, profiles = [], showToast, releases: re
       showToast(e.message, 'error');
       refresh();
     }
+  };
+  const completeWithReason = async (reason) => {
+    const open = wholeModule(completeGroup).filter((i) => i.status !== 'completed');
+    const n = await api.completeModuleTasks(projectId, open.map((i) => i.id), reason);
+    showToast(`${n} task${n === 1 ? '' : 's'} completed · recorded with your reason`);
+    refresh();
+    bulkQ.refetch();
   };
   const approveQa = (ids) => run(() => api.approveWbsItemsQa(ids), 'QA approval recorded');
   // platform-level milestone dates — optimistic local update + background upsert
@@ -1535,6 +1570,16 @@ export function WbsPage({ user, projects, profiles = [], showToast, releases: re
           onSave={saveAssignments}
         />
       )}
+      {canManage && (
+        <CompletePanel
+          open={!!completeGroup}
+          group={completeGroup}
+          tasks={completeGroup ? wholeModule(completeGroup).filter((i) => i.status !== 'completed') : []}
+          nameOf={(id) => (id ? profiles.find((p) => p.id === id)?.name || '' : '')}
+          onClose={() => setCompleteGroup(null)}
+          onConfirm={completeWithReason}
+        />
+      )}
       <datalist id="wbs-platforms">{[...new Set([...trackPlatforms, ...WBS_PLATFORM_TYPES])].map((p) => <option key={p} value={p} />)}</datalist>
       {own && (relQ.isError || bugQ.isError) && (
         <div role="alert" style={{ ...card, padding: '12px 16px', marginBottom: 16, display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap', borderColor: 'var(--danger)', color: 'var(--danger)', fontSize: 13 }}>
@@ -1605,9 +1650,11 @@ export function WbsPage({ user, projects, profiles = [], showToast, releases: re
           <input style={inputStyle} list="wbs-platforms" value={form.platformType} placeholder="Platform" onChange={(e) => setForm((f) => ({ ...f, platformType: e.target.value }))} />
           <input type="date" aria-label="Delivery date" title="Delivery date" style={inputStyle} value={form.est} onChange={(e) => setForm((f) => ({ ...f, est: e.target.value }))} />
           <input style={inputStyle} value={form.title} placeholder="First task title *" onChange={(e) => setForm((f) => ({ ...f, title: e.target.value }))} onKeyDown={(e) => e.key === 'Enter' && addItem()} />
-          <button style={primaryButton(!form.title.trim() || !form.module.trim())} disabled={!form.title.trim() || !form.module.trim()} onClick={addItem}>Create module</button>
+          <button style={primaryButton(!form.title.trim() || !form.module.trim() || !form.est)} disabled={!form.title.trim() || !form.module.trim() || !form.est} onClick={addItem}>Create module</button>
           <div style={{ gridColumn: '1 / -1', fontSize: 12, color: 'var(--color-text-tertiary)' }}>
             Adding to <strong style={{ color: 'var(--color-text-secondary)' }}>{wbsTrackLabel(track)}</strong>.
+            {!form.est && <strong style={{ color: 'var(--tone-warning-fg)' }}> A new module needs its delivery date.</strong>}
+            {form.module.trim() && trackItems.some((i) => (i.module || '').trim().toLowerCase() === form.module.trim().toLowerCase()) && <strong style={{ color: 'var(--tone-warning-fg)' }}> A module with this name already exists; add the task there instead.</strong>}
             {isSqaTrack(track) && !form.platformType.trim() && ' Set a platform so developers can link this work when they submit that platform’s build' + (track === 'scope' ? '.' : ' (without one it is offered on every build).')}
           </div>
         </div>
@@ -1691,6 +1738,7 @@ export function WbsPage({ user, projects, profiles = [], showToast, releases: re
                         <ModuleCard
                           group={g}
                           state={stateOf.get(g.key)}
+                          bulk={(bulkQ.data || []).filter((r) => r.track === track && r.platformType === g.platform && r.module === g.module)}
                           timerTasks={wholeModule(g).filter((i) => i.type !== 'milestone' && i.status !== 'completed' && canTimeTask(i))}
                           canTime={canTimeTask}
                           role={user.role}
