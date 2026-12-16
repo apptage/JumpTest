@@ -41,7 +41,7 @@ import { useMetricsData } from '@shared/useMetricsData.js';
 import { useProjectHealth } from '@shared/useProjectHealth.js';
 import { computeReleaseMetrics } from '@shared/releaseMetrics.js';
 import { statusSince } from '@shared/ui-kit.jsx';
-import { hasCms, slaLevel, isBlockingSeverity, SLA_HOURS, projectInTeam, STATUSES, BUG_STATUSES } from '@/constants.js';
+import { hasCms, slaLevel, isBlockingSeverity, SLA_HOURS, projectInTeam, STATUSES, BUG_STATUSES, projectParts } from '@/constants.js';
 import { IconUpload } from '@/icons.jsx';
 import { buildContext, normaliseTasks, bugOwnerId, releaseLabel, ageDays, ageText } from './metrics.js';
 import { projectStats, personStats, teamStats, peopleWithoutTeam, IN_QA, DAY, plural, N, fmtDay, ARRIVED } from './model.js';
@@ -394,6 +394,42 @@ function projectHeadline(s) {
   const reason = (s.health.reason || '').replace(/(\d+) (critical|major)( and \d+ (?:critical|major))? bugs? open/g, (m) => m.replace(/ open$/, ' not fixed yet'));
   return { k: RISK_K[s.health.tone] || 'neutral', label: s.health.label, reason };
 }
+/* ---- data to tidy (audit stage 11): lists only, people decide; nothing is changed here ---- */
+const NAME_NOISE = /\b(app|apps|application|website|web|site|mobile|pwa|hybrid|landing|page|admin|panel|the|new|v\d+)\b/g;
+const nameKey = (n) => String(n || '').toLowerCase().replace(/\(.*?\)/g, ' ').replace(/[^a-z0-9 ]+/g, ' ').replace(NAME_NOISE, ' ').replace(/\s+/g, ' ').trim();
+/* pairs of project names that look like the same project */
+function likelyDuplicates(projects) {
+  const list = projects.map((p) => ({ p, k: nameKey(p.name) })).filter((x) => x.k.length >= 4);
+  const out = [];
+  for (let i = 0; i < list.length; i += 1) {
+    for (let j = i + 1; j < list.length; j += 1) {
+      const a = list[i]; const b = list[j];
+      const ka = a.k.replace(/ /g, ''); const kb = b.k.replace(/ /g, '');
+      if (ka === kb || (ka.length >= 5 && kb.startsWith(ka)) || (kb.length >= 5 && ka.startsWith(kb))) out.push([a.p, b.p]);
+    }
+  }
+  return out;
+}
+/* a plan part (Mobile App, Web App…) the project isn't set to have */
+const PLATFORM_PART = (platform) => (/mobile|android|ios|app$/i.test(platform) && !/web app/i.test(platform) ? 'mobile' : /web|admin|landing|dashboard|portal/i.test(platform) ? 'web' : null);
+function partsMismatch(modules, projectsById) {
+  const out = new Map();
+  modules.forEach((m) => {
+    const part = PLATFORM_PART(m.platform || '');
+    const p = projectsById[m.projectId];
+    if (!part || !p || p.type === 'cms') return;
+    if (!projectParts(p).includes(part)) {
+      const x = out.get(p.id) || { p, platforms: new Set() };
+      x.platforms.add(m.platform);
+      out.set(p.id, x);
+    }
+  });
+  return [...out.values()];
+}
+function tidyPanel(title, sub, rows, note) {
+  return { title, sub, body: <>{note && <Note>{note}</Note>}<Items title="" count={false} rows={rows} limit={12} empty="Nothing to tidy." /></> };
+}
+
 /* one line for a project row: the headline status and its reason */
 function headLine(s) {
   const h = projectHeadline(s);
@@ -932,6 +968,27 @@ export function ExecHome({ user, teams, profiles, projects, canSubmit, onSubmit,
       const undated = all.filter((x) => x.deliv?.modules.length && !x.deliv.modules.some((m) => m.state.date.iso));
       const unreadable = all.flatMap((x) => (x.deliv?.modules || []).filter((m) => m.state.date.unreadable));
       const waiting = profiles.filter((p) => p.pendingApproval);
+      // data to tidy (audit stage 11): each opens a list; the app changes nothing by itself
+      const openTidy = (key, panel) => setCell({ row: 'tidy', col: key, panel });
+      const allProjects = all.map((x) => x.project);
+      const noStatus = all.filter((x) => !x.project.status).sort((a, b) => (b.lastDays ?? 0) - (a.lastDays ?? 0));
+      const quietNoStatus = noStatus.filter((x) => x.health?.key === 'idle');
+      const dups = likelyDuplicates(allProjects);
+      const mismatch = partsMismatch(d.modules, ctx.projectById);
+      const oddNames = profiles.filter((p) => p.name && (p.name.includes('@') || p.name === p.name.toLowerCase()));
+      const tidy = [
+        noStatus.length ? { label: `${plural(noStatus.length, 'project')} with no status`, detail: `${quietNoStatus.length} of them quiet: set Done, On hold or Cancelled`, onClick: () => openTidy('status', tidyPanel('Projects with no status', `${noStatus.length} count as active; quiet ones first`,
+          noStatus.map((x) => ({ key: x.id, label: x.project.name, note: [x.health?.label, x.lastBuild ? `last build ${x.lastDays} days ago` : 'no build yet'].filter(Boolean).join(' · '), tag: x.health?.key === 'idle' ? 'Quiet' : null, tagK: 'neutral', onClick: () => nav.project(x.id) })),
+          'Open a project and use Set status. Done and Cancelled projects drop out of workload, risk and Home.')) } : null,
+        dups.length ? { label: `${plural(dups.length, 'pair')} of projects that may be the same`, detail: dups.slice(0, 2).map(([a, b]) => `${a.name} / ${b.name}`).join(' · '), onClick: () => openTidy('dups', tidyPanel('Projects that may be the same', 'Names that match once words like App, Web or PWA are set aside',
+          dups.map(([a, b]) => ({ key: `${a.id}-${b.id}`, label: `${a.name}  ·  ${b.name}`, note: 'Open one; Settings → merge moves the other\'s builds, bugs and plan into it', onClick: () => nav.project(a.id) })),
+          'Some pairs are really separate projects (an app and its website). Merge only the real duplicates.')) } : null,
+        mismatch.length ? { label: `${plural(mismatch.length, 'project')} planning a part they aren’t set to`, detail: mismatch.slice(0, 2).map((x) => `${x.p.name}: ${[...x.platforms].join(', ')}`).join(' · '), onClick: () => openTidy('parts', tidyPanel('Plan parts the project isn’t set to', 'Their plan has open work for a part missing from the project’s Parts',
+          mismatch.map((x) => ({ key: x.p.id, label: x.p.name, note: `set to ${projectParts(x.p).join(' & ') || '—'} · plan has ${[...x.platforms].join(', ')}`, onClick: () => nav.go(`/projecthub/${x.p.id}/settings`) })),
+          'Tick the missing part in the project’s Settings, or move the work. Health and builds follow the parts.')) } : null,
+        oddNames.length ? { label: `${plural(oddNames.length, 'person', 'people')} with an unfinished name`, detail: oddNames.slice(0, 3).map((p) => p.name).join(', '), onClick: () => openTidy('names', tidyPanel('Names to finish', 'All lower case, or an email address',
+          oddNames.map((p) => ({ key: p.id, label: p.name, note: p.email, onClick: () => nav.go(`/users`) })), 'Open People, pick the person and use Edit details.')) } : null,
+      ].filter(Boolean);
       const gaps = [
         // new sign-ups waiting for an Admin (audit stage 10)
         waiting.length ? { label: `${plural(waiting.length, 'account')} waiting for approval`, detail: waiting.slice(0, 3).map((p) => p.name).join(', '), onClick: () => nav.page('users') } : null,
@@ -954,6 +1011,7 @@ export function ExecHome({ user, teams, profiles, projects, canSubmit, onSubmit,
       strip = (
         <Strip loading={loading} groups={[
           { k: gaps.length ? 'risk' : 'good', title: 'Setup gaps', items: gaps, empty: 'Every team has a lead and a tester.' },
+          { k: tidy.length ? 'warn' : 'good', title: 'Data to tidy', count: tidy.length, items: tidy, empty: 'Nothing to tidy.' },
           { k: 'warn', title: 'Company signals', items: [
             overAll.total ? { label: `${plural(qTotal(overAll), 'build')} past the QA limit`, detail: withOutside(overAll, 'across all teams'), onClick: () => nav.go('/releases?status=qa_pending') } : null,
             noTester.total ? { label: `${plural(qTotal(noTester), 'build')} waiting with no tester`, detail: withOutside(noTester, 'the Team Leads assign them'), onClick: () => nav.go('/releases?status=qa_pending') } : null,
