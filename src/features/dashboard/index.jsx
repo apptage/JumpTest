@@ -10,6 +10,7 @@ import { ghostButton, primaryButton, StatusBadge } from '@/ui.jsx';
 import { SkeletonList, DataTable } from '@shared/dashboard-kit.jsx';
 import { PageHead, StatusTabs, ListPanel, FilterRow } from '@shared/layout-kit.jsx';
 import { Pager, useDebounced, filterSelect, statusSince } from '@shared/ui-kit.jsx';
+import { useUrlParam } from '@shared/useUrlParam.js';
 import {
   STATUSES,
   SLA_HOURS,
@@ -38,16 +39,22 @@ const CHIP_STATUSES = ['qa_pending', 'qa_in_progress', 'qa_done', 'approved', 's
 export function ReleasesPage({
   scopeProjectIds, projects, projectsById, profilesById, openBugTotal,
   projectFilter, platformFilter, typeFilter, statusFilter, onProject, onPlatform, onType, onStatus,
-  canSubmit, onSubmit, onOpen,
+  canSubmit, onSubmit, onOpen, user = null,
 }) {
   const [q, setQ] = useState('');
+  // Developers and QA start on their own builds (audit stage 4); "Team" shows everyone's
+  const isDev = user?.role === 'Developer';
+  const isQa = user?.role === 'QA';
+  const [whose, setWhose] = useUrlParam('whose', (isDev || isQa) ? 'mine' : 'team');
+  const mine = whose === 'mine' ? (isDev ? { submittedBy: user.id } : isQa ? { tester: user.id } : null) : null;
+  const mineKey = mine ? JSON.stringify(mine) : 'team';
   const [page, setPage] = useState(0);
   const search = useDebounced(q.trim(), 300);
   const scopeKey = scopeProjectIds ? [...scopeProjectIds].sort().join(',') : 'all';
   const ctx = { projectIds: scopeProjectIds, project: projectFilter, platform: platformFilter, type: typeFilter };
 
   // back to page 1 whenever what's being listed changes
-  useEffect(() => { setPage(0); }, [projectFilter, platformFilter, typeFilter, statusFilter, search, scopeKey]);
+  useEffect(() => { setPage(0); }, [projectFilter, platformFilter, typeFilter, statusFilter, search, scopeKey, mineKey]);
 
   // project names are matched here, from the list the app already has
   const searchProjectIds = useMemo(() => {
@@ -56,13 +63,13 @@ export function ReleasesPage({
   }, [search, projects]);
 
   const listQ = useQuery({
-    queryKey: ['releases', 'page', scopeKey, projectFilter, platformFilter, typeFilter, statusFilter, search, page],
-    queryFn: () => api.fetchReleasesPage({ ...ctx, status: statusFilter, search, searchProjectIds, offset: page * RELEASES_PAGE_SIZE, limit: RELEASES_PAGE_SIZE }),
+    queryKey: ['releases', 'page', scopeKey, projectFilter, platformFilter, typeFilter, statusFilter, search, page, mineKey],
+    queryFn: () => api.fetchReleasesPage({ ...ctx, status: statusFilter, search, searchProjectIds, offset: page * RELEASES_PAGE_SIZE, limit: RELEASES_PAGE_SIZE, mine }),
     placeholderData: keepPreviousData,
   });
   const countsQ = useQuery({
-    queryKey: ['releases', 'statusCounts', scopeKey, projectFilter, platformFilter, typeFilter],
-    queryFn: () => api.fetchReleaseStatusCounts({ ...ctx, statuses: [...CHIP_STATUSES, 'closed'] }),
+    queryKey: ['releases', 'statusCounts', scopeKey, projectFilter, platformFilter, typeFilter, mineKey],
+    queryFn: () => api.fetchReleaseStatusCounts({ ...ctx, statuses: [...CHIP_STATUSES, 'closed'], mine }),
     placeholderData: keepPreviousData,
   });
   const rows = listQ.data?.rows || [];
@@ -154,10 +161,20 @@ export function ReleasesPage({
       <PageHead
         title="Builds"
         context={<><strong className="tnum">{fmt(inPlayCount)}</strong> builds in play{counts.approved ? <> · {counts.approved} approved</> : null}{counts.closed ? <> · {counts.closed} closed</> : null}{openBugTotal > 0 && <> · <strong className="tnum" style={{ color: 'var(--danger)' }}>{openBugTotal}</strong> open bugs</>}</>}
-        actions={canSubmit && (
-          <button style={{ ...primaryButton(false), display: 'inline-flex', alignItems: 'center', gap: 8 }} onClick={onSubmit}>
-            <IconUpload size={15} /> Submit a build
-          </button>
+        actions={(
+          <>
+            {(isDev || isQa) && (
+              <div role="group" aria-label="Whose builds" className="seg">
+                <button type="button" aria-pressed={!!mine} className={mine ? 'on' : undefined} onClick={() => setWhose('mine')} title={isDev ? 'Builds you submitted' : 'Builds you test'}>Mine</button>
+                <button type="button" aria-pressed={!mine} className={!mine ? 'on' : undefined} onClick={() => setWhose('team')}>Team</button>
+              </div>
+            )}
+            {canSubmit && (
+              <button style={{ ...primaryButton(false), display: 'inline-flex', alignItems: 'center', gap: 8 }} onClick={onSubmit}>
+                <IconUpload size={15} /> Submit a build
+              </button>
+            )}
+          </>
         )}
       />
 

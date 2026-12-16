@@ -2,6 +2,7 @@
    (details / bugs / comments / checklist), and bug threads.
    Moved verbatim out of ReleaseTracker.jsx (Phase 0 mechanical split). */
 import { useState, useEffect, useCallback, useRef } from 'react';
+import { groupBugs, bugStageLine, BUG_STAGES } from '@shared/bugStages.js';
 import * as api from '@/api.js';
 import {
   card,
@@ -129,25 +130,29 @@ function NewTaskList({ title, items, modulesByTrack = {}, tracks = ['scope'], on
   );
 }
 
-export function SubmitModal({ projects, sentBackReleases = [], bugs = [], isSubmitting, onClose, onSubmit, variant = 'modal' }) {
+export function SubmitModal({ projects, sentBackReleases = [], bugs = [], isSubmitting, onClose, onSubmit, variant = 'modal', prefillFrom = null }) {
   const projectById = (id) => projects.find((x) => x.id === id);
-  const firstProject = projects[0];
-  const initPlatform = firstProject
-    ? platformsForProjectType(firstProject.type)[0]
-    : 'Mobile';
+  // a sent-back build's "Submit the fixed build" starts from that build (audit stage 4)
+  const from = prefillFrom && projects.some((x) => x.id === prefillFrom.projectId) ? prefillFrom : null;
+  const firstProject = from ? projectById(from.projectId) : projects[0];
+  const initPlatform = from?.platform && RELEASE_TYPES_BY_PLATFORM[from.platform]
+    ? from.platform
+    : firstProject
+      ? platformsForProjectType(firstProject.type)[0]
+      : 'Mobile';
 
   const [form, setForm] = useState({
     projectId: firstProject ? firstProject.id : '',
     platform: initPlatform,
     version: '',
-    releaseType: RELEASE_TYPES_BY_PLATFORM[initPlatform][0],
-    environment: 'Production',
-    component: 'Web Application',
+    releaseType: from?.releaseType && RELEASE_TYPES_BY_PLATFORM[initPlatform].includes(from.releaseType) ? from.releaseType : RELEASE_TYPES_BY_PLATFORM[initPlatform][0],
+    environment: from?.environment || 'Production',
+    component: from?.component || 'Web Application',
     componentOther: '',
     linkUrl: '',
     releaseNotes: '',
     additionalNote: '',
-    wbsPlatformType: '',
+    wbsPlatformType: from?.wbsPlatformType || '',
   });
   const set = (k, v) => setForm((f) => ({ ...f, [k]: v }));
 
@@ -769,6 +774,8 @@ export function DetailModal({
   onAssignQa,
   onDelete,
   onEdit,
+  onResubmit = null, // sent back → submit the fixed build, pre-filled (audit stage 4)
+  onVerifyMany = null, // QA: verify several fixed bugs at once (audit stage 4)
   onAddBug,
   onBugStatus,
   onBugResolve,
@@ -855,6 +862,10 @@ export function DetailModal({
   }
 
   const openBugs = bugs.filter(isActiveBug).length; // not yet Verified, as everywhere else
+  // where the bugs wait (audit stage 4): "open" only means "with the developer"
+  const stages = groupBugs(bugs);
+  const withDev = stages.dev.length;
+  const waitingQa = stages.qa.length;
   // QA testers assignable to this release: QA role only (never Admin),
   // limited to the release's project team.
   // QA testers assignable to this release = active QA members of the project
@@ -920,7 +931,7 @@ export function DetailModal({
           <TypeBadge type={release.releaseType} />
           <span>{release.platform} · {release.environment || 'Production'}</span>
           <span aria-hidden="true">·</span>
-          <span>{bugs.length ? <><strong style={{ color: openBugs ? 'var(--danger)' : undefined }}>{openBugs}</strong> open of {bugs.length} bug{bugs.length === 1 ? '' : 's'}</> : 'No bugs reported'}</span>
+          <span style={{ color: withDev ? 'var(--danger)' : undefined }}>{bugs.length ? bugStageLine(bugs) : 'No bugs reported'}</span>
         </>
       }
       right={(release.fileUrl || release.linkUrl) ? (
@@ -944,6 +955,9 @@ export function DetailModal({
           onEdit={() => onEdit(release)}
           onDelete={() => onDelete(release)}
           onOpenRelease={onOpenRelease}
+          canResubmit={!!onResubmit && release.status === 'sent_back' && !supersededByRelease && (release.submittedById === user.id || isManager)}
+          onResubmit={() => onResubmit(release)}
+          bugLine={bugStageLine(bugs)}
         />
       )}
     >
@@ -963,7 +977,7 @@ export function DetailModal({
         {tabBtn(
           'bugs',
           'Bugs',
-          bugs.length ? <CountBadge count={openBugs || bugs.length} color={openBugs ? 'var(--c-red)' : 'var(--c-slate)'} /> : null
+          bugs.length ? <CountBadge count={withDev || waitingQa || bugs.length} color={withDev ? 'var(--c-red)' : waitingQa ? 'var(--c-amber)' : 'var(--c-slate)'} /> : null
         )}
         {tabBtn('comments', 'Comments')}
         {checklistItems.length > 0 && tabBtn('checklist', 'Checklist')}
@@ -1010,6 +1024,7 @@ export function DetailModal({
           isSubmitting={isSubmitting}
           onAddBug={onAddBug}
           onBugStatus={onBugStatus}
+          onVerifyMany={onVerifyMany ? (list) => onVerifyMany(release, list) : null}
           onBugResolve={onBugResolve}
           onBugCloseReview={onBugCloseReview}
           onDeleteBug={onDeleteBug}
@@ -1041,7 +1056,7 @@ export function DetailModal({
 
 /* the facts column of a build's page: what it is, who has it, how long it has
    waited, the WBS work it delivers, and Edit / Delete */
-function BuildFacts({ release, supersedesRelease, supersededByRelease, isAdmin, qaList, profilesById, isSubmitting, canEdit, canDelete, ownerLocked, onAssignQa, onEdit, onDelete, onOpenRelease }) {
+function BuildFacts({ release, supersedesRelease, supersededByRelease, isAdmin, qaList, profilesById, isSubmitting, canEdit, canDelete, ownerLocked, onAssignQa, onEdit, onDelete, onOpenRelease, canResubmit = false, onResubmit, bugLine = '' }) {
   const assigned = release.assignedQa ? profilesById[release.assignedQa] : null;
   const [linkedTasks, setLinkedTasks] = useState([]);
   useEffect(() => {
@@ -1102,6 +1117,15 @@ function BuildFacts({ release, supersedesRelease, supersededByRelease, isAdmin, 
               </li>
             ))}
           </ul>
+        </SideBox>
+      )}
+
+      {canResubmit && (
+        <SideBox title="Sent back by QA">
+          <div style={{ fontSize: 12, color: 'var(--color-text-secondary)', marginBottom: 10 }}>
+            {bugLine ? `${bugLine.charAt(0).toUpperCase()}${bugLine.slice(1)}.` : 'No bugs on this build.'} When the fixes are in, submit the new build; its bugs move onto it for QA to re-test.
+          </div>
+          <button style={{ ...primaryButton(isSubmitting), width: '100%' }} disabled={isSubmitting} onClick={onResubmit}>Submit the fixed build</button>
         </SideBox>
       )}
 
@@ -1299,11 +1323,13 @@ function BugsTab({
   isSubmitting,
   onAddBug,
   onBugStatus,
+  onVerifyMany = null,
   onBugResolve,
   onBugCloseReview,
   onDeleteBug,
 }) {
   const [show, setShow] = useState(false);
+  const [picked, setPicked] = useState(() => new Set()); // fixed bugs QA ticked to verify together
   const [form, setForm] = useState({
     title: '',
     description: '',
@@ -1399,6 +1425,15 @@ function BugsTab({
                 padding: 16,
                 background: 'var(--color-background-secondary)',
               }}
+              onPaste={(e) => {
+                const img = [...(e.clipboardData?.items || [])].find((it) => it.type.startsWith('image/'));
+                if (!img) return;
+                const blob = img.getAsFile();
+                if (!blob) return;
+                e.preventDefault();
+                const ext = (blob.type.split('/')[1] || 'png').replace('jpeg', 'jpg');
+                setFile(new File([blob], `screenshot-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}.${ext}`, { type: blob.type }));
+              }}
             >
               <Field label="Title">
                 <input
@@ -1488,13 +1523,24 @@ function BugsTab({
                   </div>
                 </Field>
               )}
-              <Field label="Screenshot (optional)">
-                <input
-                  type="file"
-                  accept="image/*"
-                  onChange={(e) => setFile(e.target.files[0] || null)}
-                  style={{ fontSize: 12 }}
-                />
+              <Field label={form.severity === 'critical' || form.severity === 'major' ? 'Screenshot (paste or choose a file)' : 'Screenshot (optional: paste or choose a file)'}>
+                {/* paste with Ctrl/Cmd+V anywhere in this form (audit stage 4) */}
+                <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    onChange={(e) => setFile(e.target.files[0] || null)}
+                    style={{ fontSize: 12 }}
+                  />
+                  {file ? (
+                    <span style={{ fontSize: 12, color: 'var(--color-text-secondary)' }}>
+                      {file.name || 'Pasted screenshot'} · {Math.max(1, Math.round(file.size / 1024))} KB{' '}
+                      <button type="button" onClick={() => setFile(null)} style={{ ...ghostButton, padding: '0 6px', minHeight: 0, fontSize: 12, border: 'none', background: 'transparent', color: 'var(--accent)' }}>Remove</button>
+                    </span>
+                  ) : (
+                    <span style={{ fontSize: 12, color: 'var(--color-text-tertiary)' }}>or press Ctrl/Cmd+V to paste one</span>
+                  )}
+                </div>
               </Field>
               <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
                 <button style={ghostButton} onClick={() => setShow(false)}>
@@ -1546,33 +1592,77 @@ function BugsTab({
                 onDelete={() => onDeleteBug(bug)}
               />
             );
-            const pendingVerify = bugs.filter((b) => b.carriedForward && b.status === 'fixed');
-            const carried = bugs.filter((b) => b.carriedForward && b.status !== 'fixed');
-            const fresh = bugs.filter((b) => !b.carriedForward);
-            const group = (label, list, hint) =>
-              list.length === 0 ? null : (
-                <div style={{ marginBottom: 16 }}>
-                  <div style={{ ...sideHead, marginBottom: 8, display: 'flex', gap: 8, alignItems: 'baseline' }}>
+            // grouped by where each bug waits, most severe and oldest first (audit stage 4);
+            // verified bugs are folded away so the ones needing work come first
+            const g = groupBugs(bugs);
+            const hints = {
+              dev: 'to fix',
+              clarify: 'a question is open on them',
+              decision: 'the developer proposed closing them; the Team Lead decides',
+              qa: 'fixed by the developer; QA re-tests them',
+            };
+            const carriedNote = (list) => {
+              const n = list.filter((b) => b.carriedForward).length;
+              return n ? ` · ${n} from a prior build` : '';
+            };
+            // QA ticks fixed bugs and verifies them together; reopening stays one by one
+            const canPick = !!onVerifyMany && isQA && !readOnly;
+            const togglePick = (id) => setPicked((prev) => { const n = new Set(prev); if (n.has(id)) n.delete(id); else n.add(id); return n; });
+            const renderPickable = (bug) => (
+              <div key={bug.id} style={{ display: 'flex', gap: 10, alignItems: 'flex-start' }}>
+                <input type="checkbox" aria-label={`Select ${bug.title} to verify`} checked={picked.has(bug.id)} onChange={() => togglePick(bug.id)} style={{ marginTop: 18 }} />
+                <div style={{ flex: 1, minWidth: 0 }}>{renderBug(bug)}</div>
+              </div>
+            );
+            const group = (key, label, list) => {
+              if (list.length === 0) return null;
+              const pickHere = canPick && key === 'qa';
+              const chosen = pickHere ? list.filter((b) => picked.has(b.id)) : [];
+              return (
+                <div key={key} style={{ marginBottom: 16 }}>
+                  <div style={{ ...sideHead, marginBottom: 8, display: 'flex', gap: 8, alignItems: 'baseline', flexWrap: 'wrap' }}>
                     {label} <span style={{ color: 'var(--color-text-tertiary)', fontWeight: 400 }}>· {list.length}</span>
-                    {hint && <span style={{ fontSize: 12, color: 'var(--color-text-tertiary)', fontWeight: 400 }}>{hint}</span>}
+                    <span style={{ fontSize: 12, color: 'var(--color-text-tertiary)', fontWeight: 400 }}>{hints[key]}{carriedNote(list)}</span>
+                    {pickHere && (
+                      <span style={{ marginLeft: 'auto', display: 'inline-flex', gap: 8, alignItems: 'center' }}>
+                        <button type="button" style={{ ...ghostButton, minHeight: 28, padding: '0 10px', fontSize: 12 }} onClick={() => setPicked(chosen.length === list.length ? new Set() : new Set(list.map((b) => b.id)))}>
+                          {chosen.length === list.length ? 'Clear' : 'Select all'}
+                        </button>
+                        <button type="button" style={{ ...primaryButton(!chosen.length || isSubmitting), minHeight: 28, padding: '0 10px', fontSize: 12 }} disabled={!chosen.length || isSubmitting}
+                          onClick={async () => { await onVerifyMany(chosen); setPicked(new Set()); }}>
+                          Verify selected{chosen.length ? ` (${chosen.length})` : ''}
+                        </button>
+                      </span>
+                    )}
                   </div>
-                  <BugList list={list} render={renderBug} />
+                  <BugList list={list} render={pickHere ? renderPickable : renderBug} />
                 </div>
               );
-            // if nothing was carried, keep the original flat list
-            if (!pendingVerify.length && !carried.length)
-              return <BugList list={fresh} render={renderBug} />;
+            };
             return (
               <>
-                {group('Pending verification', pendingVerify, 'fixed on a prior build — verify on this release')}
-                {group('Carried forward', carried, 'still unresolved from a prior build')}
-                {group('New this release', fresh)}
+                {BUG_STAGES.filter((st) => st.key !== 'done').map((st) => group(st.key, st.label, g[st.key]))}
+                {g.done.length > 0 && <VerifiedGroup list={g.done} render={renderBug} />}
               </>
             );
           })()}
         </>
       )}
     </>
+  );
+}
+
+/* verified bugs, folded away until asked for */
+function VerifiedGroup({ list, render }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div style={{ marginBottom: 16 }}>
+      <button type="button" onClick={() => setOpen((v) => !v)} style={{ ...ghostButton, width: '100%', justifyContent: 'space-between', display: 'flex' }} aria-expanded={open}>
+        <span>Verified · {list.length}</span>
+        <span style={{ color: 'var(--color-text-tertiary)' }}>{open ? 'Hide' : 'Show'}</span>
+      </button>
+      {open && <div style={{ marginTop: 12 }}><BugList list={list} render={render} /></div>}
+    </div>
   );
 }
 

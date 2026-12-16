@@ -1099,6 +1099,19 @@ export default function ReleaseTracker() {
     if (ok) refetchBugs();
   }
 
+  /* QA verifies several fixed bugs on one build together (audit stage 4) */
+  async function handleVerifyMany(release, list) {
+    if (!list.length || notAuthorized(release, 'qa')) return;
+    const ok = await run(async () => {
+      for (const bug of list) {
+        await api.updateBug(bug.id, { status: 'verified', resolution: 'Fixed', verified_at: new Date().toISOString(), verified_by_id: user.id });
+        await api.logBugHistory({ bug_id: bug.id, release_id: release.id, action: 'approved', previous_status: bug.status, new_status: 'verified', moved_by: user.id });
+        await reconcileWbsTaskForBug(release, bug);
+      }
+    }, `${list.length} bug${list.length === 1 ? '' : 's'} verified`);
+    if (ok) refetchBugs();
+  }
+
   async function handleBugResolve(release, bug, resolution) {
     // A plain developer's close is a *proposal*: park the bug in `pending_tl`
     // and ask the project's Team Lead to verify. QA / Team Lead / Admin close
@@ -1662,7 +1675,7 @@ export default function ReleaseTracker() {
                 onDeleteChecklistItem={handleDeleteChecklistItem}
                 onOpenBug={(id) => go(paths.bug(id))}
                 onOpenRelease={(id) => setSelectedId(id)}
-                onSubmit={() => setShowSubmit(true)}
+                onSubmit={canSubmit ? () => setShowSubmit(true) : null}
                 onAddMember={handleAddMember}
                 onUpdateMember={handleUpdateMember}
                 onRemoveMember={handleRemoveMember}
@@ -1680,6 +1693,12 @@ export default function ReleaseTracker() {
                 isSubmitting={isSubmitting}
                 onClose={() => setShowSubmit(false)}
                 onSubmit={handleCreateRelease}
+                prefillFrom={(() => {
+                  // /releases/new?from=<sent-back build>: start from that build (audit stage 4)
+                  const fromId = typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('from') : null;
+                  if (!fromId) return null;
+                  return releases.find((r) => r.id === fromId) || (mySentBackQ.data?.releases || []).find((r) => r.id === fromId) || null;
+                })()}
               />
             )}
 
@@ -1714,8 +1733,10 @@ export default function ReleaseTracker() {
                   onAssignQa={handleAssignQa}
                   onDelete={handleDeleteRelease}
                   onEdit={(r) => setEditingRelease(r)}
+                  onResubmit={(r) => go(paths.newRelease(r.id))}
                   onAddBug={handleAddBug}
                   onBugStatus={handleBugStatus}
+                  onVerifyMany={handleVerifyMany}
                   onBugResolve={handleBugResolve}
                   onBugCloseReview={handleBugCloseReview}
                   onDeleteBug={handleDeleteBug}
@@ -1732,6 +1753,7 @@ export default function ReleaseTracker() {
             {page === 'releases' && !showSubmit && !selectedId && (
               <ReleasesPage
                 scopeProjectIds={releasesScopeIds}
+                user={user}
                 openBugTotal={openBugTotal}
                 projects={scopedProjects}
                 projectsById={projectsById}

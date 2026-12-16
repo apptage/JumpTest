@@ -1789,8 +1789,10 @@ function releasesQuery(select, opts, { projectIds, project, platform, type }) {
 /* One page of releases, newest first. status 'all' hides closed ones, as the
    Releases page always has. searchProjectIds = projects whose name matches the
    search, worked out by the caller from the project list it already has. */
-export async function fetchReleasesPage({ projectIds = null, project, platform, type, status = 'all', search = '', searchProjectIds = [], offset = 0, limit = 20 }) {
-  let q = releasesQuery('*', { count: 'exact' }, { projectIds, project, platform, type });
+// mine: { submittedBy } (a developer's builds) or { tester } (a QA tester's builds), audit stage 4
+const onlyMine = (q, mine) => (mine?.submittedBy ? q.eq('submitted_by_id', mine.submittedBy) : mine?.tester ? q.eq('assigned_qa', mine.tester) : q);
+export async function fetchReleasesPage({ projectIds = null, project, platform, type, status = 'all', search = '', searchProjectIds = [], offset = 0, limit = 20, mine = null }) {
+  let q = onlyMine(releasesQuery('*', { count: 'exact' }, { projectIds, project, platform, type }), mine);
   q = status === 'all' ? q.neq('status', 'closed') : q.eq('status', status);
   const term = cleanTerm(search).replace(/^v+\s*/i, '');
   if (term) {
@@ -1808,11 +1810,11 @@ export async function fetchReleasesPage({ projectIds = null, project, platform, 
 }
 
 // count per release status for the chips, plus every release in scope (closed included)
-export async function fetchReleaseStatusCounts({ projectIds = null, project, platform, type, statuses }) {
+export async function fetchReleaseStatusCounts({ projectIds = null, project, platform, type, statuses, mine = null }) {
   const head = { count: 'exact', head: true };
   const [all, ...each] = await Promise.all([
-    releasesQuery('id', head, { projectIds }),
-    ...statuses.map((s) => releasesQuery('id', head, { projectIds, project, platform, type }).eq('status', s)),
+    onlyMine(releasesQuery('id', head, { projectIds }), mine),
+    ...statuses.map((s) => onlyMine(releasesQuery('id', head, { projectIds, project, platform, type }), mine).eq('status', s)),
   ]);
   const failed = [all, ...each].find((r) => r.error);
   if (failed) throw failed.error;

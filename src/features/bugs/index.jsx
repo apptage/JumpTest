@@ -70,8 +70,16 @@ export function BugsPage({
   const [feature, setFeature] = useState('all');
   const [project, setProject] = useUrlParam('project', 'all');
   const [team, setTeam] = useUrlParam('team', 'all');
-  const [developer, setDeveloper] = useUrlParam('developer', 'all');
-  const [qa, setQa] = useUrlParam('qa', 'all');
+  // Developers and QA start on their own bugs (audit stage 4); "Team" shows everyone's
+  const isDev = user?.role === 'Developer';
+  const isQa = user?.role === 'QA';
+  const [developer, setDeveloper] = useUrlParam('developer', isDev ? user.id : 'all');
+  const [qa, setQa] = useUrlParam('qa', isQa ? user.id : 'all');
+  const mine = (isDev && developer === user.id) || (isQa && qa === user.id);
+  const setMine = (on) => {
+    if (isDev) setDeveloper(on ? user.id : 'all');
+    if (isQa) setQa(on ? user.id : 'all');
+  };
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
   const [sort, setSort] = useState('newest');
@@ -231,7 +239,16 @@ export function BugsPage({
 
   return (
     <>
-      <PageHead title="Bugs" context={ctx} />
+      <PageHead
+        title="Bugs"
+        context={ctx}
+        actions={(isDev || isQa) ? (
+          <div role="group" aria-label="Whose bugs" className="seg">
+            <button type="button" aria-pressed={mine} className={mine ? 'on' : undefined} onClick={() => setMine(true)} title={isDev ? 'Bugs on builds you submitted' : 'Bugs on builds you test'}>Mine</button>
+            <button type="button" aria-pressed={!mine} className={!mine ? 'on' : undefined} onClick={() => setMine(false)}>Team</button>
+          </div>
+        ) : null}
+      />
 
       <ListPanel
         tabs={<StatusTabs label="Bug status" options={tabs} value={quick} onChange={setQuick} />}

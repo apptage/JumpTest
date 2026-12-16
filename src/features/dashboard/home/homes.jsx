@@ -952,7 +952,14 @@ export function DevHome({ user, teams, profiles, projects, scopeProjectIds, canS
   const [cell, setCell] = useState(null);
   const d = useHomeData({ scopeProjectIds, projects, profiles, period });
   const { ctx, projStats, loading } = d;
-  const me = useMemo(() => personStats(ctx, [user], { periodDays: period })[0], [ctx, user, period]);
+  const me0 = useMemo(() => personStats(ctx, [user], { periodDays: period })[0], [ctx, user, period]);
+  // my own workload and next delivery, by the same rules the Team Lead sees (audit stage 4);
+  // the "over 1.5 × team normal" rule needs the team, so it isn't applied here
+  const daily = useDailyWork([user.id]);
+  const me = useMemo(() => {
+    const row = { ...me0, daily: dailyFor(user.id, daily, ctx) };
+    return { ...row, w: workloadFor([row], { ctx, modules: d.modules, now: ctx.now }).get(user.id) };
+  }, [me0, daily.data, daily.days, ctx, d.modules, user.id]); // eslint-disable-line react-hooks/exhaustive-deps
   const team = teams.find((t) => t.id === user.teamId);
 
   const per = {};
@@ -999,12 +1006,15 @@ export function DevHome({ user, teams, profiles, projects, scopeProjectIds, canS
   };
   const rows = list.map((x) => ({ id: x.id, label: ctx.projectById[x.id].name, meta: `${projStats[x.id]?.blocking ?? 0} blocking on the project`, onOpen: () => nav.project(x.id), openTitle: 'Open the project', ref: x, cells: cols.map((c) => cellFor(x, c.key)) }));
 
-  // next up: sent back first, then the project with the most blocking bugs on me, then tasks
+  // next up: sent back first, then the project with the most blocking bugs on me, then tasks.
+  // A sent-back build whose bugs are all fixed waits for a new build, not for more fixing.
   const back = list.find((x) => x.sentBack);
+  const backLeft = back ? ctx.activeBugs.filter((b) => b.releaseId === back.oldestBack.id && ['open', 'in_progress', 'disputed'].includes(b.status)).length : 0;
   const bugsFirst = list.filter((x) => x.bugs).sort((a, b) => b.blocking - a.blocking || b.bugs - a.bugs)[0];
   const taskFirst = list.find((x) => x.active || x.tasks);
   let next = null;
-  if (back) next = { text: <>Fix and resubmit <b>{releaseLabel(ctx, back.oldestBack)}</b>. QA sent it back.</>, label: 'Open the build', onClick: () => nav.release(back.oldestBack.id) };
+  if (back && backLeft) next = { text: <>Fix {plural(backLeft, 'bug')} on <b>{releaseLabel(ctx, back.oldestBack)}</b>, then submit the fixed build. QA sent it back.</>, label: 'Open the build', onClick: () => nav.release(back.oldestBack.id) };
+  else if (back) next = { text: <>Every bug on <b>{releaseLabel(ctx, back.oldestBack)}</b> is fixed. Submit the fixed build so QA can re-test.</>, label: 'Submit the fixed build', onClick: () => nav.go(`/releases/new?from=${back.oldestBack.id}`) };
   else if (bugsFirst) next = { text: <>Fix your bugs on <b>{ctx.projectById[bugsFirst.id].name}</b> first: {bugsFirst.bugs} to fix, {bugsFirst.blocking} blocking.</>, label: 'Open my bugs there', onClick: () => nav.go(`/bugs?project=${bugsFirst.id}&developer=${user.id}`) };
   else if (taskFirst) next = { text: <>Carry on with your tasks on <b>{ctx.projectById[taskFirst.id].name}</b>: {taskFirst.tasks} open.</>, label: 'Open plan', onClick: () => nav.page('wbs') };
 
@@ -1046,6 +1056,12 @@ export function DevHome({ user, teams, profiles, projects, scopeProjectIds, canS
         empty={{ title: 'Nothing is waiting on you.', text: 'Bugs, sent-back builds and tasks appear here when they are yours.', action: <button type="button" style={ghostButton} onClick={() => nav.page('wbs')}>Open plan</button> }}
       />
       <Strip loading={loading} groups={[
+        { k: me.w?.status?.k || 'neutral', title: me.w?.status ? `My workload: ${me.w.status.label}` : 'My workload', items: [
+          me.w?.status ? { label: me.w.status.reason } : null,
+          me.w?.next ? { label: `Next delivery ${whenLine(me.w.next.iso)}`, detail: me.w.next.items.map((x) => (x.kind === 'escalation' ? `escalation, ${x.project.name}` : `${x.label}, ${x.project.name}`)).slice(0, 2).join(' · '), onClick: () => openPlan(nav, me.w.next.items[0].projectId) } : null,
+          me.daily ? { label: `Hours: ${daysLine(me.daily.list)}`, detail: 'day by day in My insights', onClick: () => nav.page('analytics') } : null,
+          me.w?.modules.nodate.length ? { label: `${plural(me.w.modules.nodate.length, 'module')} of mine with no delivery date`, detail: 'ask your Team Lead to date them' } : null,
+        ].filter(Boolean), empty: 'Nothing committed right now.' },
         { k: me.bugsToFix || me.sentBack ? 'risk' : 'good', title: 'Waiting on me', items: [
           me.sentBack ? { label: `${plural(me.sentBack, 'build')} sent back`, detail: 'fix and submit again', onClick: () => nav.go('/releases?status=sent_back') } : null,
           me.bugsToFix ? { label: `${plural(me.bugsToFix, 'bug')} to fix`, detail: `${me.blocking} blocking`, onClick: () => nav.go(`/bugs?developer=${user.id}`) } : null,

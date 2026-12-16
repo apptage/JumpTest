@@ -791,7 +791,8 @@ export function ProjectHub({
           { label: project.name },
         ] : [{ label: 'Projects', onClick: () => setSel(null) }, { label: project.name }];
         // the main button follows the tab: on Builds, submitting one is the next step
-        const submit = !isCms && onSubmit && (
+        // the same rule as the header's "Submit a build" (Developers, Team Leads, Admins): not for QA (audit stage 4)
+        const submit = !isCms && onSubmit && user?.role !== 'QA' && (
           <button style={activeTab === 'builds' ? primaryButton(false) : ghostButton} onClick={onSubmit}>Submit a build</button>
         );
         return (

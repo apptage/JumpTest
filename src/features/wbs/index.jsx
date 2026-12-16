@@ -808,7 +808,8 @@ function WbsItemRow({ item, qa, role, canManage, canEdit, profiles, bugs = [], m
         )}
       </div>
       <div role="cell" className="wbs-c-status">
-        {statusOptions.length === 0 ? (
+        {/* no other status to choose: show it as text, not a dropdown that does nothing (audit stage 4) */}
+        {statusOptions.filter((st) => st !== item.status).length === 0 ? (
           <WbsBadge status={item.status} />
         ) : (
           <select

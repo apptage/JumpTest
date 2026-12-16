@@ -37,7 +37,7 @@ export function routeParts(pathname) {
 export const paths = {
   releases: () => '/releases',
   release: (id, tab) => `/releases/${id}${tab && tab !== 'details' ? `/${tab}` : ''}`,
-  newRelease: () => '/releases/new',
+  newRelease: (fromId) => `/releases/new${fromId ? `?from=${encodeURIComponent(fromId)}` : ''}`,
   projects: () => '/projecthub',
   project: (id, tab, sub) => `/projecthub/${id}${tab && tab !== 'overview' ? `/${tab}` : ''}${sub ? `/${sub}` : ''}`,
   team: (id) => `/team/${id}`,
