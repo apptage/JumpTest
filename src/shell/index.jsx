@@ -218,7 +218,7 @@ export function AppHeader({
   navMode = 'full', menuOpen = false, onOpenMenu,
   unread, notifOpen, notifications, projects, releases, bugs, searchScopeIds = null, projectsById,
   onToggleNotif, onNotifClick, onMarkAllRead,
-  onSubmitClick, onNewProject, onInviteUser, onOpenRelease, onOpenProject, onNavigate, onSettings, onSignOut,
+  onSubmitClick, onNewProject, onInviteUser, onOpenRelease, onOpenProject, onNavigate, onSettings, onSignOut, onGo = null,
 }) {
   const [actionsOpen, setActionsOpen] = useState(false);
   const [acctOpen, setAcctOpen] = useState(false);
@@ -253,7 +253,7 @@ export function AppHeader({
 
       {/* global search */}
       <div className="hdr-search" style={{ flex: 1, display: 'flex', justifyContent: 'center', minWidth: 120, padding: '0 12px' }}>
-        <GlobalSearch projects={projects} releases={releases} bugs={bugs} scopeIds={searchScopeIds} projectsById={projectsById} onNavigate={onNavigate} onOpenProject={onOpenProject} onOpenRelease={onOpenRelease} />
+        <GlobalSearch projects={projects} releases={releases} bugs={bugs} scopeIds={searchScopeIds} projectsById={projectsById} onNavigate={onNavigate} onOpenProject={onOpenProject} onOpenRelease={onOpenRelease} onGo={onGo} />
       </div>
 
       {/* work timer: start / pause / stop, follows you across pages */}
@@ -419,7 +419,7 @@ export function SettingsPage({ user, team, onSignOut, reports }) {
 /* ================================================================== */
 /* releases / bugs: the loaded lists (legacy mode). When they're not given, the
    search asks the database instead, a moment after you stop typing. */
-function GlobalSearch({ projects, releases, bugs, scopeIds = null, projectsById, onNavigate, onOpenRelease, onOpenProject }) {
+function GlobalSearch({ projects, releases, bugs, scopeIds = null, projectsById, onNavigate, onOpenRelease, onOpenProject, onGo = null }) {
   const [q, setQ] = useState('');
   const [focused, setFocused] = useState(false);
   const [hi, setHi] = useState(0); // highlighted result, for the arrow keys
@@ -434,6 +434,15 @@ function GlobalSearch({ projects, releases, bugs, scopeIds = null, projectsById,
     staleTime: 30_000,
     placeholderData: keepPreviousData,
   });
+  // plan tasks too (audit stage 9)
+  const taskQ = useQuery({
+    queryKey: ['search', 'tasks', scopeIds ? [...scopeIds].sort().join(',') : 'all', remoteTerm],
+    queryFn: () => api.searchTasks(remoteTerm, scopeIds),
+    enabled: remoteTerm.length >= 2,
+    staleTime: 30_000,
+    placeholderData: keepPreviousData,
+  });
+  const taskList = remoteTerm === term ? taskQ.data || [] : [];
   const relList = remote ? (remoteTerm === term ? searchQ.data?.releases || [] : []) : releases;
   const bugList = remote ? (remoteTerm === term ? searchQ.data?.bugs || [] : []) : bugs;
 
@@ -447,7 +456,8 @@ function GlobalSearch({ projects, releases, bugs, scopeIds = null, projectsById,
           ...bugList
             .filter((b) => b.title.toLowerCase().includes(term))
             .slice(0, 5)
-            .map((b) => ({ key: 'b' + b.id, type: 'bug', id: b.releaseId, label: b.title, sub: 'Bug' })),
+            .map((b) => ({ key: 'b' + b.id, type: 'bug', id: b.releaseId, bugId: b.id, label: b.title, sub: 'Bug' })),
+          ...taskList.map((t) => ({ key: 't' + t.id, type: 'task', id: t.id, label: t.title, sub: [projectsById[t.projectId]?.name, t.module].filter(Boolean).join(' · ') || 'Task' })),
           ...projects
             .filter((p) => p.name.toLowerCase().includes(term))
             .slice(0, 4)
@@ -468,6 +478,8 @@ function GlobalSearch({ projects, releases, bugs, scopeIds = null, projectsById,
     setHi(0);
     setFocused(false);
     if (r.type === 'project') (onOpenProject ? onOpenProject(r.id) : onNavigate('projecthub'));
+    else if (r.type === 'task' && onGo) onGo(`/task/${r.id}`);
+    else if (r.type === 'bug' && onGo) onGo(`/bugs/${r.bugId}`);
     else onOpenRelease(r.id);
   }
 
@@ -479,8 +491,8 @@ function GlobalSearch({ projects, releases, bugs, scopeIds = null, projectsById,
       <input
         type="search"
         value={q}
-        placeholder="Search releases, bugs, projects…"
-        aria-label="Search releases, bugs and projects"
+        placeholder="Search builds, bugs, tasks, projects…"
+        aria-label="Search builds, bugs, tasks and projects"
         role="combobox"
         aria-expanded={open}
         aria-controls="global-search-results"
@@ -505,7 +517,7 @@ function GlobalSearch({ projects, releases, bugs, scopeIds = null, projectsById,
               style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '8px 12px', borderRadius: 8, cursor: 'pointer', fontSize: 13, background: i === hi ? 'var(--accent-soft)' : undefined }}
             >
               <span style={{ color: 'var(--color-text-tertiary)', display: 'inline-flex' }}>
-                {r.type === 'bug' ? <IconBug size={15} /> : r.type === 'project' ? <IconFolder size={15} /> : <IconUpload size={15} />}
+                {r.type === 'bug' ? <IconBug size={15} /> : r.type === 'project' || r.type === 'task' ? <IconFolder size={15} /> : <IconUpload size={15} />}
               </span>
               <span style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{r.label}</span>
               <span style={{ fontSize: 12, color: 'var(--color-text-tertiary)' }}>{r.sub}</span>

@@ -1533,6 +1533,25 @@ export default function ReleaseTracker() {
       .filter((p) => isExecutive || (p.teamId && p.teamId === myTeamId)),
   ];
 
+  // the Excel reports live in Insights (audit stage 9); Developers and QA get their own
+  const reportsNode = (canExportReports || user.role === 'QA' || user.role === 'Developer') ? (
+    <ReportsSection
+      selfOnly={!canExportReports}
+      scopeProjectIds={isExecutive ? null : [...reportProjectIds]}
+      user={user}
+      isAdmin={isExecutive}
+      projects={reportProjects}
+      releases={legacy ? reportReleases : undefined}
+      bugs={legacy ? reportBugs : undefined}
+      profiles={reportPeople}
+      teams={myTeams}
+      projectMembers={projectMembers}
+      projectsById={projectsById}
+      profilesById={profilesById}
+      showToast={showToast}
+    />
+  ) : null;
+
   return (
     <TimerProvider user={user} projects={timerProjects} showToast={showToast}>
         {/* The dark rail is the only chrome — brand, New menu, nav, notifications
@@ -1585,6 +1604,7 @@ export default function ReleaseTracker() {
               onMarkAllRead={handleMarkAllRead}
               onSubmitClick={() => setShowSubmit(true)}
               onNewProject={() => { go(paths.projects()); setNewProjectTick((n) => n + 1); }}
+              onGo={go}
               onOpenProject={(id) => setHubProjectId(id)}
               onInviteUser={() => setPage('users')}
               onOpenRelease={(id) => setSelectedId(id)}
@@ -1834,6 +1854,9 @@ export default function ReleaseTracker() {
                 nav={homeNav}
               />
             )}
+            {page === 'analytics' && canInsights && !analyticsMember && (insightsLevel || 'home') === 'home' && reportsNode && (
+              <div id="reports" style={{ marginTop: 24 }}>{reportsNode}</div>
+            )}
 
             {page === 'users' && canSeePeople && (
               <>
@@ -1889,22 +1912,12 @@ export default function ReleaseTracker() {
                 user={user}
                 team={myTeam}
                 onSignOut={handleSignOut}
-                reports={(canExportReports || user.role === 'QA' || user.role === 'Developer') && (
-                  <ReportsSection
-                    selfOnly={!canExportReports}
-                    scopeProjectIds={isExecutive ? null : [...reportProjectIds]}
-                    user={user}
-                    isAdmin={isExecutive}
-                    projects={reportProjects}
-                    releases={legacy ? reportReleases : undefined}
-                    bugs={legacy ? reportBugs : undefined}
-                    profiles={reportPeople}
-                    teams={myTeams}
-                    projectMembers={projectMembers}
-                    projectsById={projectsById}
-                    profilesById={profilesById}
-                    showToast={showToast}
-                  />
+                reports={reportsNode && (
+                  <section style={{ ...card, padding: 16 }}>
+                    <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 4 }}>Reports moved to Insights</div>
+                    <div style={{ fontSize: 12, color: 'var(--color-text-secondary)', marginBottom: 10 }}>The Excel reports now sit with the numbers they come from.</div>
+                    <button type="button" style={ghostButton} onClick={() => setPage('analytics')}>Open Insights → Reports</button>
+                  </section>
                 )}
               />
             )}

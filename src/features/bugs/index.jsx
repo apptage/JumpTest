@@ -10,6 +10,9 @@ import { PageHead, StatusTabs, ListPanel, FilterRow, SidePanel } from '@shared/l
 import { SkeletonList, DataTable } from '@shared/dashboard-kit.jsx';
 import { filterBugs } from '@shared/filters.js';
 import { useUrlParam } from '@shared/useUrlParam.js';
+import { byUrgency } from '@shared/bugStages.js';
+// with the developer → waiting for a decision → clarification → fixed → verified (same as list_bugs 'urgent')
+const STAGE_RANK = { open: 0, in_progress: 0, pending_tl: 1, disputed: 2, fixed: 3, verified: 4 };
 import { agingBugs, aggregateBugMetrics, bugWorkflow } from '@shared/bugMetrics.js';
 import { BugActions, ProposedCloseBanner, BugTimeline } from '@shared/bug-actions.jsx';
 import {
@@ -82,7 +85,8 @@ export function BugsPage({
   };
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
-  const [sort, setSort] = useState('newest');
+  // the most urgent first by default (audit stage 9); kept in the address
+  const [sort, setSort] = useUrlParam('sort', 'urgent');
   const [page, setPage] = useState(0);
   const [quick, setQuick] = useUrlParam('tab', 'all'); // status chip: all | needsDev | awaitingQa | verified | carried | aging
   const [more, setMore] = useState(false);   // secondary filters row
@@ -114,9 +118,11 @@ export function BugsPage({
   }, [globalRelById, server]);
 
   const filtered = filterBugs(bugs, bugFilter, { releaseById: globalRelById, projectById: projectsById }).sort((a, b) =>
-    sort === 'oldest'
-      ? new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime()
-      : new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+    sort === 'urgent'
+      ? (STAGE_RANK[a.status] ?? 4) - (STAGE_RANK[b.status] ?? 4) || byUrgency(a, b)
+      : sort === 'oldest'
+        ? new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime()
+        : new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
   );
   const metrics = aggregateBugMetrics(filtered);
   // aging = active bugs from the SAME filtered dataset, at/over SLA, oldest first
@@ -179,7 +185,7 @@ export function BugsPage({
   const anyFilter = crumbs.length > 0 || quick !== 'all';
   const resetAll = () => {
     setQ(''); setStatus('all'); setSev('all'); setPlatform('all'); setTag('all'); setFeature('all'); setProject('all');
-    setTeam('all'); setDeveloper('all'); setQa('all'); setFrom(''); setTo(''); setSort('newest'); setQuick('all'); setMore(false); setPage(0);
+    setTeam('all'); setDeveloper('all'); setQa('all'); setFrom(''); setTo(''); setSort('urgent'); setQuick('all'); setMore(false); setPage(0);
   };
 
   const [openBugId, setOpenBugId] = useState(null);
@@ -271,6 +277,7 @@ export function BugsPage({
                 {(projects || []).map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
               </select>
               <select aria-label="Sort" style={fSel} value={sort} onChange={(e) => setSort(e.target.value)}>
+                <option value="urgent">Most urgent first</option>
                 <option value="newest">Newest first</option>
                 <option value="oldest">Oldest first</option>
               </select>

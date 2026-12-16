@@ -2094,6 +2094,17 @@ export async function fetchOpenCmsTasksForProjects(projectIds) {
   }
 }
 
+/* plan tasks whose title matches (global search, audit stage 9); visibility follows RLS */
+export async function searchTasks(term, projectIds = null) {
+  const t = cleanTerm(term);
+  if (!t || t.length < 2) return [];
+  let q = supabase.from('wbs_items').select('id, title, module, project_id, status').ilike('title', `%${t}%`).neq('type', 'milestone').order('status').limit(6);
+  if (projectIds) q = q.in('project_id', projectIds.length ? projectIds : ['00000000-0000-0000-0000-000000000000']);
+  const { data, error } = await q;
+  if (error) return [];
+  return data.map((r) => ({ id: r.id, title: r.title, module: r.module || '', projectId: r.project_id, status: r.status }));
+}
+
 /* { "<user id>": { hours, hoursWeek, projectIds } }, or null when
    202611100006_time_and_wbs_totals.sql isn't applied (the caller falls back). */
 export async function fetchUserTimeTotals(userIds) {
