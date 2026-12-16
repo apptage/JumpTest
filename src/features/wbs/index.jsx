@@ -980,7 +980,7 @@ function ModuleCard({ group, state, bulk = [], timerTasks = [], canTime = null, 
         {(backendIds.length > 0 || assigneeIds.length > 0) && <span style={metaItem} title="Builds the API of this module">Backend <b style={{ color: 'var(--color-text-secondary)', fontWeight: 600 }}>{backendLabel}</b></span>}
         <span style={{ flex: 1 }} />
         {!collapsed && canManage && !adderOpen && <button style={{ ...linkBtn, color: 'var(--brand)' }} onClick={() => setAdderOpen(true)}>+ Add task</button>}
-        {timerTasks.length > 1 && <StartWorkButton label="Start module" projectId={timerTasks[0].projectId} work={multiWork(timerTasks)} />}
+        {timerTasks.length > 1 && <StartWorkButton label="Start timer on module" projectId={timerTasks[0].projectId} work={multiWork(timerTasks)} />}
         {canCompleteAll && !allDone && (
           <button onClick={() => onCompleteAll(group)} style={{ ...linkBtn, color: 'var(--tone-success-fg)' }}>
             {sqaSignsOff ? '✓ Approve all' : '✓ Complete all'}

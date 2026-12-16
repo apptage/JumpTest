@@ -59,7 +59,7 @@ const WBS_STATUS_HELP = {
 const WBS_READ_HELP = [
   ['Total items', 'every feature or task we’re tracking: the agreed scope plus improvements, your feedback, upsells, design, marketing and ongoing support. Milestones are listed separately and aren’t counted.'],
   ['Interface progress bars', 'how far each part of the product is, such as the Mobile App or Web App, counting completed items only.'],
-  ['Overall project progress', 'the share of all work that’s finished, including reported bugs. New requests lower it until they’re done, and items still in progress or in QA aren’t counted yet, so it can trail behind visible activity.'],
+  ['Overall project progress', 'the share of all work that’s finished, including reported bugs (so its total is the items plus the bugs reported). New requests lower it until they’re done, and items still in progress or in QA aren’t counted yet, so it can trail behind visible activity.'],
   ['Work type filter', 'shows one type of work at a time, such as your feedback or upsell modules.'],
   ['Platform sections', 'work is grouped by platform (e.g. Mobile App), then by feature area. Completion is the target date to finish building that platform; Deployment is when it’s planned to go live.'],
   ['Feature-area % and Target', 'the % shows how many items in that group are completed; Target is the latest estimated finish date among them.'],
@@ -117,6 +117,8 @@ function ClientWbsView({ wbs, platformTargets = [], bugCounts, showBugCounts, on
     { key: 'in_qa', label: 'In QA', value: byStatus('in_qa'), color: 'var(--tone-warning-fg)' },
     { key: 'completed', label: 'Completed', value: byStatus('completed'), color: 'var(--tone-success-fg)' },
     ...(byStatus('blocked') ? [{ key: 'blocked', label: 'Blocked', value: byStatus('blocked'), color: 'var(--danger)' }] : []),
+    // the overall progress counts reported bugs too: show them so the totals add up (audit stage 8)
+    ...(bugTotal ? [{ key: 'bugs', label: 'Bugs reported', value: bugTotal }] : []),
   ];
 
   const work = allWork.filter(
@@ -215,6 +217,10 @@ function ClientWbsView({ wbs, platformTargets = [], bugCounts, showBugCounts, on
         const tgt = targetMap[pk];
         const comp = fmtDate(tgt?.completionDate);
         const dep = fmtDate(tgt?.deploymentDate);
+        // a date that passed with work still open says so (audit stage 8)
+        const today = new Date().toISOString().slice(0, 10);
+        const openHere = Object.values(groups[pk] || {}).flat().some((t) => t.status !== 'completed');
+        const passed = (d) => !!d && String(d).slice(0, 10) < today && openHere;
         const showName = Object.keys(groups).length > 1 || pk !== 'General';
         const showDates = comp || dep;
         return (
@@ -224,8 +230,8 @@ function ClientWbsView({ wbs, platformTargets = [], bugCounts, showBugCounts, on
               {showName ? <div style={{ ...sideHead }}>{pk}</div> : <span />}
               {showDates && (
                 <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap' }}>
-                  {comp && <span style={{ fontSize: 12, color: 'var(--color-text-secondary)' }}>Completion: <strong style={{ color: 'var(--color-text-primary)', fontWeight: 600 }}>{comp}</strong></span>}
-                  {dep && <span style={{ fontSize: 12, color: 'var(--color-text-secondary)' }}>Deployment: <strong style={{ color: 'var(--color-text-primary)', fontWeight: 600 }}>{dep}</strong></span>}
+                  {comp && <span style={{ fontSize: 12, color: 'var(--color-text-secondary)' }}>Completion: <strong style={{ color: passed(tgt.completionDate) ? 'var(--danger)' : 'var(--color-text-primary)', fontWeight: 600 }}>{comp}{passed(tgt.completionDate) ? ' · passed' : ''}</strong></span>}
+                  {dep && <span style={{ fontSize: 12, color: 'var(--color-text-secondary)' }}>Deployment: <strong style={{ color: passed(tgt.deploymentDate) ? 'var(--danger)' : 'var(--color-text-primary)', fontWeight: 600 }}>{dep}{passed(tgt.deploymentDate) ? ' · passed' : ''}</strong></span>}
                 </div>
               )}
             </div>

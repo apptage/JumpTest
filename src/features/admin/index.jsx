@@ -568,7 +568,7 @@ export function UsersTab({
     <div className="anim-in">
       <PageHead
         title="People"
-        context={<><strong className="tnum">{current.length}</strong> people · {teams.length} teams{leftPeople.length ? ` · ${leftPeople.length} left` : ''}</>}
+        context={<><strong className="tnum">{current.length}</strong> people · {(() => { const n = new Set(current.map((p) => p.teamId).filter(Boolean)).size; return `${n} team${n === 1 ? '' : 's'}`; })()}{leftPeople.length ? ` · ${leftPeople.length} left` : ''}</>}
       />
 
       {isAdmin && <div style={{ marginBottom: 12 }}><CreateUserForm teams={teams} isSubmitting={isSubmitting} onCreateUser={onCreateUser} /></div>}
@@ -979,7 +979,8 @@ export function ProjectsTab({
         </select>
       )}
       <select style={fSel} aria-label="Project parts" value={PART_FILTERS.some(([k]) => k === f.type) ? f.type : 'all'} onChange={(e) => setF('type', e.target.value)}>
-        {PART_FILTERS.map(([k, label]) => <option key={k} value={k}>{k === 'all' ? label : `${label} (${typeCount(k)})`}</option>)}
+        {/* options that match nothing are left out (the chosen one always stays) (audit stage 8) */}
+        {PART_FILTERS.filter(([k]) => k === 'all' || k === f.type || typeCount(k) > 0).map(([k, label]) => <option key={k} value={k}>{k === 'all' ? label : `${label} (${typeCount(k)})`}</option>)}
       </select>
       <select style={fSel} aria-label="Builds" value={f.status} onChange={(e) => setF('status', e.target.value)}>
         {PROJECT_STATUS_FILTERS.map(([k, label]) => {
@@ -1263,8 +1264,9 @@ function ProjectTableRow({ r, wbsLoading, showTeam, isSubmitting, onOpen, onSett
         )}
       </td>
       <td className="hide-phone" style={{ whiteSpace: 'nowrap' }}>
-        <div className="tnum" title={startGuess ? 'No start date set: showing when the project was created' : 'Start date'}>{start || '—'}{start && startGuess ? '*' : ''}</div>
-        <div className="tnum" style={sub} title={target && targetGuess ? 'No target date set: showing the latest WBS completion milestone' : 'Target completion'}>→ {target || '—'}{target && targetGuess ? '*' : ''}</div>
+        {/* no guessed dates: the created date was the import day on most projects (audit stage 8) */}
+        <div className="tnum" title="Start date">{start && !startGuess ? start : <span className="ps-muted">Start not set</span>}</div>
+        <div className="tnum" style={sub} title={target && targetGuess ? 'No target date set: this is the latest WBS completion milestone' : 'Target completion'}>→ {target || '—'}{target && targetGuess ? ' (milestone)' : ''}</div>
       </td>
       <td className="hide-laptop" style={{ minWidth: 150 }}>
         {isCms ? (
@@ -1387,9 +1389,9 @@ function ProjectCard({ r, wbsLoading, isSubmitting, onOpen, onSettings, onDelete
       <div style={{ ...sub, marginTop: -4, height: 16 }} title={health?.reason || undefined}>{health?.reason || ''}</div>
 
       <div style={line}>
-        <span>Start <span style={strong} title={startGuess ? 'No start date set: showing when the project was created' : undefined}>{start || '—'}{start && startGuess ? '*' : ''}</span></span>
+        <span>Start <span style={strong}>{start && !startGuess ? start : 'not set'}</span></span>
         <span aria-hidden="true" style={muted}>→</span>
-        <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>Est. completion <span style={strong} title={target && targetGuess ? 'No target date set: showing the latest WBS completion milestone' : undefined}>{target || '—'}{target && targetGuess ? '*' : ''}</span></span>
+        <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>Est. completion <span style={strong} title={target && targetGuess ? 'No target date set: this is the latest WBS completion milestone' : undefined}>{target || '—'}{target && targetGuess ? ' (milestone)' : ''}</span></span>
       </div>
 
       {isCms ? (
@@ -1665,7 +1667,7 @@ export function EditProjectModal({ project, isAdmin = false, allProjects = [], c
             <input id="edit-project-target" type="date" style={{ ...inputStyle, borderColor: datesBad ? 'var(--c-red)' : undefined }} value={edit.targetDate} min={edit.startDate || undefined} onChange={(e) => set('targetDate', e.target.value)} />
           </div>
           <div style={{ gridColumn: '1 / -1', fontSize: 12, color: datesBad ? 'var(--c-red)' : 'var(--color-text-tertiary)' }}>
-            {datesBad ? 'Estimated completion can’t be before the start date.' : 'Shown on the project card. Left empty, the card uses the created date and the latest WBS completion milestone (marked *).'}
+            {datesBad ? 'Estimated completion can’t be before the start date.' : 'Shown on the project card. Left empty, the card says "not set" for the start and shows the latest WBS completion milestone, marked (milestone).'}
           </div>
         </div>
         {isAdmin && isCmsProject(project) && (

@@ -188,7 +188,8 @@ export function BugsPage({
   const tabs = [
     { key: 'all', label: 'All', count: val(wf.total) },
     { key: 'needsDev', label: 'With the developer', count: val(wf.needsDev) },
-    { key: 'awaitingQa', label: 'Fixed, waiting for a check', count: val(wf.awaitingQa) },
+    // fixed bugs waiting for QA and closes waiting for the lead's decision (audit stage 8: say both)
+    { key: 'awaitingQa', label: 'Waiting for QA or a decision', count: val(wf.awaitingQa) },
     { key: 'verified', label: 'Verified', count: val(wf.verified) },
     { key: 'aging', label: 'Overdue', count: val(agingCount), sep: true },
     { key: 'carried', label: 'Left over from a previous build', count: val(carried) },

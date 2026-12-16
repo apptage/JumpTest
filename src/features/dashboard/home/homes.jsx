@@ -394,6 +394,11 @@ function projectHeadline(s) {
   const reason = (s.health.reason || '').replace(/(\d+) (critical|major)( and \d+ (?:critical|major))? bugs? open/g, (m) => m.replace(/ open$/, ' not fixed yet'));
   return { k: RISK_K[s.health.tone] || 'neutral', label: s.health.label, reason };
 }
+/* one line for a project row: the headline status and its reason */
+function headLine(s) {
+  const h = projectHeadline(s);
+  return h.reason ? `${h.label} · ${h.reason}` : h.label;
+}
 function bugGroupsRows(list, nav) {
   const g = groupBugs(list);
   return BUG_STAGES.filter((st) => st.key !== 'done' && g[st.key].length).map((st) => ({ st, rows: g[st.key].map((b) => bugItem(b, nav)) }));
@@ -1023,7 +1028,8 @@ export function ExecHome({ user, teams, profiles, projects, canSubmit, onSubmit,
         ),
         rows: list.sort((a, b) => isEscalated(b.project) - isEscalated(a.project) || (a.risk?.rank ?? 9) - (b.risk?.rank ?? 9) || rank(b) - rank(a)).map((s) => ({
           id: s.id, label: s.project.name, onOpen: () => nav.project(s.id), openTitle: 'Open the project',
-          meta: isEscalated(s.project) ? `▲ ${escalationLine(s.project.escalation)}` : s.health ? s.health.reason : s.tasks ? `${N(s.tasks)} plan tasks` : 'No plan', ref: s,
+          // one headline per row, the same the side panel opens with (audit stage 8)
+          meta: headLine(s), ref: s,
           cells: cols.map((c) => projectCell(s, c.key, mx, range)),
         })),
       };
@@ -1218,7 +1224,7 @@ export function LeadHome({ user, teams, profiles, projects, scopeProjectIds, can
     const list = projs.filter((s) => s.open > 0 || s.overdue.length || isEscalated(s.project) || s.deliv?.modules.length)
       .sort((a, b) => isEscalated(b.project) - isEscalated(a.project) || (a.risk?.rank ?? 9) - (b.risk?.rank ?? 9) || (b.deliv?.overdue.length || 0) - (a.deliv?.overdue.length || 0) || b.inQa * 100 + b.blocking - (a.inQa * 100 + a.blocking));
     const mx = { blocking: maxOf(list, 'blocking'), inQa: maxOf(list, 'inQa'), decisions: maxOf(list, 'decisions'), overdue: 0 };
-    rows = list.map((s) => ({ id: s.id, label: s.project.name, meta: [isEscalated(s.project) ? `▲ ${escalationLine(s.project.escalation)}` : null, s.tasks ? `${N(s.tasks)} plan tasks` : 'No plan'].filter(Boolean).join(' · '), onOpen: () => nav.project(s.id), openTitle: 'Open the project', ref: s, cells: cols.map((c) => projectCell(s, c.key, mx, range)) }));
+    rows = list.map((s) => ({ id: s.id, label: s.project.name, meta: headLine(s), onOpen: () => nav.project(s.id), openTitle: 'Open the project', ref: s, cells: cols.map((c) => projectCell(s, c.key, mx, range)) }));
   }
 
   const support = ps.filter((r) => r.w?.status?.key === 'overloaded').map((r) => ({ label: r.name, detail: r.w.status.reason, onClick: () => nav.person(r.id) }));

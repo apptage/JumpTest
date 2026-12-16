@@ -83,6 +83,10 @@ function cell(key, { cur, prev }, qa, mx) {
     if (!v && !p) return C('neutral', 'None', '0', 'found', 'No bugs reported in either period', 0);
     if (!v && !cur.submitted && !cur.decidedN) return C('neutral', 'None', '0', 'found', `No builds tested · ${N(p)} the period before`, 0);
     if (v > p) return C('warn', 'More', N(v), 'found', sub, meter(v, mx.found));
+    // fewer bugs only counts as good when about as much was tested (audit stage 8)
+    if (v < p && (prev.decidedN || 0) > 0 && (cur.decidedN || 0) < prev.decidedN / 2) {
+      return C('neutral', 'Less tested', N(v), 'found', `${N(cur.decidedN || 0)} builds decided vs ${N(prev.decidedN)} before · ${change(v, p)}`, meter(v, mx.found));
+    }
     if (v < p) return C('good', 'Fewer', N(v), 'found', sub, meter(v, mx.found));
     return C('neutral', 'Steady', N(v), 'found', sub, meter(v, mx.found));
   }

@@ -326,7 +326,7 @@ alerts (from the same notifications as stage 1) · scheduled report emails (from
 | 28 | Project grid cards show 6 boxes of numbers | Admin | 8 |
 | 29 | "26 Jun 26*" on every project, asterisk unexplained | Admin | 8 |
 | 30 | Filter options with 0 shown | Developer, Admin | 8 |
-| 31 | Health complains about a Mobile date on a Web-only project | Admin (Align Folks) | 8 |
+| 31 | Health complains about a Mobile date on a Web-only project — **corrected 17 Dec:** its plan really has Mobile App work; the project's parts setting is wrong. Not a health bug: listed for cleanup | Admin (Align Folks) | 11 |
 | 32 | "11 people · 4 teams" for a lead with one team; decisions counted as "Fixed" | Lead | 8 |
 | 33 | "Start module" sounds like starting the work | QA | 8 |
 | 34 | Several status vocabularies with different colours | All | 8, 13 |
