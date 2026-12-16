@@ -31,7 +31,7 @@ function matchBug(b, rel, proj, f, term) {
   if (!any(f.project) && rel.projectId !== f.project) return false;
   if (!any(f.team) && (proj?.teamId || '') !== f.team) return false;
   if (!any(f.environment) && (rel.environment || 'Production') !== f.environment) return false;
-  if (!any(f.developer) && rel.submittedById !== f.developer) return false;
+  if (!any(f.developer) && (b.assignedTo || rel.submittedById) !== f.developer) return false;
   if (!any(f.qa) && rel.assignedQa !== f.qa) return false;
   if (f.from && (b.createdAt || '').slice(0, 10) < f.from) return false;
   if (f.to && (b.createdAt || '').slice(0, 10) > f.to) return false;

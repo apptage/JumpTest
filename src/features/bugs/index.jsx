@@ -193,7 +193,7 @@ export function BugsPage({
     { key: 'aging', label: 'Overdue', count: val(agingCount), sep: true },
     { key: 'carried', label: 'Left over from a previous build', count: val(carried) },
   ];
-  const owner = (b) => relById[b.releaseId]?.submittedBy || '';
+  const owner = (b) => (b.assignedTo ? profilesById[b.assignedTo]?.name || '' : relById[b.releaseId]?.submittedBy || '');
 
   const columns = [
     {
@@ -374,7 +374,7 @@ export function BugsPage({
 
 /* a bug's description, timeline and actions — a drawer from the list, or the
    bug's own page (/bugs/<id>) */
-function BugDetails({ bug, rel, proj, reporter, proposerName, releasesById, user, isSubmitting, onClose, onOpenRelease = null, variant = 'drawer', onBugStatus, onBugResolve, onBugCloseReview, onDeleteBug }) {
+function BugDetails({ bug, rel, proj, reporter, proposerName, releasesById, user, isSubmitting, onClose, onOpenRelease = null, variant = 'drawer', onBugStatus, onBugResolve, onBugCloseReview, onDeleteBug, profilesById = {}, onAssign = null, assignErr = '' }) {
   const canAct = !!rel && !isReadOnly(rel) && !!user;
   const isManagerRole = managesProject(user, proj);
   const isDev = canAct && (user?.role === 'Developer' || user?.role === 'Team Lead' || user?.role === 'Admin');
@@ -462,7 +462,26 @@ function BugDetails({ bug, rel, proj, reporter, proposerName, releasesById, user
                 : ver}
               <div className="ps-muted" style={{ fontSize: 12 }}>{rel.platform}{rel.environment ? ` · ${rel.environment}` : ''}</div>
             </dd>
-            {rel.submittedBy && <><dt>Developer</dt><dd>{rel.submittedBy}</dd></>}
+            {/* who fixes it: assigned developer, else the build's submitter; the project's lead can change it (audit stage 6) */}
+            <dt>Developer</dt>
+            <dd>
+              {onAssign && managesProject(user, proj) && !isReadOnly(rel) ? (
+                <select
+                  aria-label="Who fixes this bug"
+                  style={{ ...filterSelect, minWidth: 0, width: '100%' }}
+                  value={bug.assignedTo || ''}
+                  disabled={isSubmitting}
+                  onChange={(e) => onAssign(bug, rel, e.target.value || null)}
+                >
+                  <option value="">{rel.submittedBy ? `${rel.submittedBy} (submitted the build)` : 'Whoever submitted the build'}</option>
+                  {Object.values(profilesById)
+                    .filter((p) => (p.role === 'Developer' || p.role === 'Team Lead') && !p.leftAt && p.id !== rel.submittedById && (!proj?.teamId || p.teamId === proj.teamId))
+                    .sort((a, b) => a.name.localeCompare(b.name))
+                    .map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+                </select>
+              ) : (bug.assignedTo ? profilesById[bug.assignedTo]?.name || 'Someone' : rel.submittedBy || '—')}
+              {assignErr && <div role="alert" style={{ fontSize: 12, color: 'var(--danger)', marginTop: 4 }}>{assignErr}</div>}
+            </dd>
           </>
         )}
         <dt>Reported</dt><dd>{reporter || '—'}<div className="ps-muted" style={{ fontSize: 12 }}>{humanizeSince(bug.createdAt)} ago</div></dd>
@@ -498,6 +517,7 @@ function BugDetails({ bug, rel, proj, reporter, proposerName, releasesById, user
 /* /bugs/<id>: loads the bug on its own, so a shared or refreshed link works */
 export function BugPage({ bugId, projectsById, profilesById, user, isSubmitting, onClose, onOpenRelease, onBugStatus, onBugResolve, onBugCloseReview, onDeleteBug }) {
   const q = useQuery({ queryKey: ['bugs', 'detail', bugId], queryFn: () => api.fetchBugDetail(bugId), enabled: !!bugId });
+  const [assignErr, setAssignErr] = useState('');
   if (q.isPending) return <div style={{ padding: 24, color: 'var(--color-text-tertiary)' }}>Loading bug…</div>;
   const d = q.data;
   if (!d) return <PageHeader title="Bug not found" subtitle="It may have been deleted, or it is outside your projects." />;
@@ -521,6 +541,12 @@ export function BugPage({ bugId, projectsById, profilesById, user, isSubmitting,
       onBugResolve={after(onBugResolve)}
       onBugCloseReview={after(onBugCloseReview)}
       onDeleteBug={async (b) => { await onDeleteBug(b); onClose(); }}
+      profilesById={profilesById}
+      assignErr={assignErr}
+      onAssign={async (b, r, id) => {
+        setAssignErr('');
+        try { await api.setBugDeveloper(b, r, id, user); q.refetch(); } catch (e) { setAssignErr(e.message || 'Could not change the developer'); }
+      }}
     />
   );
 }

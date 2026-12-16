@@ -27,7 +27,8 @@ export function buildContext({ releases, bugs, projects, profiles, tasks = [], n
   return { releases, bugs, projects, profiles, tasks, now, releaseById, projectById, profileById, live, activeBugs, activeReleases };
 }
 
-export const bugOwnerId = (ctx, b) => ctx.releaseById[b.releaseId]?.submittedById || null;
+// who fixes a bug: the developer it's assigned to, else whoever submitted its build (audit stage 6)
+export const bugOwnerId = (ctx, b) => b.assignedTo || ctx.releaseById[b.releaseId]?.submittedById || null;
 export const isBlockingBug = (b) => isActiveBug(b) && isBlockingSeverity(b.severity);
 const needsDevWork = (b) => b.status === 'open' || b.status === 'in_progress';
 export const releaseLabel = (ctx, r) => `${ctx.projectById[r.projectId]?.name || 'Project'} v${String(r.version || '').replace(/^v/i, '')}`;

@@ -136,7 +136,18 @@ export function mapBug(b) {
     createdBy: b.created_by,
     createdById: b.created_by_id,
     createdAt: b.created_at,
+    assignedTo: b.assigned_to || null, // who fixes it; null = whoever submitted the build (audit stage 6)
   };
+}
+
+/* the project's Team Lead / PM / Admin changes who fixes a bug (audit stage 6);
+   recorded in the bug's history and the developer is told */
+export async function setBugDeveloper(bug, release, userId, byUser) {
+  const { error } = await supabase.from('bugs').update({ assigned_to: userId || null }).eq('id', bug.id);
+  if (error) throw error;
+  await logBugHistory({ bug_id: bug.id, release_id: release.id, action: 'assigned', previous_status: bug.status, new_status: bug.status, moved_by: byUser.id, notes: userId ? 'developer changed' : 'developer reset to the build\'s submitter' });
+  const to = userId || release.submittedById;
+  if (to && to !== byUser.id) await notify([to], { type: 'bug_assigned', title: 'Bug assigned to you', message: `${byUser.name} gave you the bug "${bug.title}" (v${release.version})`, releaseId: release.id, bugId: bug.id });
 }
 
 export function mapComment(c) {

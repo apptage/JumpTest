@@ -130,11 +130,15 @@ function NewTaskList({ title, items, modulesByTrack = {}, tracks = ['scope'], on
   );
 }
 
+/* 1.2.3, v1.2, 1.0.0+14, 1.0.7 (32), 1.0.0 + 13 */
+const VERSION_RE = /^v?\d+(\.\d+){0,3}(\s?[+(]\s?[0-9A-Za-z.]+\)?)?$/;
+
 export function SubmitModal({ projects, sentBackReleases = [], bugs = [], isSubmitting, onClose, onSubmit, variant = 'modal', prefillFrom = null }) {
   const projectById = (id) => projects.find((x) => x.id === id);
   // a sent-back build's "Submit the fixed build" starts from that build (audit stage 4)
   const from = prefillFrom && projects.some((x) => x.id === prefillFrom.projectId) ? prefillFrom : null;
-  const firstProject = from ? projectById(from.projectId) : projects[0];
+  // CMS-only projects don't get builds (audit stage 6)
+  const firstProject = from ? projectById(from.projectId) : (projects.find((p) => p.type !== 'cms') || projects[0]);
   const initPlatform = from?.platform && RELEASE_TYPES_BY_PLATFORM[from.platform]
     ? from.platform
     : firstProject
@@ -329,8 +333,12 @@ export function SubmitModal({ projects, sentBackReleases = [], bugs = [], isSubm
       : wbsMode === 'create'
       ? validNewItems.length === 0 || validNewItems.some((n) => !n.module.trim())
       : !form.releaseNotes.trim(); // 'skip' → plain release needs notes
+  // version (audit stage 6): a number like 1.2.3 or 1.2.3+45 / 1.2.3 (45); required for
+  // mobile builds, suggested for web links (one team names web releases by date)
+  const versionOk = VERSION_RE.test(form.version.trim());
+  const versionBad = !!form.version.trim() && !versionOk && form.platform === 'Mobile';
   const invalid =
-    !form.projectId || !form.version.trim() || componentBad || !!linkErr || wbsInvalid;
+    !form.projectId || !form.version.trim() || versionBad || componentBad || !!linkErr || wbsInvalid;
 
   function submit() {
     if (invalid) return;
@@ -374,7 +382,7 @@ export function SubmitModal({ projects, sentBackReleases = [], bugs = [], isSubm
           value={form.projectId}
           onChange={(e) => selectProject(e.target.value)}
         >
-          {projects.map((p) => (
+          {projects.filter((p) => p.type !== 'cms' || p.id === form.projectId).map((p) => (
             <option key={p.id} value={p.id}>
               {p.name} ({projectPartsLabel(p)})
             </option>
@@ -437,11 +445,17 @@ export function SubmitModal({ projects, sentBackReleases = [], bugs = [], isSubm
         <div style={{ flex: 1 }}>
           <Field label="Version">
             <input
-              style={inputStyle}
+              style={{ ...inputStyle, ...(versionBad ? { borderColor: 'var(--danger)' } : {}) }}
               value={form.version}
-              placeholder="e.g. 2.4.3"
+              placeholder="e.g. 2.4.3 or 2.4.3+45"
+              aria-invalid={versionBad || undefined}
               onChange={(e) => set('version', e.target.value)}
             />
+            {form.version.trim() && !versionOk && (
+              <div style={{ fontSize: 12, marginTop: 4, color: versionBad ? 'var(--danger)' : 'var(--color-text-tertiary)' }}>
+                {versionBad ? 'Use the app’s version number, e.g. 2.4.3 or 2.4.3+45.' : 'Tip: a version number (2.4.3) makes builds easier to tell apart.'}
+              </div>
+            )}
           </Field>
         </div>
         <div style={{ flex: 1 }}>
@@ -1388,7 +1402,18 @@ function BugsTab({
   // no new bugs once the release has left the QA gate (approved or closed)
   const noNewBugs = release.status === 'approved' || readOnly;
   const wbsBug = wbsEnabled && releaseTasks.length > 0;
-  const invalid = !form.title.trim() || (wbsBug && !form.wbsTaskId);
+  // a bug a developer can act on (audit stage 6): a real title, the steps and what was
+  // expected vs what happened, and a screenshot for critical and major bugs
+  const words = form.title.trim().split(/\s+/).filter(Boolean).length;
+  const needShot = form.severity === 'critical' || form.severity === 'major';
+  const problems = [
+    words < 3 ? 'Give the bug a title of at least 3 words (what, where)' : null,
+    !(form.steps || '').trim() ? 'Write the steps to reproduce' : null,
+    !(form.actual || '').trim() ? 'Say what happened instead' : null,
+    needShot && !file ? 'Add a screenshot (critical and major bugs need one)' : null,
+    wbsBug && !form.wbsTaskId ? 'Pick the task this bug is against' : null,
+  ].filter(Boolean);
+  const invalid = problems.length > 0;
 
   // people a developer may tag: same team's QA + Team Lead
   const tagTeamId = user.teamId || projectTeamId || null;
@@ -1415,8 +1440,15 @@ function BugsTab({
 
   function submit() {
     if (invalid) return;
-    onAddBug(release, form, file);
-    setForm({ title: '', description: '', severity: 'major', feature: '', tags: [], wbsTaskId: '' });
+    // one description, with headed parts (old bugs keep their single description)
+    const description = [
+      `Steps to reproduce:\n${form.steps.trim()}`,
+      (form.expected || '').trim() ? `Expected:\n${form.expected.trim()}` : null,
+      `What happened:\n${form.actual.trim()}`,
+      (form.description || '').trim() ? `Notes:\n${form.description.trim()}` : null,
+    ].filter(Boolean).join('\n\n');
+    onAddBug(release, { ...form, description }, file);
+    setForm({ title: '', description: '', steps: '', expected: '', actual: '', severity: 'major', feature: '', tags: [], wbsTaskId: '' });
     setFile(null);
     setShow(false);
   }
@@ -1457,16 +1489,33 @@ function BugsTab({
                 <input
                   style={inputStyle}
                   value={form.title}
-                  placeholder="Short summary"
+                  placeholder="What breaks, and where: e.g. Checkout button does nothing on iOS"
                   onChange={(e) => set('title', e.target.value)}
                 />
               </Field>
-              <Field label="Description">
+              <Field label="Steps to reproduce">
                 <textarea
                   style={{ ...inputStyle, resize: 'vertical' }}
                   rows={3}
+                  value={form.steps || ''}
+                  placeholder={'1. Open …\n2. Tap …\n3. …'}
+                  onChange={(e) => set('steps', e.target.value)}
+                />
+              </Field>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 12 }}>
+                <Field label="Expected (optional)">
+                  <textarea style={{ ...inputStyle, resize: 'vertical' }} rows={2} value={form.expected || ''} placeholder="What should happen" onChange={(e) => set('expected', e.target.value)} />
+                </Field>
+                <Field label="What happened">
+                  <textarea style={{ ...inputStyle, resize: 'vertical' }} rows={2} value={form.actual || ''} placeholder="What happens instead" onChange={(e) => set('actual', e.target.value)} />
+                </Field>
+              </div>
+              <Field label="Notes (optional)">
+                <textarea
+                  style={{ ...inputStyle, resize: 'vertical' }}
+                  rows={2}
                   value={form.description}
-                  placeholder="Steps to reproduce, expected vs actual…"
+                  placeholder="Device, account, anything else"
                   onChange={(e) => set('description', e.target.value)}
                 />
               </Field>
@@ -1564,6 +1613,7 @@ function BugsTab({
                 <button style={ghostButton} onClick={() => setShow(false)}>
                   Cancel
                 </button>
+                {invalid && <span style={{ marginRight: 'auto', alignSelf: 'center', fontSize: 12, color: 'var(--color-text-secondary)' }}>{problems[0]}</span>}
                 <button
                   style={primaryButton(invalid || isSubmitting)}
                   disabled={invalid || isSubmitting}

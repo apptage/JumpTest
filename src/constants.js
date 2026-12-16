@@ -197,8 +197,9 @@ export function slaLevel(status, sinceISO) {
   return null;
 }
 
+// the 5-day limit is the developer's: only bugs still with them count (audit stage 6)
 export function bugSlaLevel(status, createdISO) {
-  if (status === 'verified' || !createdISO) return null;
+  if (!['open', 'in_progress', 'disputed'].includes(status) || !createdISO) return null;
   const days = (Date.now() - new Date(createdISO).getTime()) / 86_400_000;
   if (Number.isNaN(days)) return null;
   if (days >= BUG_SLA_DAYS) return 'over';
