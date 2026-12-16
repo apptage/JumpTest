@@ -155,6 +155,23 @@ export function SubmitModal({ projects, sentBackReleases = [], bugs = [], isSubm
     wbsPlatformType: from?.wbsPlatformType || '',
   });
   const set = (k, v) => setForm((f) => ({ ...f, [k]: v }));
+  // the sent-back build may arrive after the form opens: apply it once when it does
+  const appliedFrom = useRef(from?.id || null);
+  useEffect(() => {
+    if (!from || appliedFrom.current === from.id) return;
+    appliedFrom.current = from.id;
+    const p = projectById(from.projectId);
+    const plat = from.platform && RELEASE_TYPES_BY_PLATFORM[from.platform] ? from.platform : p ? platformsForProjectType(p.type)[0] : 'Mobile';
+    setForm((f) => ({
+      ...f,
+      projectId: from.projectId,
+      platform: plat,
+      releaseType: from.releaseType && RELEASE_TYPES_BY_PLATFORM[plat].includes(from.releaseType) ? from.releaseType : RELEASE_TYPES_BY_PLATFORM[plat][0],
+      environment: from.environment || f.environment,
+      component: from.component || f.component,
+      wbsPlatformType: from.wbsPlatformType || f.wbsPlatformType,
+    }));
+  }, [from?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const [wbsItems, setWbsItems] = useState([]);
   const [selectedTasks, setSelectedTasks] = useState([]); // item ids
@@ -379,9 +396,10 @@ export function SubmitModal({ projects, sentBackReleases = [], bugs = [], isSubm
           }}
         >
           You have {priorSentBackList.length} open {isWeb ? resolvedComponent : form.platform} QA cycle
-          {priorSentBackList.length === 1 ? '' : 's'} (<strong>{priorVersions}</strong>) with {priorOpenBugs} unresolved
-          bug{priorOpenBugs === 1 ? '' : 's'}. Submitting closes {priorSentBackList.length === 1 ? 'it' : 'them all'} and
-          carries every unresolved &amp; fixed-pending-verification bug into this new release.
+          {priorSentBackList.length === 1 ? '' : 's'} (<strong>{priorVersions}</strong>)
+          {priorOpenBugs ? <> with {bugStageLine(priorSentBackList.flatMap((r) => bugs.filter((b) => b.releaseId === r.id && b.status !== 'verified')))}</> : null}.
+          {' '}Submitting closes {priorSentBackList.length === 1 ? 'it' : 'them all'} and moves those bugs onto this new build
+          for QA to re-test.
         </div>
       )}
 

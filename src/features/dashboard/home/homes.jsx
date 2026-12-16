@@ -1002,7 +1002,10 @@ export function DevHome({ user, teams, profiles, projects, scopeProjectIds, canS
       return C(x.blocking ? (x.bugs === mxBugs ? 'risk' : 'warn') : 'neutral', x.blocking ? (x.bugs === mxBugs ? 'Do first' : 'Blocking') : 'Waiting', x.bugs, 'to fix', `${x.blocking} blocking · ${s?.blocking ?? 0} on the project`, meter(x.bugs, mxBugs));
     }
     if (k === 'qa') return x.inQa ? C('neutral', 'In QA', x.inQa, x.inQa === 1 ? 'build' : 'builds', `${s?.inQa ?? 0} in QA on the project`, Math.min(100, x.inQa * 34)) : C('neutral', 'Nothing in QA', 0, 'builds', 'None waiting', 0);
-    return x.sentBack ? C('risk', 'Fix and resubmit', x.sentBack, 'sent back', x.oldestBack ? releaseLabel(ctx, x.oldestBack) : '', Math.min(100, x.sentBack * 50)) : C('good', 'None', 0, 'sent back', 'Nothing returned', 0);
+    if (!x.sentBack) return C('good', 'None', 0, 'sent back', 'Nothing returned', 0);
+    // nothing left to fix on it → it's waiting for the new build, not for fixes
+    const left = ctx.activeBugs.filter((b) => b.releaseId === x.oldestBack.id && ['open', 'in_progress', 'disputed'].includes(b.status)).length;
+    return C(left ? 'risk' : 'warn', left ? 'Fix and resubmit' : 'Submit the fixed build', x.sentBack, 'sent back', `${releaseLabel(ctx, x.oldestBack)} · ${left ? `${plural(left, 'bug')} to fix` : 'all bugs fixed'}`, Math.min(100, x.sentBack * 50));
   };
   const rows = list.map((x) => ({ id: x.id, label: ctx.projectById[x.id].name, meta: `${projStats[x.id]?.blocking ?? 0} blocking on the project`, onOpen: () => nav.project(x.id), openTitle: 'Open the project', ref: x, cells: cols.map((c) => cellFor(x, c.key)) }));
 
@@ -1063,7 +1066,7 @@ export function DevHome({ user, teams, profiles, projects, scopeProjectIds, canS
           me.w?.modules.nodate.length ? { label: `${plural(me.w.modules.nodate.length, 'module')} of mine with no delivery date`, detail: 'ask your Team Lead to date them' } : null,
         ].filter(Boolean), empty: 'Nothing committed right now.' },
         { k: me.bugsToFix || me.sentBack ? 'risk' : 'good', title: 'Waiting on me', items: [
-          me.sentBack ? { label: `${plural(me.sentBack, 'build')} sent back`, detail: 'fix and submit again', onClick: () => nav.go('/releases?status=sent_back') } : null,
+          me.sentBack ? { label: `${plural(me.sentBack, 'build')} sent back`, detail: back && !backLeft ? 'all bugs fixed: submit the fixed build' : 'fix and submit again', onClick: () => (back && !backLeft ? nav.go(`/releases/new?from=${back.oldestBack.id}`) : nav.go('/releases?status=sent_back&whose=mine')) } : null,
           me.bugsToFix ? { label: `${plural(me.bugsToFix, 'bug')} to fix`, detail: `${me.blocking} blocking`, onClick: () => nav.go(`/bugs?developer=${user.id}`) } : null,
           list.some((x) => x.overdue) ? { label: `${plural(list.reduce((n, x) => n + x.overdue, 0), 'task')} past the date`, detail: 'in the plan', onClick: () => nav.page('wbs') } : null,
         ].filter(Boolean), empty: 'Nothing is waiting on you.' },

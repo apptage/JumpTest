@@ -160,7 +160,7 @@ export function ReleasesPage({
     <div className="anim-in">
       <PageHead
         title="Builds"
-        context={<><strong className="tnum">{fmt(inPlayCount)}</strong> builds in play{counts.approved ? <> · {counts.approved} approved</> : null}{counts.closed ? <> · {counts.closed} closed</> : null}{openBugTotal > 0 && <> · <strong className="tnum" style={{ color: 'var(--danger)' }}>{openBugTotal}</strong> open bugs</>}</>}
+        context={<>{mine ? 'Yours: ' : null}<strong className="tnum">{fmt(inPlayCount)}</strong> builds in play{counts.approved ? <> · {counts.approved} approved</> : null}{counts.closed ? <> · {counts.closed} closed</> : null}{!mine && openBugTotal > 0 && <> · <strong className="tnum" style={{ color: 'var(--danger)' }}>{openBugTotal}</strong> open bugs</>}</>}
         actions={(
           <>
             {(isDev || isQa) && (

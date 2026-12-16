@@ -307,7 +307,7 @@ alerts (from the same notifications as stage 1) · scheduled report emails (from
 | 9 | Home says "fix and resubmit" when nothing is left to fix | Developer | 4 |
 | 10 | No resubmit button on a sent-back build | Developer | 4 |
 | 11 | Builds and Bugs don't open on "Mine" | Developer, QA | 4 |
-| 12 | Read-only task status looks like a dropdown | Developer | 4 |
+| 12 | ~~Read-only task status looks like a dropdown~~ Corrected 16 Dec: developers can move unowned tasks to In progress / Blocked (and become the owner); only rows with no other choice now show plain text | Developer | 4 |
 | 13 | Developer can't see his own workload status or next delivery | Developer | 4 |
 | 14 | Re-tests verified one by one | QA | 4 |
 | 15 | Screenshot by file picker only; 1% of bugs have one | QA, prod data | 4, 6 |

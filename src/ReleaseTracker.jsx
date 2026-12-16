@@ -529,6 +529,14 @@ export default function ReleaseTracker() {
     queryFn: () => api.fetchMySentBack(user.id),
     enabled: paged && showSubmit && !!user?.id,
   });
+  // /releases/new?from=<sent-back build>: the submit form starts from that build (audit stage 4)
+  const prefillId = page === 'releases' && showSubmit && typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('from') : null;
+  const prefillQ = useQuery({
+    queryKey: ['releasePrefill', prefillId],
+    queryFn: async () => (await api.fetchReleaseDetail(prefillId))?.release || null,
+    enabled: !!prefillId,
+    staleTime: 60_000,
+  });
 
   // the full lists, only when the migrations aren't applied (legacy); otherwise
   // undefined, and each page loads its own data
@@ -1693,12 +1701,7 @@ export default function ReleaseTracker() {
                 isSubmitting={isSubmitting}
                 onClose={() => setShowSubmit(false)}
                 onSubmit={handleCreateRelease}
-                prefillFrom={(() => {
-                  // /releases/new?from=<sent-back build>: start from that build (audit stage 4)
-                  const fromId = typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('from') : null;
-                  if (!fromId) return null;
-                  return releases.find((r) => r.id === fromId) || (mySentBackQ.data?.releases || []).find((r) => r.id === fromId) || null;
-                })()}
+                prefillFrom={prefillQ.data || null}
               />
             )}
 
