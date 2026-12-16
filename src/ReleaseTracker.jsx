@@ -1889,8 +1889,9 @@ export default function ReleaseTracker() {
                 user={user}
                 team={myTeam}
                 onSignOut={handleSignOut}
-                reports={canExportReports && (
+                reports={(canExportReports || user.role === 'QA' || user.role === 'Developer') && (
                   <ReportsSection
+                    selfOnly={!canExportReports}
                     scopeProjectIds={isExecutive ? null : [...reportProjectIds]}
                     user={user}
                     isAdmin={isExecutive}

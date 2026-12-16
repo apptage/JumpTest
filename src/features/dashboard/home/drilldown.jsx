@@ -15,6 +15,9 @@ import { HEALTH_RULES_TEXT } from '@shared/projectHealth.js';
 import { workItems } from '@shared/wbsMetrics.js';
 import { projectInTeam, formatDuration } from '@/constants.js';
 import { relativeTime } from '@shared/ui-kit.jsx';
+import { normaliseTasks } from './metrics.js';
+import { buildModules } from '@shared/workload.js';
+import { projectRisk } from '@shared/completionRisk.js';
 
 const NO_TEAM = 'none';
 const LEVELS = [
@@ -124,6 +127,19 @@ export function TeamPage({ teamId, teams, projects, profiles, isAdmin, canGoUp, 
     return out;
   }, [list, wbsQ.data, targetsQ.data, summariesQ.data]);
   const planLoading = (planIds.length > 0 && (wbsQ.isPending || targetsQ.isPending)) || (ids.length > 0 && summariesQ.isPending);
+  // one date rule with Home (audit, Lead question 8): a module past its date makes the project
+  // "Late", with the same reason Home gives; that comes first, health after it
+  const lateById = useMemo(() => {
+    if (!wbsQ.data) return {};
+    const byIdP = Object.fromEntries(list.map((p) => [p.id, p]));
+    const mods = buildModules(normaliseTasks(wbsQ.data, []), byIdP).filter((m) => m.state.key === 'overdue');
+    const out = {};
+    list.forEach((p) => {
+      const r = projectRisk(p, { modules: mods, progress: new Map(), statusOf: () => null });
+      if (r?.key === 'late') out[p.id] = r;
+    });
+    return out;
+  }, [list, wbsQ.data]);
 
   const people = useMemo(() => (team ? profiles.filter((p) => p.teamId === team.id) : []), [profiles, team]);
   const hours = useWeekHours(people);
@@ -183,10 +199,11 @@ export function TeamPage({ teamId, teams, projects, profiles, isAdmin, canGoUp, 
               empty={list.length ? 'No project with this health.' : 'This team has no projects yet.'}
               columns={[
                 { label: 'Project', sort: (p) => p.name.toLowerCase(), render: (p) => <b style={{ fontWeight: 600 }}>{p.name}</b>, tdStyle: { minWidth: 130 } },
-                { label: 'Health', sort: (p) => rankOf(byId, p.id), render: (p) => (
+                { label: 'Health', sort: (p) => (lateById[p.id] ? -1 : rankOf(byId, p.id)), render: (p) => (
                   <span style={{ display: 'block', minWidth: 170, maxWidth: 230 }}>
-                    <HealthCell h={known ? byId[p.id] ?? null : undefined} />
-                    {byId[p.id]?.reason && <span style={{ ...sub, display: 'block' }}>{byId[p.id].reason}</span>}
+                    {lateById[p.id]
+                      ? <><Pill label="Late" tone="danger" /><span style={{ ...sub, display: 'block' }}>{lateById[p.id].reason}</span></>
+                      : <><HealthCell h={known ? byId[p.id] ?? null : undefined} />{byId[p.id]?.reason && <span style={{ ...sub, display: 'block' }}>{byId[p.id].reason}</span>}</>}
                   </span>
                 ) },
                 { label: 'Plan', sort: (p) => plan[p.id]?.pct ?? -1, render: (p) => {

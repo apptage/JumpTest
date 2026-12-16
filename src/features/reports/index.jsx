@@ -754,9 +754,22 @@ function fileSlug(name) {
     .slice(0, 48);
 }
 
+/* reports a Developer or QA can run about their own work (selfOnly) */
+const SELF_REPORTS = ['resource-performance', 'bug-register', 'open-aging'];
+const pad2 = (n) => String(n).padStart(2, '0');
+const ymd = (d) => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+/* "This month" / "Last month" for the date boxes (to = today for this month) */
+function monthRange(which) {
+  const now = new Date();
+  if (which === 'this') return { from: ymd(new Date(now.getFullYear(), now.getMonth(), 1)), to: ymd(now) };
+  return { from: ymd(new Date(now.getFullYear(), now.getMonth() - 1, 1)), to: ymd(new Date(now.getFullYear(), now.getMonth(), 0)) };
+}
+
 export function ReportsSection(props) {
-  const { isAdmin, teams, profiles, profilesById, showToast } = props;
-  const [f, setF] = useState({ from: '', to: '', team: 'all', role: 'all', resource: 'all' });
+  const { isAdmin, teams, profiles, profilesById, showToast, selfOnly = false, user } = props;
+  // selfOnly: a Developer or QA, locked to their own name (audit: QA question 20)
+  const [f, setF] = useState(() => ({ from: '', to: '', team: 'all', role: 'all', resource: selfOnly && user ? user.id : 'all' }));
+  const list = selfOnly ? REPORTS.filter((r) => SELF_REPORTS.includes(r.key)) : REPORTS;
   const [busy, setBusy] = useState(null);
   const fSel = filterSelect;
   const fSelWide = { ...fSel, minWidth: 150, maxWidth: 180 };
@@ -819,36 +832,44 @@ export function ReportsSection(props) {
 
   const needPerson = f.resource === 'all';
   return (
-    <Section title="Reports" count={REPORTS.length} flush>
+    <Section title={selfOnly ? 'My reports' : 'Reports'} count={list.length} flush>
       <div className="ps-muted" style={{ fontSize: 12, padding: '0 16px 8px' }}>
-        Excel workbooks for the department. Leave the dates empty for all time. Resource Performance needs a person.
+        {selfOnly
+          ? 'Excel workbooks about your own work, on your projects. Pick a month or dates; leave them empty for all time.'
+          : 'Excel workbooks for the department. Leave the dates empty for all time. Resource Performance needs a person.'}
       </div>
       <div className="ps-filters" style={{ borderTop: '1px solid var(--color-border-tertiary)' }}>
+        {!selfOnly && (
         <select aria-label="Person" style={fSelWide} value={f.resource} onChange={(e) => setFilters({ resource: e.target.value })}>
           <option value="all">Any person…</option>
           {resourceOptions.map((p) => <option key={p.id} value={p.id}>{p.name} ({p.role})</option>)}
         </select>
-        {isAdmin && (
+        )}
+        {isAdmin && !selfOnly && (
           <select aria-label="Team" style={fSel} value={f.team} onChange={(e) => setFilters({ team: e.target.value })}>
             <option value="all">All teams</option>
             {(teams || []).map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
           </select>
         )}
+        {!selfOnly && (
         <select aria-label="Role" style={fSel} value={f.role} onChange={(e) => setFilters({ role: e.target.value })}>
           <option value="all">All roles</option>
           <option value="Developer">Developer</option>
           <option value="QA">QA</option>
           <option value="Team Lead">Team Lead</option>
         </select>
+        )}
+        <button type="button" style={{ ...ghostButton, minHeight: 32, padding: '0 10px', fontSize: 12 }} onClick={() => setF((x) => ({ ...x, ...monthRange('this') }))}>This month</button>
+        <button type="button" style={{ ...ghostButton, minHeight: 32, padding: '0 10px', fontSize: 12 }} onClick={() => setF((x) => ({ ...x, ...monthRange('last') }))}>Last month</button>
         <input aria-label="From" style={{ ...fSel, width: 140 }} type="date" value={f.from} onChange={(e) => setF((s) => ({ ...s, from: e.target.value }))} title="From" />
         <input aria-label="To" style={{ ...fSel, width: 140 }} type="date" value={f.to} onChange={(e) => setF((s) => ({ ...s, to: e.target.value }))} title="To" />
-        {(f.from || f.to || f.team !== 'all' || f.role !== 'all' || f.resource !== 'all') && (
-          <button style={{ ...ghostButton, minHeight: 32, padding: '0 12px', fontSize: 13 }} onClick={() => setF({ from: '', to: '', team: 'all', role: 'all', resource: 'all' })}>Reset</button>
+        {(f.from || f.to || f.team !== 'all' || f.role !== 'all' || (!selfOnly && f.resource !== 'all')) && (
+          <button style={{ ...ghostButton, minHeight: 32, padding: '0 12px', fontSize: 13 }} onClick={() => setF({ from: '', to: '', team: 'all', role: 'all', resource: selfOnly && user ? user.id : 'all' })}>Reset</button>
         )}
       </div>
       <DataTable
         bare
-        rows={REPORTS}
+        rows={list}
         rowKey={(r) => r.key}
         pageSize={50}
         columns={[
@@ -857,7 +878,7 @@ export function ReportsSection(props) {
             render: (rep) => (
               <span style={{ display: 'block', padding: '4px 0', maxWidth: 560 }}>
                 <b style={{ fontWeight: 600, display: 'block' }}>{rep.title}</b>
-                <span style={{ fontSize: 12, color: 'var(--color-text-secondary)', lineHeight: 1.45 }}>{rep.desc}</span>
+                <span style={{ fontSize: 12, color: 'var(--color-text-secondary)', lineHeight: 1.45 }}>{selfOnly && rep.key === 'resource-performance' ? 'Your builds, QA outcomes, status breakdown and bugs reported, for the dates above.' : rep.desc}</span>
               </span>
             ),
           },

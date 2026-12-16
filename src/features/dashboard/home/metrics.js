@@ -51,7 +51,7 @@ export function normaliseTasks(wbsItems = [], cmsTasks = []) {
     if (!s || i.type === 'module') return;
     out.push({ id: `w-${i.id}`, kind: 'wbs', projectId: i.projectId, title: i.title, state: s[0], statusLabel: s[1], priority: i.priority || null, due: parseDue(i.estimatedCompletionDate), assignedTo: i.assignedTo, backendAssignedTo: i.backendAssignedTo || null,
       // the module it belongs to and its date as typed (workload: src/shared/workload.js)
-      track: i.track || 'scope', platformType: i.platformType || '', module: i.module || '', estimatedCompletionDate: i.estimatedCompletionDate || '', status: i.status });
+      track: i.track || 'scope', platformType: i.platformType || '', module: i.module || '', estimatedCompletionDate: i.estimatedCompletionDate || '', status: i.status, updatedAt: i.updatedAt || null });
   });
   cmsTasks.forEach((t) => {
     const s = CMS_TASK[t.status];

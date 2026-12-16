@@ -78,6 +78,9 @@ function useHomeData({ scopeProjectIds = null, projects, profiles, range, wantTa
   // plan tasks finished in the period, per project and per person (null until loaded)
   const doneQ = useQuery({ queryKey: ['metrics', 'home', 'tasksDone', key, range.fromDay], queryFn: () => api.fetchTasksCompleted(planIds, range.fromDay), enabled: wantTasks && planIds.length > 0, staleTime: 120_000, placeholderData: keepPreviousData });
   const done = doneQ.data || null;
+  // bug history in the period: reopened bugs and fixes (for average fix time) — read-only
+  const evQ = useQuery({ queryKey: ['metrics', 'home', 'bugEvents', key, range.key], queryFn: () => api.fetchBugEvents(ids, ['reopened', 'fixed'], range.fromDay, range.toDay), enabled: ids.length > 0, staleTime: 120_000, placeholderData: keepPreviousData });
+  const events = evQ.data || [];
   const ctx = useMemo(
     () => buildContext({ releases: data.releases, bugs: data.bugs, projects, profiles, tasks }),
     [data.releases, data.bugs, projects, profiles, tasks],
@@ -96,8 +99,23 @@ function useHomeData({ scopeProjectIds = null, projects, profiles, range, wantTa
   const loading = data.loading || health.loading || (ids.length > 0 && wbsQ.isPending)
     || (wantTasks && planIds.length > 0 && openWbsQ.isPending);
   const pass = computeReleaseMetrics(ctx.releases.filter((r) => inPeriod(range, r.createdAt)), ctx.bugs);
-  return { ctx, projStats, modules, progress, done, health, loading, error: data.error || health.error, pass, planMissing: wbsQ.data === null };
+  return { ctx, projStats, modules, progress, done, events, health, loading, error: data.error || health.error, pass, planMissing: wbsQ.data === null };
 }
+
+/* reopened bugs and average fix time from the period's history (audit: the 8 missing answers)
+   pick: which events count (e.g. a team's projects, a tester's builds) */
+function bugEventStats(events, pick = () => true) {
+  const ev = events.filter(pick);
+  const reopenedBugs = new Set(ev.filter((e) => e.action === 'reopened').map((e) => e.bugId));
+  // a bug's first fix in the period, minus when it was reported
+  const firstFix = new Map();
+  ev.filter((e) => e.action === 'fixed').forEach((e) => { const t = new Date(e.at).getTime(); if (!firstFix.has(e.bugId) || t < firstFix.get(e.bugId).t) firstFix.set(e.bugId, { t, from: new Date(e.bugCreatedAt).getTime() }); });
+  const days = [...firstFix.values()].map((x) => (x.t - x.from) / 86_400_000).filter((d) => d >= 0);
+  days.sort((a, b) => a - b);
+  const median = days.length ? days[Math.floor(days.length / 2)] : null;
+  return { reopened: reopenedBugs.size, reopenEvents: ev.filter((e) => e.action === 'reopened').length, fixed: firstFix.size, fixDays: median == null ? null : Math.round(median * 10) / 10 };
+}
+const fixLine = (st) => (st.fixDays == null ? 'no fixes in the period' : `${st.fixDays} days from report to fix (median of ${plural(st.fixed, 'bug')})`);
 
 /* completion risk (stage 5): needs the owners' workload, so it runs after it.
    Returns projStats with .risk on each project (modules get .risk too). */
@@ -942,6 +960,17 @@ export function ExecHome({ user, teams, profiles, projects, canSubmit, onSubmit,
       );
     } else {
       const longWait = allTeams.filter((t) => t.overLimit && oldestOver(t) > 7);
+      // Manager questions 16 and 18: average delivery time, team with the most reopened bugs
+      const teamOfProject = new Map(allTeams.flatMap((t) => t.ps.map((x) => [x.id, t])));
+      const reopenByTeam = allTeams.map((t) => ({ t, st: bugEventStats(d.events, (e) => teamOfProject.get(e.projectId) === t) })).sort((a, b) => b.st.reopened - a.st.reopened);
+      const doneInP = all.filter((x) => x.project.status === 'done' && x.project.statusChangedAt && inPeriod(range, x.project.statusChangedAt) && x.project.createdAt);
+      const delivDays = doneInP.map((x) => (new Date(x.project.statusChangedAt) - new Date(x.project.createdAt)) / 86_400_000).sort((a, b) => a - b);
+      const orgEv = bugEventStats(d.events);
+      const mgrQuality = [
+        reopenByTeam[0]?.st.reopened ? { label: `${plural(orgEv.reopened, 'bug')} reopened`, detail: `most in ${reopenByTeam[0].t.name} (${reopenByTeam[0].st.reopened})`, onClick: () => nav.team(reopenByTeam[0].t.id) } : { label: 'No bug reopened' },
+        { label: 'Bug fix time', detail: fixLine(orgEv) },
+        { label: delivDays.length ? `${Math.round(delivDays[Math.floor(delivDays.length / 2)])} days to deliver a project` : 'Delivery time: no project marked done', detail: delivDays.length ? `median of ${plural(delivDays.length, 'project')} marked done, from creation` : 'set projects to Done when delivered to measure this' },
+      ];
       const esc = [
         ...escalatedProjects,
         ...noLead.map((t) => ({ label: `${t.name} has no Team Lead`, detail: t.decisions ? `${plural(t.decisions, 'bug decision')} wait for one` : 'assign one on People', onClick: () => nav.go(`/users?team=${t.id}`) })),
@@ -960,6 +989,7 @@ export function ExecHome({ user, teams, profiles, projects, canSubmit, onSubmit,
           { k: esc.length ? 'risk' : 'good', title: 'Needs you', items: esc, empty: 'Nothing is waiting on you.' },
           { k: support.length ? 'risk' : 'good', title: 'Overloaded', count: support.length, items: support, empty: 'Nobody is overloaded.' },
           { k: 'good', title: `Doing well, ${range.lower}`, items: well, empty: `No builds approved or tested ${range.inThe}.` },
+          { k: 'neutral', title: `Quality and delivery, ${range.lower}`, items: mgrQuality },
         ]} />
       );
     }
@@ -1135,7 +1165,8 @@ export function LeadHome({ user, teams, profiles, projects, scopeProjectIds, can
         const blocked = act.filter((t) => t.state === 'blocked').length;
         const doing = act.find((t) => t.state === 'doing');
         if (blocked) return C('risk', `${blocked} blocked`, r.tasksActive, r.tasksActive === 1 ? 'active' : 'active', `${r.tasks} open · ${act.find((t) => t.state === 'blocked')?.title || ''}`, 100);
-        return r.tasksActive ? C('good', 'Working on', r.tasksActive, r.tasksActive === 1 ? 'task' : 'tasks', doing ? doing.title : `${r.tasks} open in all`, Math.min(100, r.tasksActive * 25))
+        const doneTxt = r.doneP ? ` · ${r.doneP} done ${range.lower} (${Math.round((r.doneP / (r.doneP + r.tasks)) * 100)}%)` : '';
+        return r.tasksActive ? C('good', 'Working on', r.tasksActive, r.tasksActive === 1 ? 'task' : 'tasks', `${doing ? doing.title : `${r.tasks} open in all`}${doneTxt}`, Math.min(100, r.tasksActive * 25))
           : C('neutral', 'Nothing active', 0, 'tasks', r.tasks ? `${r.tasks} open, none started` : 'No open tasks', 0);
       }
       if (k === 'bugs') {
@@ -1192,6 +1223,17 @@ export function LeadHome({ user, teams, profiles, projects, scopeProjectIds, can
 
   const support = ps.filter((r) => r.w?.status?.key === 'overloaded').map((r) => ({ label: r.name, detail: r.w.status.reason, onClick: () => nav.person(r.id) }));
   const free = ps.filter((r) => r.w?.status?.key === 'available');
+  // Lead questions 13, 17, 18 (the 8 missing answers): completion rate, reopened bugs, no recent task update
+  const teamEv = bugEventStats(d.events);
+  const rates = ps.filter((r) => r.role !== 'QA' && r.doneP != null && (r.doneP + r.tasks) > 0)
+    .map((r) => ({ id: r.id, name: r.name, done: r.doneP, open: r.tasks, rate: Math.round((r.doneP / (r.doneP + r.tasks)) * 100) }))
+    .sort((a, b) => b.rate - a.rate || b.done - a.done);
+  const topRate = rates.find((x) => x.done > 0) || null;
+  const weekAgo = d.ctx.now - 7 * 86_400_000;
+  const stale = ps.filter((r) => {
+    const mine = d.ctx.tasks.filter((t) => t.kind === 'wbs' && ownsTask(t, r.id));
+    return mine.length && !mine.some((t) => t.updatedAt && new Date(t.updatedAt).getTime() >= weekAgo);
+  });
   const well = [
     ...ps.filter((r) => r.role !== 'QA' && r.approvedP).sort((a, b) => b.approvedP - a.approvedP).slice(0, 2).map((r) => ({ label: r.name, detail: `${plural(r.approvedP, 'build')} approved${r.firstTimeP != null ? `, ${r.firstTimeP}% first time` : ''}`, onClick: () => nav.person(r.id) })),
     ...qa.filter((r) => r.testedP || r.verifiedP).sort((a, b) => b.verifiedP - a.verifiedP).slice(0, 2).map((r) => ({ label: r.name, detail: `${plural(r.testedP, 'build')} tested, ${plural(r.verifiedP, 'bug')} verified`, onClick: () => nav.person(r.id) })),
@@ -1241,6 +1283,11 @@ export function LeadHome({ user, teams, profiles, projects, scopeProjectIds, can
         { k: support.length ? 'risk' : 'good', title: 'Overloaded', items: support, empty: 'Nobody is overloaded.' },
         { k: 'good', title: 'Available', count: free.length, items: free.map((r) => ({ label: r.name, detail: `${r.role} · ${r.w.status.reason.toLowerCase()}`, onClick: () => nav.person(r.id) })), empty: 'Everyone has committed work.' },
         { k: 'good', title: `Doing well, ${range.lower}`, items: well, empty: `No builds approved or tested ${range.inThe}.` },
+        { k: stale.length || teamEv.reopened ? 'warn' : 'neutral', title: `Team, ${range.lower}`, items: [
+          { label: `${plural(teamEv.reopened, 'bug')} reopened`, detail: teamEv.reopened ? 'QA found the fix didn\'t hold' : 'every fix held', onClick: teamEv.reopened ? () => nav.go('/bugs?status=open') : undefined },
+          topRate ? { label: `Best completion: ${topRate.name}`, detail: `${topRate.done} done of ${topRate.done + topRate.open} (${topRate.rate}%)`, onClick: () => nav.person(topRate.id) } : null,
+          stale.length ? { label: `${plural(stale.length, 'person', 'people')} with no task update in 7 days`, detail: stale.slice(0, 3).map((r) => r.name).join(', '), onClick: () => nav.person(stale[0].id) } : { label: 'Everyone updated a task in the last 7 days' },
+        ].filter(Boolean) },
       ]} />
       <CellPanel panel={cell?.panel} onClose={() => setCell(null)} />
     </div>
@@ -1500,6 +1547,7 @@ export function QaHome({ user, teams, profiles, projects, scopeProjectIds, nav }
   const qaPassed = myDecided.filter((r) => r.status === 'approved' || r.status === 'qa_done').length;
   const qaFailed = myDecided.filter((r) => r.status === 'sent_back' || r.status === 'closed').length;
   const signOff = ctx.activeReleases.filter((r) => r.assignedQa === user.id && r.status === 'qa_done').length;
+  const myEv = bugEventStats(d.events, (e) => ctx.releaseById[e.releaseId]?.assignedQa === user.id);
   // the project panel from QA's side: my builds to test, my re-tests, builds with no tester (audit stage 5)
   const qaProjectPanel = (x, focus) => {
     const pid = x.id;
@@ -1569,6 +1617,8 @@ export function QaHome({ user, teams, profiles, projects, scopeProjectIds, nav }
           { label: `${plural(me.verifiedP, 'bug')} verified` },
           { label: `${plural(me.foundP, 'bug')} reported` },
           signOff ? { label: `${plural(signOff, 'build')} waiting for sign-off`, detail: 'passed QA, the Team Lead approves', onClick: () => nav.go('/releases?status=qa_done') } : null,
+          // QA questions 7 and 14: bugs I reopened, and how long fixes take on my builds
+          { label: `${plural(myEv.reopened, 'bug')} reopened`, detail: fixLine(myEv) },
         ].filter(Boolean) },
       ]} />
       <CellPanel panel={cell?.panel} onClose={() => setCell(null)} />
