@@ -391,9 +391,12 @@ function outsideGroups(sp, toRow) {
 function queueAnswer(list, dateOf, range, toRow) {
   const sp = splitQueue(list, dateOf, range);
   if (!sp.older.length && !sp.newer.length) return { rows: sp.inP.map(toRow) };
-  return { groups: [{ st: { key: 'in', label: `Arrived ${range.inThe}` }, rows: sp.inP.map(toRow) }, ...outsideGroups(sp, toRow)] };
+  // nothing arrived in the period: no empty "Arrived" section, the older list says so in its title
+  if (!sp.inP.length && !sp.newer.length) return { groups: [{ st: { key: 'older', label: `None ${range.inThe}, all from before` }, rows: sp.older.map(toRow) }] };
+  return { groups: [...(sp.inP.length ? [{ st: { key: 'in', label: `Arrived ${range.inThe}` }, rows: sp.inP.map(toRow) }] : []), ...outsideGroups(sp, toRow)] };
 }
-const periodLine = (q, verb, range) => (q.total ? [`${q.n} ${verb} ${range.lower}`, outsideLine(q)].filter(Boolean).join(' · ') : null);
+// total first, then how many fall in the period (same rule as the cells)
+const periodLine = (q, verb, range) => (q.total ? `${q.total} ${verb}${q.older || q.newer ? ` (${q.n ? `${q.n} in this period` : 'none in this period'})` : ''}` : null);
 function projectPanel(s, nav, extra = {}) {
   const p = s.project;
   const range = extra.range;
@@ -1399,7 +1402,7 @@ export function DevHome({ user, teams, profiles, projects, scopeProjectIds, canS
           action={next && <button type="button" style={{ ...primaryButton(false), minHeight: 30, padding: '0 12px', fontSize: 12 }} onClick={next.onClick}>{next.label}</button>}
         />
       )}
-      {!loading && myWork.length > 0 && (
+      {!loading && myWork.length > 1 && (
         <section className="hm-panel" style={{ padding: 16 }} aria-label="My work">
           <Items title="My work, in order" rows={myWork} limit={6} />
         </section>
