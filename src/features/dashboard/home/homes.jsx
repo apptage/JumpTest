@@ -51,6 +51,7 @@ import {
   St, C, Items, NeedsAction, KeyNumbers, MoreDetails, HomeHead, TeamSelect, ScopeFixed, PeriodSeg, AboveLine, Matrix, Strip, Facts, Bars, Note, CellPanel, QueueItems, worse, meter,
 } from './matrix.jsx';
 import { useDailyWork, dailyFor, daysLine, DaysSections } from './daily.jsx';
+import { UnassignedTimeSection } from './unassigned.jsx';
 import { fmtH } from '@shared/dailyWork.js';
 import { isEscalated, isActiveProject, escalationLine } from '@shared/projectStatus.js';
 import { groupBugs, BUG_STAGES, bugStage, byUrgency } from '@shared/bugStages.js';
@@ -1522,6 +1523,7 @@ export function DevHome({ user, teams, profiles, projects, scopeProjectIds, canS
           <Items title="My work, in order" rows={myWork} limit={6} />
         </section>
       )}
+      {!loading && <UnassignedTimeSection user={user} projects={projects} onOpen={(panel) => setCell({ row: null, col: null, panel })} />}
       <Matrix
         head="Project"
         cols={cols}
@@ -1663,6 +1665,7 @@ export function QaHome({ user, teams, profiles, projects, scopeProjectIds, nav }
             : me.retests ? <button type="button" style={{ ...primaryButton(false), minHeight: 30, padding: '0 12px', fontSize: 12 }} onClick={() => nav.go(`/bugs?qa=${user.id}&status=fixed`)}>Open re-tests</button> : null}
         />
       )}
+      {!loading && <UnassignedTimeSection user={user} projects={projects} onOpen={(panel) => setCell({ row: null, col: null, panel })} />}
       <Matrix
         head="Project"
         cols={cols}

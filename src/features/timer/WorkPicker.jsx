@@ -89,6 +89,23 @@ export function canTimeBuild(user, rel, project) {
 }
 
 /* everything someone could log time on in one project, sorted mine-first */
+/* Which WBS tasks a person may log time on (the database checks the same rule:
+   can_time_wbs, 202612110001). Developers: tasks they own (Frontend or Backend),
+   or unowned ones on a part they build (or with no part). Everyone else, and the
+   project's managers: every task. Returns (item) => boolean. */
+export function wbsTaskRule({ user, project, wbs = [], releases = [] }) {
+  const me = user?.id;
+  if ((project && managesProject(user, project)) || user?.role !== 'Developer') return () => true;
+  const norm = (x) => String(x || '').trim().toLowerCase();
+  // same part by partKey(): "Web Application" builds count for "Web App" tasks
+  const myPlatforms = new Set([
+    ...(releases || []).filter((r) => r.submittedById === me && norm(r.wbsPlatformType)).map((r) => partKey(r.wbsPlatformType)),
+    ...(wbs || []).filter((i) => i.assignedTo === me && norm(i.platformType)).map((i) => partKey(i.platformType)),
+  ]);
+  return (i) => i.assignedTo === me || i.backendAssignedTo === me
+    || (!i.assignedTo && (!norm(i.platformType) || !myPlatforms.size || myPlatforms.has(partKey(i.platformType))));
+}
+
 export function useProjectWork(project, user) {
   const pid = project?.id;
   // a project can have WBS work (Web / Mobile), CMS work, or both
@@ -111,17 +128,10 @@ export function useProjectWork(project, user) {
     const manager = !!project && managesProject(user, project);
     const isDev = user?.role === 'Developer';
     const norm = (x) => String(x || '').trim().toLowerCase();
-    // same part by partKey(): "Web Application" builds count for "Web App" tasks
-    const myPlatforms = new Set([
-      ...(relQ.data || []).filter((r) => r.submittedById === me && norm(r.wbsPlatformType)).map((r) => partKey(r.wbsPlatformType)),
-      ...(wbsQ.data || []).filter((i) => i.assignedTo === me && norm(i.platformType)).map((i) => partKey(i.platformType)),
-    ]);
     const myPlatformNames = [...new Set([
       ...(relQ.data || []).filter((r) => r.submittedById === me && norm(r.wbsPlatformType)).map((r) => r.wbsPlatformType.trim()),
     ])];
-    // the Frontend or Backend owner; an unowned task on a part they build
-    const taskOk = (i) => manager || !isDev || i.assignedTo === me || i.backendAssignedTo === me
-      || (!i.assignedTo && (!norm(i.platformType) || !myPlatforms.size || myPlatforms.has(partKey(i.platformType))));
+    const taskOk = wbsTaskRule({ user, project, wbs: wbsQ.data, releases: relQ.data });
     const bugOk = (r) => manager || (isQaRole(user) ? !r || r.assignedQa === me || !r.assignedQa : r?.submittedById === me);
     const buildOk = (r) => manager || r.assignedQa === me || (!r.assignedQa && isQaRole(user));
     const tasks = !withWbs ? [] : (wbsQ.data || [])

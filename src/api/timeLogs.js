@@ -326,5 +326,25 @@ export function makeTimeLogApi(supabase) {
       await rpc('time_log_discard', { p_id: id });
       return true;
     },
+    /* Unassigned time (202612310009): finished Alpha development, Backend
+       development or Beta integration logs not on a WBS task yet, in the caller's
+       report scope. includeMoved adds the caller's own moved logs (to move back). */
+    async fetchUnassignedTime({ includeMoved = false } = {}) {
+      const data = await rpc('time_log_unassigned', { p_include_moved: includeMoved });
+      return (data || []).map((r) => ({
+        id: r.id, userId: r.user_id, projectId: r.project_id, logDate: r.log_date, label: r.label,
+        hours: Number(r.hours) || 0, note: r.note || '', startedAt: r.started_at, endedAt: r.ended_at,
+        moved: !!r.moved, workTitle: r.work_title || '',
+      }));
+    },
+    // only the person who logged it; hours and dates never change
+    async moveTimeToWbs(logId, itemIds) {
+      await rpc('time_log_move_to_wbs', { p_log: logId, p_items: itemIds });
+      return true;
+    },
+    async moveTimeBack(logId) {
+      await rpc('time_log_move_back', { p_log: logId });
+      return true;
+    },
   };
 }
