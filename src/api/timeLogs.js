@@ -346,5 +346,26 @@ export function makeTimeLogApi(supabase) {
       await rpc('time_log_move_back', { p_log: logId });
       return true;
     },
+
+    /* Time reports (202612310009_time_log_reports.sql). The database adds the
+       hours up and applies who-sees-what; a log on several tasks is split evenly.
+       filters: { team, user, project } (ids or null) */
+    async fetchTimeReport(from, to, { team = null, user = null, project = null } = {}) {
+      const data = await rpc('time_log_report', { p_from: from, p_to: to, p_team: team, p_user: user, p_project: project });
+      return (data || []).map((r) => ({
+        userId: r.user_id, teamId: r.team_id, projectId: r.project_id, logDate: r.log_date,
+        kind: r.kind, label: r.label || null, module: r.module || null, itemId: r.wbs_item_id || null,
+        unassigned: !!r.unassigned, moved: !!r.moved, hours: Number(r.hours) || 0, logs: Number(r.logs) || 0,
+      }));
+    },
+    async fetchTimeReportMonths(to, months = 6, { team = null, user = null, project = null } = {}) {
+      const data = await rpc('time_log_report_months', { p_to: to, p_months: months, p_team: team, p_user: user, p_project: project });
+      return (data || []).map((r) => ({ month: r.month, hours: Number(r.hours) || 0, people: Number(r.people) || 0 }));
+    },
+    // Developers and QA in the report's scope (for "no time logs")
+    async fetchTimeReportPeople({ team = null, user = null, project = null } = {}) {
+      const data = await rpc('time_report_people', { p_team: team, p_user: user, p_project: project });
+      return (data || []).map((r) => ({ id: r.id, name: r.name, role: r.role, teamId: r.team_id }));
+    },
   };
 }

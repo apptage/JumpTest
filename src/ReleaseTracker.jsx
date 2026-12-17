@@ -116,6 +116,7 @@ import {
   TagChip, TooltipLayer } from '@shared/ui-kit.jsx';
 import { WbsPage } from '@features/wbs';
 import { InsightsPage } from '@features/analytics/Insights.jsx';
+import { TimeReportsPage } from '@features/analytics/TimeReports.jsx';
 import { ProjectsTab, UsersTab, TeamsTab } from '@features/admin';
 import { TimerProvider } from '@features/timer';
 import { BrandsTab } from '@features/brands';
@@ -1891,6 +1892,18 @@ export default function ReleaseTracker() {
             )}
             {page === 'analytics' && canInsights && !analyticsMember && (insightsLevel || 'home') === 'home' && reportsNode && (
               <div id="reports" style={{ marginTop: 24 }}>{reportsNode}</div>
+            )}
+
+            {/* time log reports: every role, scoped in the database (time-log-reports-plan.md §5) */}
+            {page === 'timereports' && (
+              <TimeReportsPage
+                user={user}
+                teams={teams}
+                profiles={allProfiles}
+                projects={projects}
+                scopeProjects={scopedProjects}
+                nav={homeNav}
+              />
             )}
 
             {page === 'users' && canSeePeople && (

@@ -20,7 +20,7 @@ import { Pill, KpiTile, Skeleton, SkeletonList } from '@shared/dashboard-kit.jsx
 import { requestPushPermission, pushConfigured } from '@/push/pushClient.js';
 import { EDIT_WINDOW_HOURS, SLA_HOURS, BUG_SLA_DAYS } from '@/constants.js';
 import {
-  IconBell, IconBug, IconChart, IconCog, IconFolder, IconGrid,
+  IconBell, IconBug, IconChart, IconClock, IconCog, IconFolder, IconGrid,
   IconLayers, IconPackage, IconPlus, IconPower, IconSearch, IconSliders, IconTag, IconTree, IconUsers, IconUpload,
 } from '@/icons.jsx';
 
@@ -40,14 +40,14 @@ const IconChevron = ({ size = 14, dir = 'down' }) => {
 /* ---- nav model: sections in DS order; hidden items are omitted, not disabled ---- */
 export const PAGE_TITLES = {
   dashboard: 'Home', team: 'Team', task: 'Task', projecthub: 'Projects', releases: 'Builds',
-  bugs: 'Bugs', wbs: 'WBS', analytics: 'Insights', users: 'People',
+  bugs: 'Bugs', wbs: 'WBS', analytics: 'Insights', timereports: 'Time reports', users: 'People',
   teams: 'Teams & leads', brands: 'Brands', settings: 'Settings', help: 'Help',
 };
 // a project management tool: the work (projects, the plan) first, then what
 // ships from it (builds, bugs), then insights and setup
 const SECTION_OF = {
   dashboard: 'Main', team: 'Main', task: 'Work', projecthub: 'Work', wbs: 'Work', releases: 'Delivery', bugs: 'Delivery',
-  analytics: 'Insights', users: 'Admin', teams: 'Admin', brands: 'Admin', settings: 'Account', help: 'Account',
+  analytics: 'Insights', timereports: 'Insights', users: 'Admin', teams: 'Admin', brands: 'Admin', settings: 'Account', help: 'Account',
 };
 // Admins and Project Managers see every project: Home is the drill-down
 // (Company → Team → Project), and the lists span all projects.
@@ -74,6 +74,7 @@ function navSections({ canManage, canInsights = canManage, canPeople = canManage
     ] },
     { label: 'Insights', items: [
       { key: 'analytics', label: t.analytics, Icon: IconChart, show: canInsights },
+      { key: 'timereports', label: t.timereports, Icon: IconClock, show: true },
     ] },
     { label: orgView ? 'Admin setup' : 'Admin', items: [
       { key: 'users', label: t.users, Icon: IconUsers, show: canPeople },

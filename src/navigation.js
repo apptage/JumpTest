@@ -8,6 +8,7 @@ export const APP_PAGES = [
   'bugs',
   'wbs',
   'analytics',
+  'timereports', // time log reports
   'users',
   'teams',
   'brands',
