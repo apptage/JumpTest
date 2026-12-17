@@ -71,6 +71,18 @@ const ROLES = [
   ['Admin', 'Home shows company setup gaps and data to tidy. People, Teams and Brands are yours; only Admins approve new accounts and delete projects.'],
 ];
 
+// time log reports (design-plans/time-log-reports-plan.md)
+const TIME = [
+  ['Time reports', 'Insights → Time reports: hours logged in a month or your own dates, by team, member and project, against the period before. Click a row to go down to the module and WBS task.'],
+  ['Who sees what', 'Admins, the Manager and Project Managers see everyone. Team Leads see their team’s people and their team’s projects. Developers and QA see their own time.'],
+  ['Not on a WBS task', 'Time logged as Alpha development, Backend development or Beta integration because its task wasn’t in the WBS yet. Research, bug fixing, QA testing and other work count as they are.'],
+  ['Move to WBS task', 'Only the person who logged it, from Home, once the task is in the WBS: pick one or more tasks in the same project. Hours and dates don’t change, and the original category is kept.'],
+  ['Move back', 'Undoes a move: the time goes back to its original category.'],
+  ['Several tasks', 'A log on several tasks shares its hours evenly between them, so task hours add up to the log.'],
+  ['No time logs', 'Current Developers and QA with no finished time log in the period.'],
+  ['Export .xlsx', 'Admins, the Manager, Project Managers and Team Leads can download what the page shows, with its filters.'],
+];
+
 const p = { fontSize: 13, color: 'var(--color-text-secondary)', lineHeight: 1.55, margin: 0 };
 const row = { display: 'grid', gridTemplateColumns: 'minmax(120px, 170px) 1fr', gap: '6px 12px', alignItems: 'start', fontSize: 13 };
 const means = { color: 'var(--color-text-secondary)', lineHeight: 1.5 };
@@ -132,6 +144,11 @@ export function HelpPage({ user }) {
         <SideBox title="Workload" id="workload">
           <List items={WORKLOAD_ORDER.map((k) => [k, <Pill key={k} label={WORKLOAD[k].label} tone={WORKLOAD[k].tone} />, WORKLOAD_MEANS[k]])} />
           <p style={{ ...p, marginTop: 12 }}>Rated for Developers and QA, compared with others in the same team and role. Team Leads and Project Managers are shown for information.</p>
+        </SideBox>
+
+        <SideBox title="Time logs and reports" id="time">
+          <List items={TIME.map(([w, text]) => [w, <b key={w} style={{ fontWeight: 600 }}>{w}</b>, text])} />
+          <p style={{ ...p, marginTop: 12 }}>Only finished time logs count; a running or paused timer has no hours yet. A person’s team is their current team.</p>
         </SideBox>
 
         <SideBox title="Words we use" id="words">
