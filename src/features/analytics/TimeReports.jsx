@@ -19,6 +19,9 @@ import { DataTable, KpiTile, SkeletonList } from '@shared/dashboard-kit.jsx';
 import { plural } from '@features/dashboard/home/model.js';
 import { St, HomeHead, ScopeFixed, Facts, Bars, Items, Note, CellPanel } from '@features/dashboard/home/matrix.jsx';
 import { unassignedPanel } from '@features/dashboard/home/unassigned.jsx';
+import { ghostButton } from '@/ui.jsx';
+import { IconDownload } from '@/icons.jsx';
+import { exportTimeReport } from './time-report-export.js';
 import {
   thisMonth, lastMonths, monthName, resolvePeriod, customError, weeksOf, weekOf, kindWord, fmtHours,
   changeWord, pctChange, sumHours, groupBy, people, projectsOf, unassignedOf, otherWorkOf,
@@ -106,6 +109,8 @@ export function TimeReportsPage({ user, teams, profiles, projects, scopeProjects
   const [projectF, setProjectF] = useState('all');
   const [modeSel, setMode] = useState(null);
   const [stack, setStack] = useState([]); // side panels, newest last
+  const [exporting, setExporting] = useState(false);
+  const [exportError, setExportError] = useState('');
 
   const per = resolvePeriod(period);
   const filters = {
@@ -412,10 +417,39 @@ export function TimeReportsPage({ user, teams, profiles, projects, scopeProjects
     unassignedCard,
   ];
 
+  /* ---- Excel (Admin, Manager, PM, Team Lead; their own scope) ---- */
+  const filtersText = [
+    exec ? 'Whole department' : `Team ${teamName(user.teamId)}`,
+    exec && teamF !== 'all' ? `Team: ${teamF === NO_TEAM ? 'No team' : teamName(teamF)}` : null,
+    userF !== 'all' ? `Member: ${personName(userF)}` : null,
+    projectF !== 'all' ? `Project: ${projectName(projectF)}` : null,
+  ].filter(Boolean).join(' · ');
+  const runExport = async () => {
+    setExporting(true); setExportError('');
+    try {
+      await exportTimeReport({
+        rows, prev, per, weeks, noLogs, filtersText, personName, teamName, projectName,
+        roleOf: (id) => profileById[id]?.role || '',
+      });
+    } catch (e) {
+      setExportError(e?.message || 'Couldn’t make the file. Try again.');
+    } finally {
+      setExporting(false);
+    }
+  };
+  const actions = self ? null : (
+    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+      {exportError && <small role="alert" style={{ color: 'var(--danger)' }}>{exportError}</small>}
+      <button type="button" style={{ ...ghostButton, display: 'inline-flex', alignItems: 'center', gap: 6, minHeight: 32 }} disabled={loading || exporting || !!error} onClick={runExport} title="Download this view as an Excel workbook">
+        <IconDownload size={15} /> {exporting ? 'Preparing…' : 'Export .xlsx'}
+      </button>
+    </span>
+  );
+
   const emptyText = `No time logged in ${per.label}.`;
   return (
     <div className="anim-in hm tr-page">
-      <HomeHead user={user} title="Time reports" who={whoLine} summary={summary} controls={controls} loading={loading} />
+      <HomeHead user={user} title="Time reports" who={whoLine} summary={summary} controls={controls} actions={actions} loading={loading} />
       <div className="home-kpis">{cards}</div>
       <MonthTrend months={monthsQ.data || []} loading={monthsQ.isLoading} current={period.kind === 'month' ? period.ym : per.to.slice(0, 7)} />
       {self && !loading && (

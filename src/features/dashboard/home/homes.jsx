@@ -51,7 +51,7 @@ import {
   St, C, Items, NeedsAction, KeyNumbers, MoreDetails, HomeHead, TeamSelect, ScopeFixed, PeriodSeg, AboveLine, Matrix, Strip, Facts, Bars, Note, CellPanel, QueueItems, worse, meter,
 } from './matrix.jsx';
 import { useDailyWork, dailyFor, daysLine, DaysSections } from './daily.jsx';
-import { UnassignedTimeSection } from './unassigned.jsx';
+import { UnassignedTimeSection, UnassignedLine, useScopeUnassigned, unassignedChip, leaderUnassignedPanel } from './unassigned.jsx';
 import { fmtH } from '@shared/dailyWork.js';
 import { isEscalated, isActiveProject, escalationLine } from '@shared/projectStatus.js';
 import { groupBugs, BUG_STAGES, bugStage, byUrgency } from '@shared/bugStages.js';
@@ -1157,6 +1157,7 @@ export function ExecHome({ user, teams, profiles, projects, canSubmit, onSubmit,
   return (
     <div className="anim-in hm">
       <HomeHead user={user} who={`${role} · ${scope}`} summary={summary} controls={controls} actions={actions} loading={loading} />
+      {!loading && <UnassignedLine user={user} nameOf={(id) => ctx.profileById[id]?.name} projects={projects} onOpen={(panel) => setCell({ row: null, col: null, panel })} />}
       {matrix}
       {strip}
       <CellPanel panel={cell?.panel} onClose={() => setCell(null)} />
@@ -1178,6 +1179,7 @@ export function LeadHome({ user, teams, profiles, projects, scopeProjectIds, can
   const people = useMemo(() => profiles.filter((p) => p.teamId && p.teamId === user.teamId && STAFF.includes(p.role)), [profiles, user.teamId]);
   const daily = useDailyWork(people.map((p) => p.id));
   const hours = usePeriodHours(people.map((p) => p.id), range);
+  const unassigned = useScopeUnassigned(user); // time not on a WBS task, in the lead's scope
   const ps0 = useMemo(() => personStats(ctx, people, { range, doneRows: d.done, hours: hours.data }), [ctx, people, range, d.done, hours.data]);
   const ps = useMemo(() => {
     const rows = ps0.map((r) => ({ ...r, daily: dailyFor(r.id, daily, ctx) }));
@@ -1208,6 +1210,10 @@ export function LeadHome({ user, teams, profiles, projects, scopeProjectIds, can
     chip('retests', 'bugs to re-test', undefined, '/bugs?status=fixed'),
     chip('sentBack', 'sent back', undefined, '/releases?status=sent_back'),
     passed.length ? { n: qTotal(passedQ), show: true, label: `date${qTotal(passedQ) === 1 ? '' : 's'} passed${qTail(passedQ)} · ${passed[0].s.project.name}`, k: 'risk', onClick: () => nav.project(passed[0].s.id) } : null,
+    unassignedChip({
+      logs: unassigned.data,
+      onOpen: () => setCell({ row: null, col: null, panel: leaderUnassignedPanel({ user, logs: unassigned.data, nameOf: (id) => ctx.profileById[id]?.name, projects }) }),
+    }),
   ].filter((c) => c && c.show);
 
   let cols; let rows;

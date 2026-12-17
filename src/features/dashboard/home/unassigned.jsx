@@ -6,7 +6,10 @@
    times never change; the original category is kept (202612310009).
 
    Developer and QA Home: a "Time to move to WBS tasks" section, shown only when
-   there is unassigned time, opening this side panel. */
+   there is unassigned time, opening this side panel.
+   Team Lead, PM, Manager and Admin Home (stage 4): one chip with the hours and
+   how many people have them, opening who has it (and, for the department, on
+   which projects). They can't move anyone's time; they ask, or add the task. */
 import { useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import * as api from '@/api.js';
@@ -14,7 +17,8 @@ import { primaryButton, ghostButton } from '@/ui.jsx';
 import { hasWbs, formatDuration as fmtH } from '@/constants.js';
 import { TaskGroups } from '@shared/TaskGroups.jsx';
 import { OTHER_WORK, wbsTaskRule } from '@features/timer/WorkPicker.jsx';
-import { Items, Note, St } from './matrix.jsx';
+import { Items, Note, St, Facts, Bars, AboveLine } from './matrix.jsx';
+import { fmtHours } from '@features/analytics/time-report-model.js';
 import { plural } from './model.js';
 
 const labelText = (k) => (OTHER_WORK.find(([x]) => x === k) || [null, 'Other work'])[1];
@@ -113,7 +117,7 @@ function UnassignedTimeBody({ user, projects }) {
   );
 }
 
-const refresh = (qc) => ['unassignedTime', 'timeLogs', 'timeTotals', 'itemHours', 'daily'].forEach((k) => qc.invalidateQueries({ queryKey: [k] }));
+const refresh = (qc) => ['unassignedTime', 'timeLogs', 'timeTotals', 'itemHours', 'daily', 'timeReport', 'timeReportMonths'].forEach((k) => qc.invalidateQueries({ queryKey: [k] }));
 
 function MovePicker({ log, user, project, onDone }) {
   const qc = useQueryClient();
@@ -202,4 +206,71 @@ function MovedRow({ log, project }) {
       )}
     </div>
   );
+}
+
+/* ======================= leaders (stage 4) ======================= */
+// every unassigned log the viewer can see (scoped in the database)
+export function useScopeUnassigned(user) {
+  return useQuery({
+    queryKey: ['unassignedTime', user?.id, 'scope'],
+    queryFn: () => api.fetchUnassignedTime({ includeMoved: false }),
+    enabled: !!user?.id,
+    staleTime: 60000,
+  });
+}
+
+/* the chip for a "Needs you" line: "61h not on a WBS task · 3 people" (null when none) */
+export function unassignedChip({ logs, onOpen }) {
+  if (!logs?.length) return null;
+  const n = new Set(logs.map((l) => l.userId)).size;
+  return { n: fmtHours(sumH(logs)), show: true, label: `not on a WBS task · ${plural(n, 'person', 'people')}`, k: 'warn', onClick: onOpen };
+}
+
+/* who has unassigned time; byProject adds where (for the department view) */
+export function leaderUnassignedPanel({ user, logs, nameOf, projects, byProject = false }) {
+  const projectById = Object.fromEntries((projects || []).map((p) => [p.id, p]));
+  const pName = (id) => projectById[id]?.name || 'Project';
+  const group = (key) => {
+    const m = new Map();
+    logs.forEach((l) => { const k = key(l); if (!m.has(k)) m.set(k, []); m.get(k).push(l); });
+    return [...m.entries()].map(([k, list]) => ({ key: k, list, hours: sumH(list) })).sort((a, b) => b.hours - a.hours);
+  };
+  const people = group((l) => l.userId);
+  const oldest = (list) => list.reduce((a, l) => (!a || l.logDate < a ? l.logDate : a), null);
+  return {
+    title: 'Time not on a WBS task',
+    sub: 'Alpha development, Backend development and Beta integration, all dates',
+    body: (
+      <>
+        <Facts items={[
+          ['Hours', fmtHours(sumH(logs))],
+          ['People', String(people.length)],
+          ['Time logs', String(logs.length)],
+          ['Oldest', dayText(oldest(logs))],
+        ]} />
+        <Items title="By person" count={false} limit={10} rows={people.map((g) => ({
+          key: g.key,
+          label: `${g.key === user.id ? 'You' : nameOf(g.key) || 'Someone'} · ${fmtHours(g.hours)}`,
+          note: [
+            ...[...new Set(g.list.map((l) => l.projectId))].map((pid) => `${pName(pid)} ${fmtHours(sumH(g.list.filter((l) => l.projectId === pid)))}`).slice(0, 3),
+            `since ${dayText(oldest(g.list))}`,
+          ].join(' · '),
+        }))} />
+        {byProject && (
+          <Bars title="By project" rows={group((l) => l.projectId).map((g) => ({
+            key: g.key, label: pName(g.key), note: plural(new Set(g.list.map((l) => l.userId)).size, 'person', 'people'), value: g.hours, show: fmtHours(g.hours),
+          }))} />
+        )}
+        <Note>This time was logged before its task was in the WBS. Ask them to move it from their Home, or add the missing task to the WBS so they can.</Note>
+      </>
+    ),
+  };
+}
+
+/* the department's line on the PM, Manager and Admin Home (hidden when none) */
+export function UnassignedLine({ user, nameOf, projects, onOpen }) {
+  const q = useScopeUnassigned(user);
+  const chip = unassignedChip({ logs: q.data, onOpen: () => onOpen(leaderUnassignedPanel({ user, logs: q.data, nameOf, projects, byProject: true })) });
+  if (!chip) return null;
+  return <AboveLine label="Time logs" chips={[chip]} />;
 }
