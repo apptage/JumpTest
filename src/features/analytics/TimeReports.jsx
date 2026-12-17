@@ -25,11 +25,14 @@ import { exportTimeReport } from './time-report-export.js';
 import {
   thisMonth, lastMonths, monthName, resolvePeriod, customError, weeksOf, weekOf, kindWord, fmtHours,
   changeWord, pctChange, sumHours, groupBy, people, projectsOf, unassignedOf, otherWorkOf,
+  daysOf, dayLong, cellHours, MAX_GRID_DAYS, ymd,
 } from './time-report-model.js';
+import { OTHER_WORK, WORK_TYPE_LABEL } from '@features/timer/WorkPicker.jsx';
+import { DAY_CAP_H } from '@shared/dailyWork.js';
 
 const STAFF = ['Developer', 'QA', 'Team Lead'];
 const NO_TEAM = 'none';
-const MODES = { teams: 'Teams', members: 'Members', projects: 'Projects' };
+const MODES = { teams: 'Teams', members: 'Members', days: 'Days', projects: 'Projects' };
 
 /* ======================= controls ======================= */
 function Select({ label, value, onChange, children, width }) {
@@ -156,6 +159,13 @@ export function TimeReportsPage({ user, teams, profiles, projects, scopeProjects
   const loggers = new Set(rows.map((r) => r.userId));
   const noLogs = (peopleQ.data || []).filter((p) => !loggers.has(p.id)).sort((a, b) => a.name.localeCompare(b.name));
   const weeks = weeksOf(per.from, per.to);
+  // the Days grid: everyone who logged time, then Developers and QA who logged none
+  const gridPeople = useMemo(() => {
+    const logged = groupBy(rows, (r) => r.userId).map((g) => ({ id: g.key, name: personName(g.key), role: profileById[g.key]?.role || '', hours: g.hours }));
+    const seen = new Set(logged.map((p) => p.id));
+    const none = (peopleQ.data || []).filter((p) => !seen.has(p.id)).map((p) => ({ id: p.id, name: p.name, role: p.role, hours: 0 })).sort((a, b) => a.name.localeCompare(b.name));
+    return [...logged.sort((a, b) => a.name.localeCompare(b.name)), ...none];
+  }, [rows, peopleQ.data, profiles]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /* ---- panels ---- */
   const open = (panel) => setStack((s) => [...s, panel]);
@@ -235,10 +245,24 @@ export function TimeReportsPage({ user, teams, profiles, projects, scopeProjects
             un.length ? ['Not on a WBS task', fmtHours(sumHours(un))] : null,
           ]} />
           <Bars title="By week" rows={weekBars(list)} />
+          <Bars title="By day" rows={groupBy(list, (r) => r.logDate).sort((a, b) => b.key.localeCompare(a.key)).map((g) => ({
+            key: g.key, label: dayLong(g.key), note: plural(projectsOf(g.rows), 'project'), value: g.hours, show: fmtHours(g.hours), onClick: () => open(dayPanel(userId, g.key)),
+          }))} empty="No time logged in this period." />
           <Bars title="Projects" rows={groupBy(list, (r) => r.projectId).map((g) => ({ key: g.key, label: projectName(g.key), value: g.hours, show: fmtHours(g.hours), onClick: () => open(projectPanel(g.key, { userId })) }))} empty="No time logged in this period." />
           <Bars title="Kind of work" rows={kindBars(list)} empty="No time logged in this period." />
         </>
       ),
+    };
+  }
+
+  /* one person's day: hours by project, then every time log with its task and times */
+  function dayPanel(userId, day) {
+    const list = rows.filter((r) => r.userId === userId && r.logDate === day);
+    const who = userId === user.id ? 'You' : personName(userId);
+    return {
+      title: `${who} · ${dayLong(day)}`,
+      sub: `${fmtHours(sumHours(list))} logged${self ? '' : ` · ${teamName(profileById[userId]?.teamId || list[0]?.teamId)}`}`,
+      body: <DayEntries userId={userId} day={day} list={list} projectName={projectName} onProject={(pid) => nav.project(pid)} />,
     };
   }
 
@@ -287,7 +311,7 @@ export function TimeReportsPage({ user, teams, profiles, projects, scopeProjects
   }
 
   /* ---- tables ---- */
-  const modes = self ? ['projects'] : exec ? ['teams', 'members', 'projects'] : ['members', 'projects'];
+  const modes = self ? ['days', 'projects'] : exec ? ['teams', 'members', 'days', 'projects'] : ['members', 'days', 'projects'];
   const mode = modes.includes(modeSel) ? modeSel : modes[0];
   const tables = useMemo(() => {
     const byTeam = groupBy(rows, (r) => r.teamId || NO_TEAM).map((g) => {
@@ -304,7 +328,13 @@ export function TimeReportsPage({ user, teams, profiles, projects, scopeProjects
       id: g.key, name: projectName(g.key), hours: g.hours, people: people(g.rows),
       wbs: sumHours(g.rows.filter((r) => r.kind === 'wbs')), other: sumHours(otherWorkOf(g.rows)), unassigned: sumHours(unassignedOf(g.rows)),
     }));
-    return { teams: byTeam, members: byUser, projects: byProject };
+    // a person's own days, newest first (the leaders' Days view is the grid below)
+    const byDay = groupBy(rows, (r) => r.logDate).map((g) => ({
+      id: g.key, name: dayLong(g.key), day: g.key, hours: g.hours,
+      projects: groupBy(g.rows, (r) => r.projectId).map((p) => `${projectName(p.key)} ${fmtHours(p.hours)}`).join(' · '),
+      kinds: groupBy(g.rows, (r) => (r.unassigned ? 'Not on a WBS task' : kindWord(r))).map((k) => k.key).join(', '),
+    })).sort((a, b) => b.day.localeCompare(a.day));
+    return { teams: byTeam, members: byUser, days: byDay, projects: byProject };
   }, [rows, prev, profiles, teams, projects, per.from, per.to]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const H = (h) => <span className="tnum">{h ? fmtHours(h) : <span className="hm-muted">—</span>}</span>;
@@ -333,7 +363,14 @@ export function TimeReportsPage({ user, teams, profiles, projects, scopeProjects
       { label: 'Not on a WBS task', align: 'right', sort: (r) => r.unassigned, render: (r) => (r.unassigned ? <St k="warn">{fmtHours(r.unassigned)}</St> : H(0)) },
     ],
   };
+  columns.days = [
+    { label: 'Day', sort: (r) => r.day, render: (r) => <b style={{ fontWeight: 600, whiteSpace: 'nowrap' }}>{r.name}</b> },
+    { label: 'Hours', align: 'right', sort: (r) => r.hours, render: (r) => <b className="tnum">{fmtHours(r.hours)}</b> },
+    { label: 'Projects', render: (r) => <span className="hm-muted">{r.projects}</span> },
+    { label: 'Kind of work', render: (r) => r.kinds, hide: 'phone' },
+  ];
   const onRow = {
+    days: (r) => openFresh(dayPanel(user.id, r.day)),
     teams: (r) => openFresh(teamPanel(r.id)),
     members: (r) => openFresh(memberPanel(r.id)),
     projects: (r) => openFresh(projectPanel(r.id, self ? { userId: user.id } : {})),
@@ -464,9 +501,19 @@ export function TimeReportsPage({ user, teams, profiles, projects, scopeProjects
               {modes.map((k) => <button key={k} type="button" aria-pressed={mode === k} onClick={() => setMode(k)}>{MODES[k]}</button>)}
             </span>
           ) : <b style={{ color: 'var(--color-text-secondary)' }}>{self ? 'My projects' : MODES[mode]}</b>}
-          <span>Most hours first · click a row for the detail</span>
+          <span>{mode === 'days' && !self ? 'Hours each person logged each day · click a day for what they worked on' : mode === 'days' ? 'Newest first · click a day for what you worked on' : 'Most hours first · click a row for the detail'}</span>
         </div>
-        {loading ? <div style={{ padding: 16 }}><SkeletonList rows={4} height={36} /></div> : (
+        {loading ? <div style={{ padding: 16 }}><SkeletonList rows={4} height={36} /></div> : mode === 'days' && !self ? (
+          <DaysGrid
+            from={per.from}
+            to={per.to}
+            rows={rows}
+            people={gridPeople}
+            empty={emptyText}
+            onCell={(uid, day) => openFresh(dayPanel(uid, day))}
+            onPerson={(uid) => openFresh(memberPanel(uid))}
+          />
+        ) : (
           <DataTable
             key={mode}
             bare
@@ -521,3 +568,116 @@ function ModuleTasks({ projectId, list }) {
   );
 }
 
+
+/* members × days: the hours each person logged each day; weekends shaded.
+   A cell opens that person's day; a name opens the person. */
+function DaysGrid({ from, to, rows, people: list, empty, onCell, onPerson }) {
+  const days = daysOf(from, to);
+  const cells = useMemo(() => {
+    const m = new Map();
+    rows.forEach((r) => { const k = `${r.userId}|${r.logDate}`; m.set(k, (m.get(k) || 0) + r.hours); });
+    return m;
+  }, [rows]);
+  if (days.length > MAX_GRID_DAYS) return <div style={{ padding: 16 }}><Note>Pick a month, or custom dates up to {MAX_GRID_DAYS} days, to see each day.</Note></div>;
+  if (!list.length) return <div style={{ padding: 16 }} className="hm-muted">{empty}</div>;
+  const today = ymd(new Date());
+  const dayTotal = (d) => list.reduce((n, p) => n + (cells.get(`${p.id}|${d}`) || 0), 0);
+  return (
+    <div className="tr-days">
+      <table className="tr-grid">
+        <thead>
+          <tr>
+            <th className="tr-grid-name" scope="col">Member</th>
+            {days.map((d) => (
+              <th key={d.day} scope="col" className={[d.weekend && 'we', d.day === today && 'today'].filter(Boolean).join(' ') || undefined} title={dayLong(d.day)}>
+                <span>{d.dow.slice(0, 2)}</span><b>{d.num}</b>
+              </th>
+            ))}
+            <th scope="col" className="tr-grid-total">Total</th>
+          </tr>
+        </thead>
+        <tbody>
+          {list.map((p) => (
+            <tr key={p.id}>
+              <th scope="row" className="tr-grid-name">
+                <span className="tr-grid-who">
+                  <button type="button" className="hm-lk" onClick={() => onPerson(p.id)}>{p.name}</button>
+                  <small>{p.role}</small>
+                </span>
+              </th>
+              {days.map((d) => {
+                const h = cells.get(`${p.id}|${d.day}`) || 0;
+                const label = `${p.name}, ${dayLong(d.day)}: ${h ? fmtHours(h) : 'nothing logged'}`;
+                return (
+                  <td key={d.day} className={[d.weekend && 'we', h > DAY_CAP_H && 'over'].filter(Boolean).join(' ') || undefined}>
+                    {h ? (
+                      <button type="button" title={label} aria-label={label} onClick={() => onCell(p.id, d.day)} style={{ '--heat': Math.min(h / 9, 1) }}>
+                        {cellHours(h)}
+                      </button>
+                    ) : <span aria-label={label}>·</span>}
+                  </td>
+                );
+              })}
+              <td className="tr-grid-total tnum">{p.hours ? fmtHours(p.hours) : <span className="hm-muted">—</span>}</td>
+            </tr>
+          ))}
+        </tbody>
+        <tfoot>
+          <tr>
+            <th scope="row" className="tr-grid-name">All</th>
+            {days.map((d) => <td key={d.day} className={d.weekend ? 'we' : undefined}>{cellHours(dayTotal(d.day)) || '·'}</td>)}
+            <td className="tr-grid-total tnum">{fmtHours(sumHours(rows))}</td>
+          </tr>
+        </tfoot>
+      </table>
+      <p className="tr-grid-ft">Hours as decimals (7.5 = 7h 30m). Darker cells are longer days; a red edge is over {DAY_CAP_H}h, probably a timer left running. Weekends are shaded.</p>
+    </div>
+  );
+}
+
+const OTHER_NAME = Object.fromEntries(OTHER_WORK);
+const clockOf = (ts) => (ts ? new Date(ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '');
+/* what a log was for, in words: the task or bug name, or the kind of other work */
+function entryTitle(l) {
+  if (l.workType === 'other') return OTHER_NAME[l.workLabel] || 'Other work';
+  return l.workTitle || WORK_TYPE_LABEL[l.workType] || 'Work';
+}
+
+/* a person's day: totals from the report, entries from their time logs */
+function DayEntries({ userId, day, list, projectName, onProject }) {
+  const q = useQuery({ queryKey: ['timeReportDay', userId, day], queryFn: () => api.fetchTimeLogsForDay(userId, day), staleTime: 60000 });
+  // only the projects this report counts for them (a lead may see other logs elsewhere)
+  const pids = new Set(list.map((r) => r.projectId));
+  const logs = (q.data || []).filter((l) => pids.has(l.projectId));
+  const byProject = groupBy(list, (r) => r.projectId);
+  const timed = logs.filter((l) => l.startedAt && l.endedAt);
+  const first = timed.length ? timed.reduce((a, l) => (l.startedAt < a ? l.startedAt : a), timed[0].startedAt) : null;
+  const last = timed.length ? timed.reduce((a, l) => (l.endedAt > a ? l.endedAt : a), timed[0].endedAt) : null;
+  return (
+    <>
+      <Facts items={[
+        ['Hours', fmtHours(sumHours(list))],
+        ['Time logs', q.isLoading ? '…' : String(logs.length)],
+        ['Projects', String(byProject.length)],
+        first ? ['First to last', `${clockOf(first)} – ${clockOf(last)}`] : null,
+      ]} />
+      {sumHours(list) > DAY_CAP_H && <Note>Over {DAY_CAP_H}h on one day: probably a timer left running.</Note>}
+      <Bars title="Projects" rows={byProject.map((g) => ({ key: g.key, label: projectName(g.key), value: g.hours, show: fmtHours(g.hours), onClick: () => onProject(g.key) }))} />
+      {q.isLoading ? <span className="hm-muted">Loading time logs…</span>
+        : q.error ? <Note>Couldn’t load the time logs for this day. Close the panel and try again.</Note>
+        : (
+          <Items title="Time logs" count={false} limit={20} rows={logs.map((l) => ({
+            key: l.id,
+            label: `${entryTitle(l)} · ${fmtHours(l.hours || 0)}`,
+            note: [
+              projectName(l.projectId),
+              l.startedAt && l.endedAt ? `${clockOf(l.startedAt)}–${clockOf(l.endedAt)}` : l.source === 'manual' ? 'entered by hand' : null,
+              l.workType === 'other' && unassignedLabel(l.workLabel) ? 'not on a WBS task' : l.itemIds?.length > 1 ? `${l.itemIds.length} tasks` : null,
+              l.note || null,
+            ].filter(Boolean).join(' · '),
+          }))} empty="No time logs." />
+        )}
+    </>
+  );
+}
+const unassignedLabel = (k) => k === 'alpha_development' || k === 'backend_development' || k === 'beta_integration';

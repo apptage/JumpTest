@@ -74,6 +74,7 @@ const ROLES = [
 // time log reports (design-plans/time-log-reports-plan.md)
 const TIME = [
   ['Time reports', 'Insights → Time reports: hours logged in a month or your own dates, by team, member and project, against the period before. Click a row to go down to the module and WBS task.'],
+  ['Days', 'Time reports → Days: the hours each person logged on each day of the period. Click a day to see their time logs: the task, project, start and end time and note. Developers and QA see their own days.'],
   ['Who sees what', 'Admins, the Manager and Project Managers see everyone. Team Leads see their team’s people and their team’s projects. Developers and QA see their own time.'],
   ['Not on a WBS task', 'Time logged as Alpha development, Backend development or Beta integration because its task wasn’t in the WBS yet. Research, bug fixing, QA testing and other work count as they are.'],
   ['Move to WBS task', 'Only the person who logged it, from Home, once the task is in the WBS: pick one or more tasks in the same project. Hours and dates don’t change, and the original category is kept.'],

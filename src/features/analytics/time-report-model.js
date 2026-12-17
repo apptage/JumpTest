@@ -105,3 +105,18 @@ export const projectsOf = (rows) => new Set(rows.map((r) => r.projectId)).size;
 export const unassignedOf = (rows) => rows.filter((r) => r.unassigned);
 /* the kinds of work that are neither WBS tasks nor unassigned */
 export const otherWorkOf = (rows) => rows.filter((r) => r.kind !== 'wbs' && !r.unassigned);
+
+/* ---- days (the Days view and day panels) ---- */
+export const MAX_GRID_DAYS = 62;
+/* every day of the period: { day 'YYYY-MM-DD', num, dow 'Mon', weekend } */
+export function daysOf(from, to) {
+  const out = [];
+  const end = parse(to).getTime();
+  for (let d = parse(from); d.getTime() <= end; d = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1)) {
+    out.push({ day: ymd(d), num: d.getDate(), dow: d.toLocaleDateString('en-US', { weekday: 'short' }), weekend: d.getDay() === 0 || d.getDay() === 6 });
+  }
+  return out;
+}
+export const dayLong = (s) => parse(s).toLocaleDateString('en-US', { weekday: 'short', day: 'numeric', month: 'short' });
+/* hours as a short figure for a grid cell: 7.5, <0.1 */
+export const cellHours = (h) => (!h ? '' : h < 0.1 ? '<0.1' : String(Math.round(h * 10) / 10));

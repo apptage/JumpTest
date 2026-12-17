@@ -362,6 +362,21 @@ export function makeTimeLogApi(supabase) {
       const data = await rpc('time_log_report_months', { p_to: to, p_months: months, p_team: team, p_user: user, p_project: project });
       return (data || []).map((r) => ({ month: r.month, hours: Number(r.hours) || 0, people: Number(r.people) || 0 }));
     },
+    // one person's finished logs on one day, for the day panel (RLS decides what is visible)
+    async fetchTimeLogsForDay(userId, day) {
+      const { data, error } = await supabase
+        .from('time_logs')
+        .select(WITH_ITEMS)
+        .eq('user_id', userId)
+        .eq('log_date', day)
+        .eq('status', 'completed')
+        .order('started_at', { ascending: true, nullsFirst: false });
+      if (error) {
+        if (isMissingTimeLogs(error)) return [];
+        throw error;
+      }
+      return (data || []).map(mapTimeLog);
+    },
     // Developers and QA in the report's scope (for "no time logs")
     async fetchTimeReportPeople({ team = null, user = null, project = null } = {}) {
       const data = await rpc('time_report_people', { p_team: team, p_user: user, p_project: project });
