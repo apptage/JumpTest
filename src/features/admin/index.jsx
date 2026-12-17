@@ -725,9 +725,9 @@ export function UsersTab({
    releases / bugs: the loaded lists in legacy mode (paged-lists migrations not
    applied); undefined otherwise. filters / onFilters: kept by the caller so the
    search, filters and page survive opening a project and coming back. */
-export const PROJECTS_FILTERS = { q: '', type: 'all', team: 'all', status: 'all', health: 'all', sort: 'health', page: 0, pstatus: 'live' };
-// project status (audit stage 9): Done and Cancelled are hidden unless asked for
-const PSTATUS_FILTERS = [['live', 'Active and on hold'], ['active', 'Active'], ['on_hold', 'On hold'], ['done', 'Done'], ['cancelled', 'Cancelled'], ['every', 'Every status']];
+export const PROJECTS_FILTERS = { q: '', type: 'all', team: 'all', status: 'all', health: 'all', sort: 'health', page: 0, pstatus: 'every' };
+// project status (audit stage 9): every project shows by default; narrow to a status here
+const PSTATUS_FILTERS = [['every', 'All statuses'], ['live', 'Active and on hold'], ['active', 'Active'], ['on_hold', 'On hold'], ['done', 'Done'], ['cancelled', 'Cancelled']];
 const pstatusMatch = (p, k) => {
   const st = p.status || 'active'; // no status yet counts as active
   if (!k || k === 'every') return true;
@@ -812,7 +812,7 @@ export function ProjectsTab({
   const baseFiltered = useMemo(() => projects
     .filter((p) => !term || p.name.toLowerCase().includes(term) || teamName(p.teamId).toLowerCase().includes(term))
     .filter((p) => partFilterMatch(p, f.type))
-    .filter((p) => pstatusMatch(p, f.pstatus || 'live'))
+    .filter((p) => pstatusMatch(p, f.pstatus || 'every'))
     .filter((p) => f.team === 'all' || (f.team === 'none' ? !p.teamId : projectInTeam(p, f.team))),
   // eslint-disable-next-line react-hooks/exhaustive-deps
   [projects, term, f.type, f.team, f.pstatus, teamsById]);
@@ -1005,7 +1005,7 @@ export function ProjectsTab({
           {teams.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
         </select>
       )}
-      <select style={fSel} aria-label="Project status" value={f.pstatus || 'live'} onChange={(e) => setF('pstatus', e.target.value)}>
+      <select style={fSel} aria-label="Project status" value={f.pstatus || 'every'} onChange={(e) => setF('pstatus', e.target.value)}>
         {PSTATUS_FILTERS.map(([k, label]) => <option key={k} value={k}>{label} ({projects.filter((p) => pstatusMatch(p, k)).length})</option>)}
       </select>
       <select style={fSel} aria-label="Project parts" value={PART_FILTERS.some(([k]) => k === f.type) ? f.type : 'all'} onChange={(e) => setF('type', e.target.value)}>
