@@ -806,7 +806,7 @@ export function ProjectHub({
                     {project.type && <ProjectTypeTag type={project.type} />}
                     {withCms && <Pill label={`CMS · ${cmsKindLabel(project.cmsKind)}`} tone="info" />}
                   </>}
-                  {project.ongoingSupport && <Pill label="Ongoing support" tone="info" />}
+                  {project.ongoingSupport && project.status !== 'support' && <Pill label="Ongoing support" tone="info" />}
                   {isEscalated(project) && <span title={project.escalation.reason}><Pill label={escalationLine(project.escalation)} tone="danger" /></span>}
                   {project.status && project.status !== 'active' && <Pill label={PROJECT_STATUSES[project.status].label} tone={PROJECT_STATUSES[project.status].tone} />}
                   <span title={HEALTH_RULES_TEXT} style={{ display: 'inline-flex' }}>

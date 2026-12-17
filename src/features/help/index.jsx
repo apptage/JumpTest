@@ -125,7 +125,7 @@ export function HelpPage({ user }) {
             return [label, <Pill key={label} label={label} tone={lvl?.tone || 'neutral'} />, rule];
           })} />
           <p style={{ ...p, marginTop: 12 }}>
-            A project’s status is Active, On hold, Done or Cancelled. No status yet counts as Active. Done and Cancelled projects leave workload, risk and Home.
+            A project’s status is Active, Ongoing support (launched; the team handles the client’s requests and fixes, and the plan gets an Ongoing support tab), On hold, Done or Cancelled. No status yet counts as Active. Active and Ongoing support count in workload, risk and Home; On hold, Done and Cancelled don’t.
           </p>
         </SideBox>
 

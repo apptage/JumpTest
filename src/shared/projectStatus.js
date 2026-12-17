@@ -4,13 +4,16 @@ import { daysUntil, fmtModuleDate } from './moduleDates.js';
 
 export const PROJECT_STATUSES = {
   active: { label: 'Active', tone: 'success', hint: 'Work is planned or going on. Counts in workload.' },
+  // launched; the team handles the client's requests, changes and fixes (owner's request, 17 Dec 2026)
+  support: { label: 'Ongoing support', tone: 'info', hint: 'Launched; the team is giving support (client requests, changes, fixes). Counts in workload.' },
   on_hold: { label: 'On hold', tone: 'warning', hint: 'Paused for now. Its work doesn’t count in workload.' },
   done: { label: 'Done', tone: 'neutral', hint: 'Delivered. Its work doesn’t count in workload.' },
   cancelled: { label: 'Cancelled', tone: 'neutral', hint: 'Stopped for good. Its work doesn’t count in workload.' },
 };
-export const PROJECT_STATUS_ORDER = ['active', 'on_hold', 'done', 'cancelled'];
+export const PROJECT_STATUS_ORDER = ['active', 'support', 'on_hold', 'done', 'cancelled'];
 
-export const isActiveProject = (p) => !p?.status || p.status === 'active';
+// Support counts like Active: the team is still working on it
+export const isActiveProject = (p) => !p?.status || p.status === 'active' || p.status === 'support';
 export const isEscalated = (p) => !!p?.escalation && isActiveProject(p);
 
 /* who may set status / escalate: the project's managers (Admin, its Team Lead,

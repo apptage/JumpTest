@@ -727,11 +727,11 @@ export function UsersTab({
    search, filters and page survive opening a project and coming back. */
 export const PROJECTS_FILTERS = { q: '', type: 'all', team: 'all', status: 'all', health: 'all', sort: 'health', page: 0, pstatus: 'every' };
 // project status (audit stage 9): every project shows by default; narrow to a status here
-const PSTATUS_FILTERS = [['every', 'All statuses'], ['live', 'Active and on hold'], ['active', 'Active'], ['on_hold', 'On hold'], ['done', 'Done'], ['cancelled', 'Cancelled']];
+const PSTATUS_FILTERS = [['every', 'All statuses'], ['live', 'Active, support and on hold'], ['active', 'Active'], ['support', 'Ongoing support'], ['on_hold', 'On hold'], ['done', 'Done'], ['cancelled', 'Cancelled']];
 const pstatusMatch = (p, k) => {
   const st = p.status || 'active'; // no status yet counts as active
   if (!k || k === 'every') return true;
-  if (k === 'live') return st === 'active' || st === 'on_hold';
+  if (k === 'live') return st === 'active' || st === 'support' || st === 'on_hold';
   return st === k;
 };
 const PROJECTS_PAGE_SIZE = 24;

@@ -53,7 +53,8 @@ export function mapProject(p) {
     teamId: p.team_id ?? null,
     wbsEnabled: !!p.wbs_enabled,
     brandId: p.brand_id ?? null,
-    ongoingSupport: !!p.ongoing_support,
+    // the plan's Ongoing support tab: the old per-project flag, or the Ongoing support status
+    ongoingSupport: !!p.ongoing_support || p.status === 'support',
     // parts: any of web / mobile / cms (202612090001); older rows fall back to `type`
     components: Array.isArray(p.components) && p.components.length ? p.components : null,
     cmsTeamId: p.cms_team_id ?? null,
