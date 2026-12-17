@@ -136,6 +136,56 @@ function NewTaskList({ title, items, modulesByTrack = {}, tracks = ['scope'], on
 /* 1.2.3, v1.2, 1.0.0+14, 1.0.7 (32), 1.0.0 + 13 */
 const VERSION_RE = /^v?\d+(\.\d+){0,3}(\s?[+(]\s?[0-9A-Za-z.]+\)?)?$/;
 
+/* the build form's WBS tasks, grouped by module like the time-log picker:
+   a sticky module header with "Select all N", then the module's tasks */
+function TaskGroups({ tasks, selected, onToggle, onSet }) {
+  const groups = [];
+  tasks.forEach((t) => {
+    const label = [t.track && t.track !== 'scope' ? wbsTrackLabel(t.track) : '', t.module || 'No module'].filter(Boolean).join(' · ');
+    const g = groups.find((x) => x.label === label);
+    if (g) g.items.push(t); else groups.push({ label, items: [t] });
+  });
+  const sel = new Set(selected);
+  return (
+    <div style={{ border: '1px solid var(--color-border-tertiary)', borderRadius: 10, overflow: 'hidden', background: 'var(--color-background-primary)' }}>
+      <div style={{ maxHeight: 320, overflowY: 'auto' }}>
+        {groups.map((g) => {
+          const n = g.items.filter((t) => sel.has(t.id)).length;
+          const all = n === g.items.length;
+          return (
+            <div key={g.label}>
+              <div style={{ position: 'sticky', top: 0, zIndex: 1, display: 'flex', alignItems: 'center', gap: 8, padding: '6px 10px', fontSize: 11, fontWeight: 700, letterSpacing: '0.03em', textTransform: 'uppercase', color: 'var(--color-text-tertiary)', background: 'var(--color-background-secondary)' }}>
+                <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{g.label} · {g.items.length}</span>
+                {g.items.length > 1 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const ids = g.items.map((t) => t.id);
+                      onSet(all ? selected.filter((id) => !ids.includes(id)) : [...new Set([...selected, ...ids])]);
+                    }}
+                    style={{ border: 'none', background: 'none', padding: 0, fontSize: 11, fontWeight: 600, textTransform: 'none', letterSpacing: 0, color: 'var(--brand)', cursor: 'pointer' }}
+                  >
+                    {all ? 'Clear' : `Select all ${g.items.length}`}
+                  </button>
+                )}
+              </div>
+              {g.items.map((t) => {
+                const on = sel.has(t.id);
+                return (
+                  <label key={t.id} className="mgr-row" style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '7px 10px', fontSize: 13, cursor: 'pointer', background: on ? 'var(--color-background-secondary)' : undefined }}>
+                    <input type="checkbox" checked={on} onChange={() => onToggle(t.id)} style={{ margin: 0, flexShrink: 0 }} />
+                    <span style={{ flex: 1, minWidth: 0, fontWeight: on ? 600 : 400 }}>{t.title}</span>
+                  </label>
+                );
+              })}
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
 export function SubmitModal({ projects, sentBackReleases = [], bugs = [], isSubmitting, onClose, onSubmit, variant = 'modal', prefillFrom = null }) {
   const projectById = (id) => projects.find((x) => x.id === id);
   // a sent-back build's "Submit the fixed build" starts from that build (audit stage 4)
@@ -318,9 +368,23 @@ export function SubmitModal({ projects, sentBackReleases = [], bugs = [], isSubm
   );
   const priorVersions = priorSentBackList.map((r) => formatVersion(r.version)).join(', ');
 
-  // A matching WBS with prior sent-back cycle(s) may be submitted as a
-  // bug-fix-only release (no WBS task selection required).
-  const bugFixEligible = hasMatchingWbs && priorSentBackList.length > 0;
+  // fixed bugs on this stream that QA hasn't verified yet (any build, any status)
+  const [fixedBugs, setFixedBugs] = useState([]);
+  useEffect(() => {
+    let live = true;
+    setFixedBugs([]);
+    if (!form.projectId || !form.platform) return undefined;
+    api.fetchFixedBugsForStream(form.projectId, form.platform, form.platform === 'Web' ? resolvedComponent : '')
+      .then((list) => { if (live) setFixedBugs(list); }, () => {});
+    return () => { live = false; };
+  }, [form.projectId, form.platform, resolvedComponent]);
+  // the ones a sent-back cycle already carries are listed there, not twice
+  const priorIds = new Set(priorSentBackList.map((r) => r.id));
+  const fixedToRetest = fixedBugs.filter((b) => !bugs.some((x) => x.id === b.id && priorIds.has(x.releaseId)));
+
+  // No new tasks needed (a bug-fix build) when there's a sent-back cycle to follow
+  // up, or fixed bugs waiting for QA to re-test — even if every WBS task is done.
+  const bugFixEligible = hasMatchingWbs && (priorSentBackList.length > 0 || fixedToRetest.length > 0);
   const isWeb = form.platform === 'Web';
   const componentBad =
     isWeb && form.component === 'Other' && !form.componentOther.trim();
@@ -359,6 +423,7 @@ export function SubmitModal({ projects, sentBackReleases = [], bugs = [], isSubm
       wbsPlatformType: wbsPartLabel,
       wbsTasks: picked,
       newWbsItems,
+      fixedBugs: picked.length || newWbsItems.length ? [] : fixedToRetest,
     });
   }
 
@@ -444,7 +509,7 @@ export function SubmitModal({ projects, sentBackReleases = [], bugs = [], isSubm
         </Field>
       )}
 
-      <div style={{ display: 'flex', gap: 12 }}>
+      <div style={{ display: 'flex', gap: 16 }}>
         <div style={{ flex: 1 }}>
           <Field label="Version">
             <input
@@ -533,7 +598,7 @@ export function SubmitModal({ projects, sentBackReleases = [], bugs = [], isSubm
           }
           onChange={(e) => set('linkUrl', e.target.value)}
         />
-        <div style={{ fontSize: 12, marginTop: 4, minHeight: 14, color: 'var(--color-text-tertiary)' }}>
+        <div style={{ fontSize: 12, marginTop: (form.linkUrl && linkErr) || form.releaseType === 'apk' ? 6 : 0, color: 'var(--color-text-tertiary)' }}>
           {form.linkUrl && linkErr ? (
             <span style={{ color: 'var(--c-red)' }}>{linkErr}</span>
           ) : form.releaseType === 'apk' ? (
@@ -545,7 +610,7 @@ export function SubmitModal({ projects, sentBackReleases = [], bugs = [], isSubm
       </Field>
 
       {/* WBS platform this release maps to (derived from Platform/Component) */}
-      {!isCms && <div style={{ fontSize: 12, color: 'var(--color-text-secondary)', margin: '-4px 0 12px' }}>
+      {!isCms && <div style={{ fontSize: 12, color: 'var(--color-text-secondary)', margin: '0 0 16px', padding: '8px 12px', borderRadius: 'var(--r-input)', background: 'var(--color-background-secondary)' }}>
         WBS platform:{' '}
         <strong style={{ color: 'var(--color-text-primary)' }}>{derivedWbsPlatform || '—'}</strong>
         {hasMatchingWbs ? (
@@ -565,8 +630,15 @@ export function SubmitModal({ projects, sentBackReleases = [], bugs = [], isSubm
           <Field label={`WBS items (${selectedTasks.length} selected)${bugFixEligible ? ' — optional' : ''}`}>
             {bugFixEligible && (
               <div style={{ fontSize: 12, color: 'var(--color-text-tertiary)', marginBottom: 8, lineHeight: 1.5 }}>
-                Leave empty for a <strong>bug-fix release</strong> (only fixes carried from v
-                {priorSentBack.version}). Select tasks only if this build also completes new WBS work.
+                Leave empty for a <strong>bug-fix release</strong>
+                {priorSentBack ? <> (fixes carried from v{priorSentBack.version})</> : null}. Select tasks only if this build also completes new WBS work.
+                {fixedToRetest.length > 0 && (
+                  <div style={{ marginTop: 6 }}>
+                    {fixedToRetest.length} fixed bug{fixedToRetest.length === 1 ? '' : 's'} for QA to re-test:{' '}
+                    {fixedToRetest.slice(0, 5).map((b) => `${b.title} (v${formatVersion(b.version)})`).join(' · ')}
+                    {fixedToRetest.length > 5 ? ` · +${fixedToRetest.length - 5} more` : ''}
+                  </div>
+                )}
               </div>
             )}
             {wbsTasks.length === 0 ? (
@@ -576,16 +648,7 @@ export function SubmitModal({ projects, sentBackReleases = [], bugs = [], isSubm
                   : 'No available tasks on this platform — all are already in QA or complete. Add new items below.'}
               </div>
             ) : (
-              <div style={{ maxHeight: 200, overflowY: 'auto', border: '1px solid var(--color-border-tertiary)', borderRadius: 'var(--r-input)', padding: 4 }}>
-                {wbsTasks.map((t) => (
-                  <label key={t.id} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '8px 8px', cursor: 'pointer', fontSize: 13 }}>
-                    <input type="checkbox" checked={selectedTasks.includes(t.id)} onChange={() => toggleTask(t.id)} />
-                    <span style={{ flex: 1 }}>{t.title}</span>
-                    {t.track !== 'scope' && <span style={{ fontSize: 11, fontWeight: 600, color: 'var(--tone-info-fg)', background: 'var(--tone-info-bg)', borderRadius: 6, padding: '1px 6px', whiteSpace: 'nowrap' }}>{wbsTrackLabel(t.track)}</span>}
-                    {t.module && <span style={{ fontSize: 12, color: 'var(--color-text-tertiary)' }}>{t.module}</span>}
-                  </label>
-                ))}
-              </div>
+              <TaskGroups tasks={wbsTasks} selected={selectedTasks} onToggle={toggleTask} onSet={setSelectedTasks} />
             )}
           </Field>
 
@@ -714,7 +777,7 @@ export function EditReleaseModal({ release, project, isSubmitting, onClose, onSa
         {project ? project.name : 'Project'} · {release.platform} · {formatVersion(release.version)}
       </div>
 
-      <div style={{ display: 'flex', gap: 12 }}>
+      <div style={{ display: 'flex', gap: 16 }}>
         <div style={{ flex: 1 }}>
           <Field label="Version">
             <input style={inputStyle} value={form.version} onChange={(e) => set('version', e.target.value)} />
@@ -1410,15 +1473,12 @@ function BugsTab({
   // no new bugs once the release has left the QA gate (approved or closed)
   const noNewBugs = release.status === 'approved' || readOnly;
   const wbsBug = wbsEnabled && releaseTasks.length > 0;
-  // a bug a developer can act on (audit stage 6): a real title, the steps and what was
-  // expected vs what happened, and a screenshot for critical and major bugs
-  const words = form.title.trim().split(/\s+/).filter(Boolean).length;
-  const needShot = form.severity === 'critical' || form.severity === 'major';
+  // a bug a developer can act on (audit stage 6): a title, the steps and what
+  // happened. A screenshot helps but is never required (owner's request, 17 Dec 2026).
   const problems = [
-    words < 3 ? 'Give the bug a title of at least 3 words (what, where)' : null,
+    !form.title.trim() ? 'Give the bug a title' : null,
     !(form.steps || '').trim() ? 'Write the steps to reproduce' : null,
     !(form.actual || '').trim() ? 'Say what happened instead' : null,
-    needShot && !file ? 'Add a screenshot (critical and major bugs need one)' : null,
     wbsBug && !form.wbsTaskId ? 'Pick the task this bug is against' : null,
   ].filter(Boolean);
   const invalid = problems.length > 0;
@@ -1598,7 +1658,7 @@ function BugsTab({
                   </div>
                 </Field>
               )}
-              <Field label={form.severity === 'critical' || form.severity === 'major' ? 'Screenshot (paste or choose a file)' : 'Screenshot (optional: paste or choose a file)'}>
+              <Field label="Screenshot (optional: paste or choose a file)">
                 {/* paste with Ctrl/Cmd+V anywhere in this form (audit stage 4) */}
                 <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
                   <input

@@ -139,6 +139,7 @@
   --bg: #0F1218;
   --card: #181C24;
   --text: #EDEFF3;
+  --title-navy: #EDEFF3;                    /* page titles: light on dark */
   --accent: #EDEFF3;                        /* inverts: light fill on dark chrome */
   --accent-foreground: #0F1218;
   --accent-soft: rgba(255, 255, 255, 0.12);

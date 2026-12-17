@@ -2043,6 +2043,24 @@ export async function fetchMySentBack(userId) {
   return { releases: releases.map(mapRelease), bugs: bugs.map(mapBug) };
 }
 
+// bugs a developer has fixed on one release stream that QA hasn't verified yet:
+// a build with no new tasks can still go to QA to re-test them (owner's request, 17 Dec 2026)
+export async function fetchFixedBugsForStream(projectId, platform, component) {
+  const rels = await selectEvery(() => supabase.from('releases').select('id, version, component').eq('project_id', projectId).eq('platform', platform).order('id'));
+  const stream = rels.filter((r) => platform !== 'Web' || samePart(r.component, component));
+  if (!stream.length) return [];
+  const versionOf = Object.fromEntries(stream.map((r) => [r.id, r.version]));
+  const ids = stream.map((r) => r.id);
+  const out = [];
+  for (let i = 0; i < ids.length; i += 200) {
+    const { data, error } = await supabase.from('bugs').select('id, title, release_id')
+      .in('release_id', ids.slice(i, i + 200)).eq('status', 'fixed').is('parked_at', null);
+    if (error) throw error;
+    out.push(...(data || []).map((b) => ({ id: b.id, title: b.title, version: versionOf[b.release_id] })));
+  }
+  return out;
+}
+
 // the versions already used in one release stream (duplicate-version check)
 export async function fetchStreamVersions(projectId, platform, component) {
   const data = await selectEvery(() => {

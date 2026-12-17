@@ -680,6 +680,9 @@ export default function ReleaseTracker() {
         notes = linkedNames.map((n) => `- ${n}`).join('\n') + extraNote;
       } else if (wbsEnabled && priors.length) {
         notes = `Bug fixes for ${priors.map((p) => `v${p.version}`).join(', ')}` + extraNote;
+      } else if (wbsEnabled && form.fixedBugs?.length) {
+        // no new tasks, but fixed bugs for QA to re-test (they stay on their builds)
+        notes = `Bug fixes to re-test:\n${form.fixedBugs.map((b) => `- ${b.title} (v${b.version})`).join('\n')}` + extraNote;
       } else {
         notes = form.releaseNotes.trim();
       }
