@@ -726,7 +726,7 @@ export function UsersTab({
    releases / bugs: the loaded lists in legacy mode (paged-lists migrations not
    applied); undefined otherwise. filters / onFilters: kept by the caller so the
    search, filters and page survive opening a project and coming back. */
-export const PROJECTS_FILTERS = { q: '', type: 'all', team: 'all', status: 'all', health: 'all', sort: 'health', page: 0, pstatus: 'every' };
+export const PROJECTS_FILTERS = { q: '', type: 'all', team: 'all', status: 'all', health: 'all', sort: 'status', page: 0, pstatus: 'every' };
 // project status (audit stage 9): every project shows by default; narrow to a status here
 const PSTATUS_FILTERS = [['every', 'All statuses'], ['live', 'Active, support and on hold'], ['active', 'Active'], ['support', 'Ongoing support'], ['on_hold', 'On hold'], ['done', 'Done'], ['cancelled', 'Cancelled']];
 const pstatusMatch = (p, k) => {
@@ -737,6 +737,13 @@ const pstatusMatch = (p, k) => {
 };
 // Active, Ongoing support, On hold, Done, Cancelled
 const pstatusRank = (p) => PROJECT_STATUS_ORDER.indexOf(p.status || 'active');
+// "Activity today", "Activity 3 days ago": the project's latest activity, from the health facts
+const activityAgo = (at) => {
+  const t = at ? Date.parse(at) : NaN;
+  if (Number.isNaN(t)) return null;
+  const d = Math.max(0, Math.floor((Date.now() - t) / 86_400_000));
+  return d === 0 ? 'Activity today' : d === 1 ? 'Activity yesterday' : `Activity ${d} days ago`;
+};
 const PSTATUS_DOT = { active: 'var(--success)', support: 'var(--info)', on_hold: 'var(--warning)', done: 'var(--c-slate)', cancelled: 'var(--c-slate)' };
 /* the project's own status, as a dot and a word (Health beside it is the pill) */
 function ProjectStatusTag({ p }) {
@@ -745,7 +752,7 @@ function ProjectStatusTag({ p }) {
   return (
     <span title={p.status ? st.hint : 'No status set yet, so it counts as active.'} style={{ display: 'inline-flex', alignItems: 'center', gap: 6, whiteSpace: 'nowrap', color: 'var(--text)' }}>
       <span aria-hidden="true" style={{ width: 7, height: 7, borderRadius: 999, background: PSTATUS_DOT[key], flexShrink: 0 }} />
-      {st.label}
+      {st.label}{!p.status && <span style={{ fontSize: 12, color: 'var(--color-text-tertiary)' }}>(not set)</span>}
     </span>
   );
 }
@@ -814,7 +821,11 @@ export function ProjectsTab({
   const allIds = useMemo(() => projects.map((p) => p.id), [projects]);
   const healthQ = useProjectHealth(allIds);
   const healthSort = f.sort === 'health';
-  const healthBusy = healthQ.loading && (healthSort || f.health !== 'all');
+  const statusSort = f.sort === 'status';
+  const healthBusy = healthQ.loading && (healthSort || statusSort || f.health !== 'all');
+  // active projects first, the latest activity on top; then support, on hold, done, cancelled
+  const activityAt = (p) => Date.parse(healthQ.facts?.[p.id]?.lastActivity || '') || 0;
+  const byStatus = (x, y) => pstatusRank(x) - pstatusRank(y) || activityAt(y) - activityAt(x);
   // list or grid, remembered on this device
   const [view, setViewState] = useState(() => {
     try { return window.localStorage.getItem('projects.view') === 'grid' ? 'grid' : 'list'; } catch { return 'list'; }
@@ -841,8 +852,9 @@ export function ProjectsTab({
     const rank = (p) => healthQ.byId[p.id]?.rank ?? 9;
     return baseFiltered
       .filter((p) => !f.health || f.health === 'all' || healthQ.byId[p.id]?.key === f.health)
-      .sort((x, y) => (healthSort ? rank(x) - rank(y) : f.sort === 'status' ? pstatusRank(x) - pstatusRank(y) : 0) || byName(x, y));
-  }, [baseFiltered, f.health, f.sort, healthSort, healthQ.byId]);
+      .sort((x, y) => (healthSort ? rank(x) - rank(y) : statusSort ? byStatus(x, y) : 0) || byName(x, y));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [baseFiltered, f.health, statusSort, healthSort, healthQ.byId, healthQ.facts]);
 
   // 2. numbers: the page's projects, or the whole filtered list when ordering needs them
   const needsAll = COUNT_SORTS.includes(f.sort) || f.status !== 'all';
@@ -892,7 +904,7 @@ export function ProjectsTab({
         if (f.sort === 'bugs') return b.open - a.open || byName;
         if (f.sort === 'builds') return b.builds - a.builds || byName;
         if (f.sort === 'recent') return b.latest.localeCompare(a.latest) || byName;
-        if (f.sort === 'status') return pstatusRank(a.p) - pstatusRank(b.p) || byName;
+        if (statusSort) return byStatus(a.p, b.p) || byName;
         if (healthSort) return (healthQ.byId[a.p.id]?.rank ?? 9) - (healthQ.byId[b.p.id]?.rank ?? 9) || byName;
         return byName;
       });
@@ -1127,6 +1139,7 @@ export function ProjectsTab({
                 ...r,
                 isCms,
                 cmsCounts,
+                activity: healthQ.facts?.[p.id] ? activityAgo(healthQ.facts[p.id].lastActivity) || 'No activity yet' : null,
                 health: healthQ.loading ? undefined : healthQ.byId[p.id] ?? null,
                 wbs: wbsHealth[p.id] || null,
                 lead,
@@ -1290,7 +1303,7 @@ function ProjectTableRow({ r, wbsLoading, showTeam, isSubmitting, onOpen, onSett
       )}
       <td>
         <ProjectStatusTag p={p} />
-        {!p.status && <div style={sub}>Not set yet</div>}
+        <div style={sub} title="Last activity on the project">{r.activity}</div>
       </td>
       <td style={{ minWidth: 150, maxWidth: 260 }} title={health?.reason ? `${health.label}: ${health.reason}\n\n${HEALTH_RULES_TEXT}` : HEALTH_RULES_TEXT}>
         {health === undefined ? <Skeleton width={80} height={18} /> : health ? (
@@ -1374,7 +1387,7 @@ function ProjectTableRow({ r, wbsLoading, showTeam, isSubmitting, onOpen, onSett
    Fixed rows in a fixed order: health reason · dates · builds / open bugs /
    latest build · interfaces / modules / story points · progress · QA status ·
    lead + team · labels · buttons. */
-const PROJECT_SORT_OPTIONS = [['health', 'Health (worst first)'], ['status', 'Status (active first)'], ['name', 'Name (A–Z)'], ['bugs', 'Most open bugs'], ['builds', 'Most builds'], ['recent', 'Latest build']];
+const PROJECT_SORT_OPTIONS = [['status', 'Active first'], ['health', 'Health (worst first)'], ['name', 'Name (A–Z)'], ['bugs', 'Most open bugs'], ['builds', 'Most builds'], ['recent', 'Latest build']];
 function ProjectsGrid({ rows, wbsLoading, isSubmitting, onOpen, onSettings, onDelete }) {
   return (
     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 1fr))', gap: 16, alignItems: 'stretch' }}>
@@ -1432,7 +1445,8 @@ function ProjectCard({ r, wbsLoading, isSubmitting, onOpen, onSettings, onDelete
             <button type="button" className="task-link" onClick={stop(open)} title={`Open ${p.name}`} style={{ background: 'none', border: 'none', padding: 0, font: 'inherit', fontSize: 14, fontWeight: 600, cursor: 'pointer', textAlign: 'left', color: 'var(--text)', maxWidth: '100%', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', display: 'block' }}>{p.name}</button>
           ) : <div style={{ fontSize: 14, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{p.name}</div>}
           <div style={sub}>{partsText}</div>
-          <div style={{ fontSize: 12, marginTop: 4 }}><ProjectStatusTag p={p} />{!p.status && <span style={muted}> · not set yet</span>}</div>
+          <div style={{ fontSize: 12, marginTop: 4 }}><ProjectStatusTag p={p} /></div>
+          <div style={{ ...sub, height: 16 }} title="Last activity on the project">{r.activity}</div>
         </div>
         <span style={{ flexShrink: 0 }} title={health?.reason ? `${health.label}: ${health.reason}\n\n${HEALTH_RULES_TEXT}` : HEALTH_RULES_TEXT}>
           {health === undefined ? <Skeleton width={70} height={18} /> : health ? <Pill label={health.label} tone={health.tone} /> : null}
