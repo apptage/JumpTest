@@ -605,6 +605,14 @@ export async function deleteWbsItem(id) {
   const { error } = await supabase.from('wbs_items').delete().eq('id', id);
   if (error) throw error;
 }
+// a whole module at once; links keep their snapshots the same way (SET NULL)
+export async function deleteWbsItems(ids) {
+  if (!ids?.length) return 0;
+  const { data, error } = await supabase.from('wbs_items').delete().in('id', ids).select('id');
+  if (error) throw error;
+  if ((data || []).length !== ids.length) throw new Error(`Only ${(data || []).length} of ${ids.length} tasks could be deleted. You may not manage this project.`);
+  return data.length;
+}
 /* ---- WBS platform milestones (completion / deployment dates) ---- */
 function mapWbsPlatformTarget(t) {
   return {

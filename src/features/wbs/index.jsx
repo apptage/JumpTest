@@ -920,7 +920,7 @@ function WbsColumns() {
 /* One module = one (platform, module) group. Holds the shared metadata (target
    date, assignee) once in its header; tasks below only carry title/status/priority.
    A fast inline adder appends tasks that inherit the module's metadata. */
-function ModuleCard({ group, state, bulk = [], timerTasks = [], canTime = null, qaByItem, role, canManage, canEdit, canCompleteAll, profiles, bugsByItem, hoursByItem = {}, modules = [], ongoingSupport, collapsed, onToggle, onAddTask, onSaveItem, onDeleteItem, onReorderItem, onSaveMeta, onCompleteAll, onApproveQa }) {
+function ModuleCard({ group, state, bulk = [], timerTasks = [], canTime = null, qaByItem, role, canManage, canEdit, canCompleteAll, profiles, bugsByItem, hoursByItem = {}, modules = [], ongoingSupport, collapsed, onToggle, onAddTask, onSaveItem, onDeleteItem, onReorderItem, onSaveMeta, onDeleteModule, onCompleteAll, onApproveQa }) {
   const { platform, module, items } = group;
   // SQA's button approves what's only waiting on sign-off, not everything
   const sqaSignsOff = role === 'QA';
@@ -1021,7 +1021,16 @@ function ModuleCard({ group, state, bulk = [], timerTasks = [], canTime = null, 
           <select aria-label="WBS tab" style={inputStyle} value={meta.track} onChange={(e) => setMeta((m) => ({ ...m, track: e.target.value }))}>
             {moveTargets(track, ongoingSupport).map((t) => <option key={t} value={t}>{wbsTrackLabel(t)}</option>)}
           </select>
-          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+          <div style={{ gridColumn: '1 / -1', display: 'flex', flexWrap: 'wrap', justifyContent: 'flex-end', gap: 8, whiteSpace: 'nowrap' }}>
+            {onDeleteModule && (
+              <button
+                style={{ ...ghostButton, color: 'var(--tone-danger-fg)', marginRight: 'auto' }}
+                title={`Delete every task in ${moduleLabel}`}
+                onClick={async () => { if (await onDeleteModule(group)) setMetaOpen(false); }}
+              >
+                Delete module
+              </button>
+            )}
             <button style={ghostButton} onClick={() => setMetaOpen(false)}>Cancel</button>
             <button
               style={primaryButton(false)}
@@ -1373,6 +1382,23 @@ export function WbsPage({ user, projects, profiles = [], showToast, releases: re
       const owners = { ...(owner !== undefined ? { assigned_to: owner } : {}), ...(backendOwner !== undefined ? { backend_assigned_to: backendOwner } : {}) };
       if (Object.keys(owners).length) await api.updateWbsItems(all.map((i) => i.id), owners);
     }, `${patch.track ? `Module moved to ${wbsTrackLabel(patch.track)}` : 'Module updated'}${fixNote(fixes)}`);
+  };
+  // delete a whole module (every task in it, whatever the filters show)
+  const deleteModule = async (group) => {
+    const all = wholeModule(group);
+    if (!all.length) return false;
+    const name = group.module || 'General';
+    const hours = all.reduce((n, i) => n + (Number((hoursQ.data || {})[i.id]) || 0), 0);
+    const inBuilds = all.filter((i) => ['in_qa', 'completed'].includes(i.status)).length;
+    const lines = [
+      `Delete the "${name}" module and its ${all.length} task${all.length === 1 ? '' : 's'}?`,
+      inBuilds ? `${inBuilds} of them ${inBuilds === 1 ? 'is' : 'are'} in QA or completed.` : '',
+      hours > 0 ? `${formatDuration(hours)} logged on them stays in Time reports, no longer linked to a task.` : '',
+      'Builds and bugs keep the task names. This cannot be undone.',
+    ].filter(Boolean).join(' ');
+    if (!await confirmAction(lines)) return false;
+    await run(() => api.deleteWbsItems(all.map((i) => i.id)), `"${name}" module deleted`);
+    return true;
   };
   // mark every task in a module completed — optimistic + background bulk update
   const completeModule = async (group) => {
@@ -1758,6 +1784,7 @@ export function WbsPage({ user, projects, profiles = [], showToast, releases: re
                           onDeleteItem={del}
                           onReorderItem={reorder}
                           onSaveMeta={saveModuleMeta}
+                          onDeleteModule={deleteModule}
                           onCompleteAll={completeModule}
                           qaByItem={qaByItem}
                           onApproveQa={approveQa}
