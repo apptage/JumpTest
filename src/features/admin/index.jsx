@@ -11,6 +11,7 @@ import { computeProjectSummaries, computeUserSummaries, projectSummaryFromCounts
 import { computeProjectWbsHealth, liveBugs } from '@shared/wbsMetrics.js';
 import { useProjectHealth } from '@shared/useProjectHealth.js';
 import { HEALTH_RULES_TEXT, HEALTH_LEVELS, HEALTH_ORDER } from '@shared/projectHealth.js';
+import { PROJECT_STATUSES, PROJECT_STATUS_ORDER } from '@shared/projectStatus.js';
 import { PageHead, StatusTabs, ListPanel, FilterRow, SidePanel } from '@shared/layout-kit.jsx';
 import { useUrlParam } from '@shared/useUrlParam.js';
 import {
@@ -734,6 +735,20 @@ const pstatusMatch = (p, k) => {
   if (k === 'live') return st === 'active' || st === 'support' || st === 'on_hold';
   return st === k;
 };
+// Active, Ongoing support, On hold, Done, Cancelled
+const pstatusRank = (p) => PROJECT_STATUS_ORDER.indexOf(p.status || 'active');
+const PSTATUS_DOT = { active: 'var(--success)', support: 'var(--info)', on_hold: 'var(--warning)', done: 'var(--c-slate)', cancelled: 'var(--c-slate)' };
+/* the project's own status, as a dot and a word (Health beside it is the pill) */
+function ProjectStatusTag({ p }) {
+  const key = PROJECT_STATUSES[p.status] ? p.status : 'active';
+  const st = PROJECT_STATUSES[key];
+  return (
+    <span title={p.status ? st.hint : 'No status set yet, so it counts as active.'} style={{ display: 'inline-flex', alignItems: 'center', gap: 6, whiteSpace: 'nowrap', color: 'var(--text)' }}>
+      <span aria-hidden="true" style={{ width: 7, height: 7, borderRadius: 999, background: PSTATUS_DOT[key], flexShrink: 0 }} />
+      {st.label}
+    </span>
+  );
+}
 const PROJECTS_PAGE_SIZE = 24;
 const PROJECT_STATUS_FILTERS = [['all', 'Any builds'], ['bugs', 'With open bugs'], ['active', 'A build in progress'], ['idle', 'No build in progress']];
 // sorts that need every project's build numbers, not just the page's
@@ -826,8 +841,8 @@ export function ProjectsTab({
     const rank = (p) => healthQ.byId[p.id]?.rank ?? 9;
     return baseFiltered
       .filter((p) => !f.health || f.health === 'all' || healthQ.byId[p.id]?.key === f.health)
-      .sort((x, y) => (healthSort ? rank(x) - rank(y) : 0) || byName(x, y));
-  }, [baseFiltered, f.health, healthSort, healthQ.byId]);
+      .sort((x, y) => (healthSort ? rank(x) - rank(y) : f.sort === 'status' ? pstatusRank(x) - pstatusRank(y) : 0) || byName(x, y));
+  }, [baseFiltered, f.health, f.sort, healthSort, healthQ.byId]);
 
   // 2. numbers: the page's projects, or the whole filtered list when ordering needs them
   const needsAll = COUNT_SORTS.includes(f.sort) || f.status !== 'all';
@@ -877,6 +892,7 @@ export function ProjectsTab({
         if (f.sort === 'bugs') return b.open - a.open || byName;
         if (f.sort === 'builds') return b.builds - a.builds || byName;
         if (f.sort === 'recent') return b.latest.localeCompare(a.latest) || byName;
+        if (f.sort === 'status') return pstatusRank(a.p) - pstatusRank(b.p) || byName;
         if (healthSort) return (healthQ.byId[a.p.id]?.rank ?? 9) - (healthQ.byId[b.p.id]?.rank ?? 9) || byName;
         return byName;
       });
@@ -1172,6 +1188,7 @@ const EMPTY_SUMMARY = { builds: 0, latest: null, openBugs: 0, resolvedBugs: 0 };
    the one health rule). Every number the old project cards showed is here:
      Project   name · parts · brand · ongoing support · CMS team
      Team      team · unit lead(s)
+     Status    Active · Ongoing support · On hold · Done · Cancelled
      Health    level · the reason
      Progress  % · still open (CMS: % of tasks done)
      Dates     start → target (* = a stand-in date)
@@ -1194,10 +1211,10 @@ const muted = { color: 'var(--color-text-tertiary)' };
 
 function ProjectsTable({ bare = false, rows, wbsLoading, showTeam, sort, onSort, isSubmitting, onOpen, onSettings, onDelete }) {
   const head = (label, key, cls) => (
-    <th className={cls} aria-sort={key && sort === key ? (key === 'name' ? 'ascending' : 'descending') : undefined}>
+    <th className={cls} aria-sort={key && sort === key ? (key === 'name' || key === 'status' ? 'ascending' : 'descending') : undefined}>
       {key ? (
         <button type="button" className="dt-sort" aria-pressed={sort === key} onClick={() => onSort(key)} title={`Sort by ${label.toLowerCase()}`}>
-          {label}<span aria-hidden="true" style={{ opacity: sort === key ? 1 : 0.35 }}>{sort === key ? (key === 'name' ? '↑' : '↓') : '↕'}</span>
+          {label}<span aria-hidden="true" style={{ opacity: sort === key ? 1 : 0.35 }}>{sort === key ? (key === 'name' || key === 'status' ? '↑' : '↓') : '↕'}</span>
         </button>
       ) : label}
     </th>
@@ -1210,6 +1227,7 @@ function ProjectsTable({ bare = false, rows, wbsLoading, showTeam, sort, onSort,
             <tr>
               {head('Project', 'name')}
               {showTeam && head('Team', null, 'hide-phone')}
+              {head('Status', 'status')}
               {head('Health', 'health')}
               {head('Progress', null)}
               {head('Dates', null, 'hide-phone')}
@@ -1237,7 +1255,7 @@ function ProjectTableRow({ r, wbsLoading, showTeam, isSubmitting, onOpen, onSett
   const qa = s.latest ? STATUSES[s.latest.status] : null;
   const isWeb = p.type === 'web';
   const partsText = isCms ? `CMS · ${cmsKindLabel(p.cmsKind)}` : hasCms(p) ? `${partsLabel(projectParts(p))} · ${cmsKindLabel(p.cmsKind)}` : projectTypeLabel(p.type);
-  const meta = [partsText, r.brand, p.ongoingSupport && 'Ongoing support', r.cmsTeamName && `CMS: ${r.cmsTeamName}`].filter(Boolean);
+  const meta = [partsText, r.brand, p.ongoingSupport && p.status !== 'support' && 'Support tab on', r.cmsTeamName && `CMS: ${r.cmsTeamName}`].filter(Boolean);
 
   // progress: WBS story points + bugs, or a CMS project's tasks
   const pct = wbs?.completion?.pct ?? (isCms && cmsCounts?.total ? Math.round((cmsCounts.done / cmsCounts.total) * 100) : null);
@@ -1270,6 +1288,10 @@ function ProjectTableRow({ r, wbsLoading, showTeam, isSubmitting, onOpen, onSett
           <div style={sub} title={lead.length ? `Unit lead: ${lead.map((x) => x.name).join(', ')}` : 'No unit lead'}>Lead {lead.length ? lead.map((x) => x.name).join(', ') : '—'}</div>
         </td>
       )}
+      <td>
+        <ProjectStatusTag p={p} />
+        {!p.status && <div style={sub}>Not set yet</div>}
+      </td>
       <td style={{ minWidth: 150, maxWidth: 260 }} title={health?.reason ? `${health.label}: ${health.reason}\n\n${HEALTH_RULES_TEXT}` : HEALTH_RULES_TEXT}>
         {health === undefined ? <Skeleton width={80} height={18} /> : health ? (
           <>
@@ -1352,7 +1374,7 @@ function ProjectTableRow({ r, wbsLoading, showTeam, isSubmitting, onOpen, onSett
    Fixed rows in a fixed order: health reason · dates · builds / open bugs /
    latest build · interfaces / modules / story points · progress · QA status ·
    lead + team · labels · buttons. */
-const PROJECT_SORT_OPTIONS = [['health', 'Health (worst first)'], ['name', 'Name (A–Z)'], ['bugs', 'Most open bugs'], ['builds', 'Most builds'], ['recent', 'Latest build']];
+const PROJECT_SORT_OPTIONS = [['health', 'Health (worst first)'], ['status', 'Status (active first)'], ['name', 'Name (A–Z)'], ['bugs', 'Most open bugs'], ['builds', 'Most builds'], ['recent', 'Latest build']];
 function ProjectsGrid({ rows, wbsLoading, isSubmitting, onOpen, onSettings, onDelete }) {
   return (
     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 1fr))', gap: 16, alignItems: 'stretch' }}>
@@ -1388,7 +1410,7 @@ function ProjectCard({ r, wbsLoading, isSubmitting, onOpen, onSettings, onDelete
     { label: r.teamName || 'No team', tone: r.teamName ? 'info' : 'neutral' },
     r.cmsTeamName && { label: `CMS: ${r.cmsTeamName}`, tone: 'info' },
     r.brand && { label: r.brand, tone: 'neutral' },
-    p.ongoingSupport && { label: 'Ongoing support', tone: 'info' },
+    p.ongoingSupport && p.status !== 'support' && { label: 'Support tab on', tone: 'info' },
     { label: `${r.checklist} checklist item${r.checklist === 1 ? '' : 's'}`, tone: 'neutral' },
   ].filter(Boolean);
   const shownTags = tags.slice(0, 3);
@@ -1410,6 +1432,7 @@ function ProjectCard({ r, wbsLoading, isSubmitting, onOpen, onSettings, onDelete
             <button type="button" className="task-link" onClick={stop(open)} title={`Open ${p.name}`} style={{ background: 'none', border: 'none', padding: 0, font: 'inherit', fontSize: 14, fontWeight: 600, cursor: 'pointer', textAlign: 'left', color: 'var(--text)', maxWidth: '100%', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', display: 'block' }}>{p.name}</button>
           ) : <div style={{ fontSize: 14, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{p.name}</div>}
           <div style={sub}>{partsText}</div>
+          <div style={{ fontSize: 12, marginTop: 4 }}><ProjectStatusTag p={p} />{!p.status && <span style={muted}> · not set yet</span>}</div>
         </div>
         <span style={{ flexShrink: 0 }} title={health?.reason ? `${health.label}: ${health.reason}\n\n${HEALTH_RULES_TEXT}` : HEALTH_RULES_TEXT}>
           {health === undefined ? <Skeleton width={70} height={18} /> : health ? <Pill label={health.label} tone={health.tone} /> : null}
