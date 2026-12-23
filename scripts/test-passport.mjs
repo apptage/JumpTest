@@ -85,4 +85,9 @@ await test('revoke: blocks, repeat and unknown are fine, giving back restores', 
   assert.equal((await login(jwt({ sub: 'p2' }))).status, 302); assert.equal(people[1].role, 'Team Lead');
 });
 await test('database failure: 500, so Miaro Accounts retries', async () => { const save = store.save; store.save = async () => { throw new Error('test failure'); }; const e = console.error; console.error = () => {}; assert.equal((await signed('/passport/users', { passportUserId: 'p1', email: 'new@company.com', name: 'New' })).status, 500); store.save = save; console.error = e; });
+await test('settings pasted with a line break, space or slash still work', async () => {
+  const messy = { ...cfg, issuer: `${cfg.issuer}/\n`, portalKey: ` ${cfg.portalKey}\n`, secret: `${secret}\r\n` };
+  assert.equal((await call('GET', `/passport/sso?token=${jwt()}`, {}, messy)).status, 302);
+  assert.equal((await call('GET', '/passport/sso', {}, { ...cfg, secret: ' \n' })).status, 503);
+});
 console.log(`${count} passed`);

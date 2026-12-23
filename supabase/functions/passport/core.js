@@ -128,7 +128,16 @@ async function exchange(rawBody, store) {
   return reply(200, { tokenHash });
 }
 
-export async function handlePassport({ method, path, query, headers, rawBody }, store, cfg, now = Math.floor(Date.now() / 1000)) {
+/* settings pasted into a dashboard easily pick up a line break or space at the end */
+const cleanSettings = (c) => ({
+  ...c,
+  issuer: String(c.issuer ?? '').trim().replace(/\/$/, ''),
+  portalKey: String(c.portalKey ?? '').trim(),
+  secret: String(c.secret ?? '').trim(),
+});
+
+export async function handlePassport({ method, path, query, headers, rawBody }, store, settings, now = Math.floor(Date.now() / 1000)) {
+  const cfg = cleanSettings(settings);
   if (!cfg.issuer || !cfg.portalKey || !cfg.secret) return refuse(503, 'Miaro Accounts is not set up on this portal');
   const revoke = /^\/passport\/users\/([^/]+)\/revoke$/.exec(path);
   try {

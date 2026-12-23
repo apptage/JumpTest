@@ -80,7 +80,7 @@ Deno.serve(async (req) => {
     { method: req.method, path: url.pathname, query: url.searchParams, headers: req.headers, rawBody: await req.text() },
     store,
     {
-      issuer: (Deno.env.get('SSO_URL') ?? '').replace(/\/$/, ''),
+      issuer: Deno.env.get('SSO_URL') ?? '',
       portalKey: Deno.env.get('SSO_PORTAL_KEY') ?? '',
       secret: Deno.env.get('SSO_SHARED_SECRET') ?? '',
       domain: 'jumppace.com',
