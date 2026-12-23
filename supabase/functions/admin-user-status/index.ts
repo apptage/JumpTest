@@ -30,7 +30,7 @@ function json(body: unknown, status = 200) {
   });
 }
 
-type Profile = { id: string; role: string; name: string };
+type Profile = { id: string; role: string; name: string; sso_revoked?: boolean };
 
 function mayChange(caller: Profile, target: Profile) {
   if (caller.id === target.id) return false;
@@ -63,7 +63,7 @@ Deno.serve(async (req) => {
     // 3) permission
     const { data: rows, error: profErr } = await admin
       .from('profiles')
-      .select('id, role, name')
+      .select('*') // sso_revoked may not exist yet on this database
       .in('id', [callerUser.id, id]);
     if (profErr) return json({ error: profErr.message }, 400);
     const callerProfile = rows?.find((r: Profile) => r.id === callerUser.id);
@@ -75,12 +75,14 @@ Deno.serve(async (req) => {
     }
 
     // 4) sign-in first (blocked for ~100 years, or unblocked), then the profile
-    const { error: banErr } = await admin.auth.admin.updateUserById(id, { ban_duration: left ? '876000h' : 'none' });
+    //    Restoring someone Miaro Accounts has blocked leaves sign-in blocked: that access is given back there.
+    const stayBlocked = left || target.sso_revoked === true;
+    const { error: banErr } = await admin.auth.admin.updateUserById(id, { ban_duration: stayBlocked ? '876000h' : 'none' });
     if (banErr) return json({ error: banErr.message }, 400);
     const { error: rpcErr } = await admin.rpc('set_person_left', { p_target: id, p_by: callerUser.id, p_left: left });
     if (rpcErr) {
       // keep sign-in in step with the profile
-      await admin.auth.admin.updateUserById(id, { ban_duration: left ? 'none' : '876000h' });
+      await admin.auth.admin.updateUserById(id, { ban_duration: left && target.sso_revoked !== true ? 'none' : '876000h' });
       return json({ error: rpcErr.message }, 400);
     }
 

@@ -4,7 +4,7 @@ import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { usePathname, useRouter } from 'next/navigation';
 import { pageFromPathname, pathForPage, routeParts, paths } from './navigation.js';
-import { supabase } from './supabaseClient.js';
+import { supabase, ACCESS_REMOVED_EVENT } from './supabaseClient.js';
 import { useUrlParam } from '@shared/useUrlParam.js';
 import * as api from './api.js';
 import {
@@ -207,6 +207,8 @@ export default function ReleaseTracker() {
   const [pendingResetToken, setPendingResetToken] = useState(null);
   // shown on the sign-in screen, e.g. "that reset link has expired"
   const [authNotice, setAuthNotice] = useState(null);
+  // opening the app from Miaro Accounts: true while its one-time code is swapped for a session
+  const ssoBusy = useRef(false);
 
   // server state (projects/releases/bugs/…) is provided by useAppData (React Query) below
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -282,14 +284,19 @@ export default function ReleaseTracker() {
 
   /* ---- auth session ---- */
   useEffect(() => {
+    let ssoCode = null;
     if (typeof window !== 'undefined') {
       const hash = new URLSearchParams(window.location.hash.replace(/^#/, ''));
+      ssoCode = hash.get('sso_code');
       const query = new URLSearchParams(window.location.search);
       const err = hash.get('error') || query.get('error');
       const errCode = hash.get('error_code') || query.get('error_code');
       const tokenHash = query.get('token_hash');
       const clearUrl = () => window.history.replaceState(null, '', window.location.pathname);
-      if (err) {
+      if (ssoCode) {
+        ssoBusy.current = true;
+        clearUrl();
+      } else if (err) {
         // Supabase sends people back with #error=… when a link can't be used
         // (most often: it expired, or it was already used once)
         const expired = errCode === 'otp_expired' || /expired|invalid/i.test(hash.get('error_description') || query.get('error_description') || '');
@@ -311,11 +318,17 @@ export default function ReleaseTracker() {
         setRecovery(true);
       }
     }
-    supabase.auth.getSession().then(({ data }) => {
+    const start = async () => {
+      if (ssoCode) await signInFromMiaroAccounts(ssoCode);
+      const { data } = await supabase.auth.getSession();
+      ssoBusy.current = false;
       setSession(data.session);
       setAuthLoading(false);
-    });
+    };
+    // (development runs this effect twice; the second run finds no code and waits for the first)
+    if (ssoCode || !ssoBusy.current) start();
     const { data: sub } = supabase.auth.onAuthStateChange((event, s) => {
+      if (ssoBusy.current) return; // someone else's old session may still be here
       if (event === 'PASSWORD_RECOVERY') setRecovery(true);
       setSession(s);
     });
@@ -550,12 +563,55 @@ export default function ReleaseTracker() {
   const selected = paged ? detail?.release || null : scopedReleases.find((r) => r.id === selectedId) || null;
 
   /* ---- auth actions ---- */
+  /* Someone opened the app from Miaro Accounts. If the link can't be used, a
+     different person's old session must not open instead, so that is ended too. */
+  async function signInFromMiaroAccounts(code) {
+    try {
+      // this browser may hold another person's push messages (never asks for permission here)
+      const { data: old } = await supabase.auth.getSession();
+      if (old.session && typeof Notification !== 'undefined' && Notification.permission === 'granted') await unregisterDevice();
+      const res = await fetch('/passport/exchange', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ code }),
+      });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok || !body.tokenHash) throw new Error(body.error || 'The sign-in service didn’t answer.');
+      const { error } = await supabase.auth.verifyOtp({ type: 'email', token_hash: body.tokenHash });
+      if (error) throw error;
+    } catch (e) {
+      await supabase.auth.signOut({ scope: 'local' }).catch(() => {});
+      setAuthNotice({
+        tone: 'error',
+        title: 'Couldn’t sign you in from Miaro Accounts',
+        text: `${e.message || 'Something went wrong.'} Open this tool again from Miaro Accounts, or sign in below.`,
+      });
+    }
+  }
+
+  // access removed while the page was open: sign out here and say why
+  useEffect(() => {
+    let done = false;
+    const onRemoved = async () => {
+      if (done) return;
+      done = true;
+      setAuthNotice({ tone: 'error', title: 'Your access has been removed', text: 'If you think this is a mistake, ask an Admin.' });
+      await supabase.auth.signOut({ scope: 'local' }).catch(() => {});
+      setSession(null);
+      resetAll();
+      done = false;
+    };
+    window.addEventListener(ACCESS_REMOVED_EVENT, onRemoved);
+    return () => window.removeEventListener(ACCESS_REMOVED_EVENT, onRemoved);
+  }, [resetAll]);
+
   async function handleSignIn({ email, password }) {
     await run(async () => {
       const { data, error } = await supabase.auth.signInWithPassword({
         email: email.trim(),
         password,
       });
+      if (error?.code === 'user_banned') throw new Error('Your access to this tool has been removed. If you think this is a mistake, ask an Admin.');
       if (error) throw error;
       // Set the session synchronously from the sign-in response instead of
       // waiting for onAuthStateChange — otherwise queries can fire before the

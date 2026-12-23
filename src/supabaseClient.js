@@ -12,4 +12,17 @@ if (!SUPABASE_URL || !SUPABASE_ANON_KEY) {
 }
 
 export const appEnv = appEnvName();
-export const supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+/* The database refuses every request from someone whose access was removed
+   (refuse_blocked_people, 202612310011). Tell the app, so an open page signs out. */
+export const ACCESS_REMOVED_EVENT = 'miaro:access-removed';
+async function fetchWithAccessCheck(input, init) {
+  const res = await fetch(input, init);
+  if (res.status === 403 && typeof window !== 'undefined') {
+    const body = await res.clone().json().catch(() => null);
+    if (body?.code === 'ACCESS_REMOVED') window.dispatchEvent(new Event(ACCESS_REMOVED_EVENT));
+  }
+  return res;
+}
+
+export const supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, { global: { fetch: fetchWithAccessCheck } });
